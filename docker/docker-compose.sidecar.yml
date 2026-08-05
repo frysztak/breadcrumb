@@ -1,0 +1,13 @@
+# Opt-in override: optional Python model host for local inference (T7.3).
+# Not implemented yet — declared for shape only, do not enable.
+#
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.sidecar.yml up
+#
+# When it exists: Python 3.13 + FastAPI + sentence-transformers (BGE-M3),
+# OpenAI-compatible /v1/embeddings, stateless, no DB access. Point
+# EMBEDDING_BASE_URL at http://sidecar:8000/v1 to use it.
+services:
+  sidecar:
+    image: TODO-sidecar-image
+    # ports:
+    #   - "8000:8000"

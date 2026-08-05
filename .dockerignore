@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+dist
+web/dist
+web/.vite
+.git
+.beads
+.venv
+specs
+data
+.env
+*.log
+*.local

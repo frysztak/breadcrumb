@@ -1,0 +1,91 @@
+import { z } from "zod";
+
+// EMBEDDING_BASE_URL defaults to BREADCRUMB_LLM_BASE_URL when unset, so apply
+// the fallback before validation rather than inside the schema.
+const env = { ...process.env };
+if (
+  env.EMBEDDING_BASE_URL === undefined &&
+  env.BREADCRUMB_LLM_BASE_URL !== undefined
+) {
+  env.EMBEDDING_BASE_URL = env.BREADCRUMB_LLM_BASE_URL;
+}
+
+const configSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(["development", "production", "test"])
+      .default("development"),
+    PORT: z.coerce.number().default(3000),
+    DATABASE_URL: z.url(),
+    SESSION_COOKIE_NAME: z.string().default("breadcrumb_session"),
+    SESSION_TTL_DAYS: z.coerce.number().default(30),
+    BLOB_BACKEND: z.enum(["fs", "s3"]).default("fs"),
+    BLOB_FS_ROOT: z.string().default("./data/blobs"),
+    S3_ENDPOINT: z.url().optional(),
+    S3_BUCKET: z.string().optional(),
+    S3_REGION: z.string().optional(),
+    S3_ACCESS_KEY_ID: z.string().optional(),
+    S3_SECRET_ACCESS_KEY: z.string().optional(),
+    BREADCRUMB_LLM_BASE_URL: z.url().optional(),
+    BREADCRUMB_LLM_API_KEY: z.string().optional(),
+    MODEL_EXTRACTION: z.string().optional(),
+    MODEL_VISION: z.string().optional(),
+    MODEL_CHEAP: z.string().optional(),
+    EMBEDDING_BASE_URL: z.url().optional(),
+    EMBEDDING_MODEL: z.string().optional(),
+    PRIMARY_LANGUAGE: z
+      .string()
+      .regex(
+        /^[a-z]{2}$/,
+        "PRIMARY_LANGUAGE must be an ISO 639-1 code (two lowercase letters)",
+      )
+      .default("en"),
+  })
+  .superRefine((val, ctx) => {
+    if (val.BLOB_BACKEND !== "s3") return;
+    const s3Keys = [
+      "S3_ENDPOINT",
+      "S3_BUCKET",
+      "S3_REGION",
+      "S3_ACCESS_KEY_ID",
+      "S3_SECRET_ACCESS_KEY",
+    ] as const;
+    for (const key of s3Keys) {
+      if (val[key] === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "required when BLOB_BACKEND=s3",
+        });
+      }
+    }
+  });
+
+export type Config = z.infer<typeof configSchema>;
+
+// Parsed once at module load. A bad config throws a readable ZodError and the
+// process exits non-zero — fail at boot, not at the first LLM call.
+export const config = configSchema.parse(env);
+
+// Derived capability flags: model vars absent => that feature is disabled.
+export const hasLlm = config.BREADCRUMB_LLM_BASE_URL !== undefined;
+export const hasVision = config.MODEL_VISION !== undefined;
+export const hasEmbeddings = config.EMBEDDING_MODEL !== undefined;
+
+/** Same shape as `config`, safe to log: secrets replaced with placeholders. */
+export const configForLog: Config = {
+  ...config,
+  DATABASE_URL: scrubPassword(config.DATABASE_URL),
+  BREADCRUMB_LLM_API_KEY:
+    config.BREADCRUMB_LLM_API_KEY === undefined ? undefined : "[redacted]",
+  S3_ACCESS_KEY_ID:
+    config.S3_ACCESS_KEY_ID === undefined ? undefined : "[redacted]",
+  S3_SECRET_ACCESS_KEY:
+    config.S3_SECRET_ACCESS_KEY === undefined ? undefined : "[redacted]",
+};
+
+function scrubPassword(url: string): string {
+  const parsed = new URL(url);
+  if (parsed.password !== "") parsed.password = "[redacted]";
+  return parsed.toString();
+}
