@@ -27,5 +27,8 @@ FROM debian:trixie-slim
 RUN useradd --create-home app
 COPY --from=build /out/breadcrumb-api /usr/local/bin/breadcrumb-api
 COPY --from=build /out/breadcrumb-worker /usr/local/bin/breadcrumb-worker
+# SQL migrations for boot-time migration: the compiled binary has no
+# module-relative path, so main.ts reads them via MIGRATIONS_DIR.
+COPY --from=build /app/api/src/db/migrations /usr/local/share/breadcrumb/migrations
 USER app
 CMD ["breadcrumb-api"]

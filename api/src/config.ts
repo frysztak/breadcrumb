@@ -17,6 +17,7 @@ const configSchema = z
       .default("development"),
     PORT: z.coerce.number().default(3000),
     DATABASE_URL: z.url(),
+    DATABASE_POOL_MAX: z.coerce.number().default(10),
     SESSION_COOKIE_NAME: z.string().default("breadcrumb_session"),
     SESSION_TTL_DAYS: z.coerce.number().default(30),
     BLOB_BACKEND: z.enum(["fs", "s3"]).default("fs"),

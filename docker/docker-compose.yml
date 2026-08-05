@@ -38,6 +38,7 @@ services:
     command: ["breadcrumb-api"]
     environment:
       DATABASE_URL: postgres://breadcrumb:breadcrumb@postgres:5432/breadcrumb
+      MIGRATIONS_DIR: /usr/local/share/breadcrumb/migrations
       PORT: "3000"
     ports:
       - "3000:3000"

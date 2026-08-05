@@ -23,4 +23,6 @@ db-generate:
     bun --filter ./api drizzle-kit generate
 
 db-migrate:
-    bun --filter ./api drizzle-kit migrate
+    # --env-file: bun --filter sets cwd to api/, where bun's auto .env
+    # discovery would miss the repo-root .env.
+    bun --env-file=.env --filter ./api db:migrate
