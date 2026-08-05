@@ -1,3 +1,3 @@
-// Barrel for real schema tables. Real tables land in the next Foundation
-// tasks (recipe CRUD, foods, units, …).
-export {};
+// Barrel for real schema tables. Auth tables land in breadcrumb-raz.4,
+// recipes/ingredient_lines/etc. in breadcrumb-raz.5.
+export * from "./foods.js";
