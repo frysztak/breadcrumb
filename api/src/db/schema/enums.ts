@@ -23,3 +23,13 @@ export const userRole = pgEnum("user_role", ["admin", "user"]);
 // API tokens are capture-only for now (TECH_DESIGN T10, extension path);
 // wider scopes can be appended without a migration.
 export const apiTokenScope = pgEnum("api_token_scope", ["capture"]);
+
+export const recipeState = pgEnum("recipe_state", ["draft", "reviewed"]);
+
+export const matchState = pgEnum("match_state", [
+  "matched",
+  "unmatched",
+  "ambiguous",
+]);
+
+export const sourceKind = pgEnum("source_kind", ["web", "image", "video"]);
