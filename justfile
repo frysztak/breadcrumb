@@ -20,7 +20,7 @@ lint:
     bun --filter '*' lint
 
 db-generate:
-    bun --filter ./api drizzle-kit generate
+    bun --filter ./api db:generate
 
 db-migrate:
     # --env-file: bun --filter sets cwd to api/, where bun's auto .env

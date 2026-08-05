@@ -1,6 +1,5 @@
 // Every pgEnum in the project lives here (raz.4 rule: pgEnum, not text
-// checks). Food-layer enums from TECH_DESIGN T4/T8; auth enums land with
-// breadcrumb-raz.4.
+// checks). Food-layer enums from TECH_DESIGN T4/T8; auth enums from T4.
 import { pgEnum } from "drizzle-orm/pg-core";
 
 export const scalingClass = pgEnum("scaling_class", ["bulk", "seasoning"]);
@@ -16,3 +15,11 @@ export const aliasSource = pgEnum("alias_source", ["llm", "user", "merge"]);
 export const measureKind = pgEnum("measure_kind", ["package", "piece"]);
 
 export const unitKind = pgEnum("unit_kind", ["mass", "volume", "count"]);
+
+export const unitPref = pgEnum("unit_pref", ["metric", "imperial"]);
+
+export const userRole = pgEnum("user_role", ["admin", "user"]);
+
+// API tokens are capture-only for now (TECH_DESIGN T10, extension path);
+// wider scopes can be appended without a migration.
+export const apiTokenScope = pgEnum("api_token_scope", ["capture"]);
