@@ -18,10 +18,16 @@ build/
 
 # Node
 node_modules/
+dist/
 web/dist/
 web/.vite/
 *.tsbuildinfo
 .eslintcache
+.env
+*.log
+
+# Generated route tree (TanStack Router) — COMMITTED, do not ignore.
+# web/src/routes/routeTree.gen.ts is intentionally tracked.
 
 # Generated
 web/openapi.json
@@ -29,3 +35,5 @@ web/openapi.json
 # Data
 data/
 *.local
+
+specs/

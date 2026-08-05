@@ -14,9 +14,10 @@ From `DESIGN.md`, rough order of how much they narrow field:
 1. **Self-hosted, FOSS, multi-user.** Deploy = one `docker compose up` for
    household admin. No managed-cloud-only parts, no per-seat SaaS in critical
    path.
-2. **AI is product, not feature.** Extraction, OCR/vision, tag suggestion,
+2. **AI is product, not feature.** Extraction, vision, tag suggestion,
    food-name generation, embeddings, semantic search, later planner generation.
-   Stack must make LLM work ordinary, not heroic.
+   LLM calls must be ordinary plumbing: behind an interface, retried and
+   timed out, queued when slow (T5), and metered — never a bespoke code path.
 3. **Everything expensive async.** Capture pipeline = background queue, per-task
    status, retry, user-visible inbox (§10).
 4. **Structured ingredient lines are crux** (`DESIGN.md` closing note). Import,
@@ -26,7 +27,10 @@ From `DESIGN.md`, rough order of how much they narrow field:
    is the lever). Corpus is mixed-language, so FTS must stay tokeniser-agnostic.
 6. **Blob storage day one.** Source images and videos stored as-is (§3).
 7. **Frontend mirror `pennywise`.** React 19 / Vite / TS / shadcn, feature-folder
-   architecture, generated typed API client, TanStack Router + Query.
+   architecture, TanStack Router + Query.
+8. **Any OpenAI-compatible provider.** Instance admin points at OpenAI,
+   Anthropic, OpenRouter, Ollama, vLLM. No model work is allowed to become a
+   hard dependency on one vendor *or* on running a model locally (T7).
 
 ---
 
@@ -35,93 +39,158 @@ From `DESIGN.md`, rough order of how much they narrow field:
 | Layer | Choice |
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind v4, shadcn/ui, TanStack Router + Query |
-| API | Python 3.13, FastAPI, Pydantic v2 |
-| Contract | OpenAPI 3.1 generated from FastAPI → TS client + TanStack Query hooks |
-| Persistence | PostgreSQL 17 + `pgvector`, `pg_trgm`, `unaccent` |
-| ORM / migrations | SQLAlchemy 2.0 (async) + Alembic |
-| Background jobs | Postgres-backed queue (Procrastinate), own job state machine on top |
+| API | Node 24, TypeScript, Fastify, tRPC v11 |
+| Contract | tRPC — types shared by import, no codegen step |
+| Validation | Zod v4 (tRPC inputs, config, LLM output schemas) |
+| Persistence | PostgreSQL 18 + `vchord` (VectorChord), `pg_trgm`, `unaccent` |
+| ORM / migrations | Drizzle ORM + drizzle-kit |
+| Background jobs | `graphile-worker` (Postgres-backed), own job state machine on top |
 | Blob storage | Content-addressed store; local filesystem default, S3-compatible optional |
 | LLM access | OpenAI-compatible gateway, provider configurable per instance |
-| Embeddings | Local multilingual model (BGE-M3 / multilingual-e5) via sentence-transformers |
+| Embeddings | OpenAI-compatible `/v1/embeddings`; local model via optional sidecar (T7.3) |
 | Auth | Opaque DB session tokens, HTTP-only cookies, Argon2id |
-| Packaging | Docker Compose: `api`, `worker`, `postgres` (+ optional `minio`) |
+| Packaging | Docker Compose: `api`, `worker`, `postgres` (+ optional `sidecar`, `minio`) |
 
 ---
 
 ## T3. Backend language decision
 
-### Decision: Python 3.13 + FastAPI
+### Decision: TypeScript on Node 24, Fastify + tRPC
 
-Two criteria given — *AI capability*, *hireability*. Python win both. Not close
-on first.
+Reversal of an earlier draft that chose Python/FastAPI. Recorded here with the
+reasoning intact, because the Python case was not weak and the reversal turns on
+two specific findings.
 
-**AI capability.** Work items in `DESIGN.md` map to Python libraries with no
-equivalent elsewhere:
+**Finding 1: the Python-only libraries mostly evaporated under inspection.**
+The Python case rested on a library table. Re-examined:
 
-| Pipeline step | Python library | Alternative in Node/Go/JVM |
-|---|---|---|
-| Recipe scraping from blogs | `recipe-scrapers` — 500+ site-specific extractors, JSON-LD `schema.org/Recipe` handling | Nothing comparable; you write scrapers yourself |
-| Reader-view extraction (§3) | `trafilatura` | `@mozilla/readability` — decent, less accurate |
-| Ingredient line parsing (§4 crux) | `ingredient-parser-nlp` (CRF model — English only), `pint` for units | Hand-rolled + LLM only |
-| Unit/quantity normalisation | `pint` (mature dimensional analysis) | Ad-hoc |
-| Embeddings, locally | `sentence-transformers` — any HF model on CPU | Must call a paid API or run a sidecar |
-| Speech-to-text (§3, later) | `faster-whisper` in-process | Sidecar service |
-| Structured LLM output | Pydantic schema → JSON Schema, `instructor` / native structured outputs | Zod equivalents exist, fine |
-| Image derivatives | `Pillow` | `sharp` (Node is actually better here) |
+| Pipeline step | Python library | What we do instead | Cost |
+|---|---|---|---|
+| Recipe scraping from blogs | `recipe-scrapers` — 500+ site extractors | JSON-LD/microdata `schema.org/Recipe` parse, then readability + LLM (T6) | Real but bounded — see below |
+| Reader-view extraction (§3) | `trafilatura` | `@mozilla/readability` + `linkedom` | Slightly worse on hostile pages |
+| Ingredient line parsing (§4 crux) | `ingredient-parser-nlp` (CRF, English only) | LLM parse + deterministic validation, all languages | Loses an English-only cross-check |
+| Unit/quantity normalisation | `pint` | Closed unit table as config rows | Near zero — see below |
+| Embeddings | `sentence-transformers` in-process | OpenAI-compatible endpoint, or sidecar (T7.3) | Moves from free-at-margin to per-call, unless sidecar |
+| Speech-to-text (§3, later) | `faster-whisper` in-process | Sidecar, or provider transcription endpoint | Deferred either way |
+| Structured LLM output | Pydantic → JSON Schema | Zod v4 `z.toJSONSchema()` → same | None |
+| Image derivatives | `Pillow` | `sharp` | Negative — `sharp` is better |
 
-Half of these = pipeline steps we would otherwise build ourselves. That is whole
-argument: with Python, crux layer (T1.4) starts from working deterministic
-baseline that LLM only corrects, not replaces.
+Two rows carried the whole argument and both shrank:
 
-One caveat: `ingredient-parser-nlp` is an English CRF, so the deterministic
-baseline exists for English text only. For Polish the baseline is the LLM parse
-plus deterministic *validation* (closed unit table) — the crux-layer argument
-weakens there but does not invert; the other libraries still earn their place.
+- **`recipe-scrapers`.** Its value is three stacked things: JSON-LD parsing
+  (~50 lines in any language), normalising ragged JSON-LD (an LLM eats this,
+  and cheaply — the JSON-LD blob is a fraction of reader text), and per-site
+  scrapers for pages with no or broken JSON-LD. Only the third is
+  irreplaceable. Recipe blogs are SEO-driven and Google Rich Results wants
+  JSON-LD, so emission is close to table stakes; WordPress recipe plugins
+  (WP Recipe Maker, Tasty Recipes) emit it by default and dominate both the
+  Polish and English food-blog corpus. We lose the long tail, not the trunk.
+  Measurement to confirm: T15.1.
+- **`pint`.** Dimensional analysis we do not need. Culinary units
+  (`szklanka`, `łyżka`) are not in `pint` anyway and were always going to be
+  config rows (§4, `UI_DESIGN.md` §5.1 — the unit picker is a *closed set*).
+  What remains is mass↔mass and volume↔volume factors, plus volume→mass via
+  `food_measures`, which is Phase 3 product logic, not a library.
 
-**Hireability.** Python top-2 in backend postings generally, default in
-essentially every "LLM/RAG engineer", "AI platform", "ML infra" role.
-`FastAPI + Pydantic + Postgres + pgvector + Celery-style workers` close to modal
-job description for AI-adjacent backend work in 2026. Go backend (pennywise)
-reads infra/platform; Python one reads product+AI.
+**Finding 2: the "optional Python" framing was solving a problem we did not
+have.** The goal is that an instance runs against any OpenAI-compatible
+provider (T1.8). LLM calls are HTTP — language-irrelevant. The single genuinely
+Python-bound piece was the *local* embedding model, and that already needed a
+remote fallback for small self-hosters. So Python was never load-bearing for
+provider flexibility; it was load-bearing for one optional deployment mode.
+An optional mode belongs in an optional process (T7.3), not in the language
+choice for the whole backend.
+
+**What TypeScript buys, stated plainly:**
+
+- **No contract layer.** tRPC gives end-to-end types by import (T5). The whole
+  OpenAPI-export → `@hey-api/openapi-ts` → committed `gen/` directory
+  disappears, and with it the `just gen` step and the class of bug where
+  generated code is stale.
+- **One language across API, worker, web, extension.** Zod schemas, unit
+  tables, and domain types are literally the same objects, not two
+  transcriptions of one idea.
+- **Simpler process model.** The old design had a standing rule — *no CPU-bound
+  model work in the API process* — because async SQLAlchemy beside
+  sentence-transformers is a footgun. With embeddings behind HTTP that rule
+  stops existing. `sharp` releases the loop (libvips is off-thread).
+- **Distribution improves.** Mandatory path is one Node image plus Postgres. No
+  2 GB model download on first run. Sidecar is opt-in for people who want local
+  inference.
+
+### Honest costs
+
+- **Hireability signal moves the wrong way for AI roles.** The earlier draft
+  picked Python partly because `FastAPI + Pydantic + pgvector + Celery-style
+  workers` is close to the modal AI-backend job description. That is still
+  true, and this decision gives it up. Counter-arguments, weighed: the AI work
+  that is actually hard here — pipeline design, structured-output discipline,
+  eval harness (T13), hybrid retrieval (T9), the matching cascade (T8) — is
+  language-agnostic and demonstrable in any stack. TS full-stack is the most
+  common backend posting overall. But the specific "ML/AI platform" filter
+  reads Python, and this project no longer answers it. Accept knowingly.
+- **Portfolio diversity drops.** `pennywise` is Go + TS web; Breadcrumb becomes
+  TS + TS. Python would have added a third language. Real, and not fixable by
+  argument.
+- **Web import quality on JSON-LD-less sites.** The concrete loss. Falls back
+  to readability + LLM, which is the path we build regardless. Degrades on
+  story-heavy blogs with no structured data, and on sites with *broken*
+  JSON-LD that `recipe-scrapers` special-cases.
+- **English ingredient parsing loses its deterministic baseline.** The CRF was
+  English-only, so the previous design had asymmetric quality (deterministic
+  baseline EN, LLM + validation PL). Now both languages take the same path.
+  English gets slightly worse, Polish is unchanged, and the design gets one
+  story instead of two. Validation against the closed unit table stays the
+  safety net in both.
 
 ### Alternatives, and why not
 
-- **TypeScript / NestJS.** Real advantage: one language, shared types with
-  frontend, no context switch. Real cost: AI ecosystem lags 6–18 months, recipe
-  libraries above do not exist. You spend project's highest-risk budget
-  (ingredient parsing) reimplementing solved problems. Hireability comparable to
-  Python, less AI signal.
-- **Go.** What pennywise uses, buys single-binary self-hosted distribution — real
-  loss when we move away (T12). But Go AI story thin, pipeline here is
-  text-munging heavy, Go bad at that ergonomically. Also: second Go app teaches
-  nothing new.
-- **Kotlin/Spring.** Most hireable in enterprise, least in AI. Wrong bet for
-  project whose whole differentiator is AI.
-
-### Honest costs of choosing Python
-
-- **Distribution gets worse.** No `curl the binary` self-host story; Docker
-  mandatory. For FOSS self-hosted app that is real adoption tax. Mitigation: one
-  well-built image running both `api` and `worker` entrypoints, plus first-class
-  `docker-compose.yml`.
-- **Runtime cost.** Irrelevant — workload IO-bound, expensive parts are LLM
-  calls, not web layer.
-- **Discipline required.** Async SQLAlchemy plus sync ML library
-  (sentence-transformers) in same process = footgun. Rule: **embeddings and any
-  CPU-bound model work run only in worker**, never in API process.
+- **Python 3.13 / FastAPI.** Above. Reversed on Findings 1 and 2.
+- **Split backend — Node CRUD + Python "ML service".** Considered and rejected.
+  The split line does not match where Python is load-bearing: web fetching and
+  food matching are text-munging and SQL, not ML, and would land on the wrong
+  side. Worse, a Python service that touches the database means two schema
+  owners (Drizzle and SQLAlchemy) drifting, and two queue systems, which
+  destroys T6's transactional-enqueue guarantee. The only defensible split is
+  the one adopted: a **stateless** sidecar with no database access, speaking an
+  interface a remote provider can substitute for (T7.3).
+- **Go.** What `pennywise` uses, buys single-binary distribution. But the
+  pipeline is text-munging heavy, Go is ergonomically bad at that, and a second
+  Go app teaches nothing new.
+- **Bun / Deno.** Faster startup, nicer built-ins. Not worth the ecosystem
+  edge-cases in `sharp`, `pg`, and `graphile-worker` for a self-hosted app whose
+  bottleneck is LLM latency.
 
 ---
 
 ## T4. Data store
 
-### Decision: PostgreSQL 17, single store
+### Decision: PostgreSQL 18 + VectorChord, single store
 
 One database serves relational data, full-text search, vector search, job queue.
 No separate vector DB, no Elasticsearch, no Redis (initially).
 
-Extensions: `pgvector` (semantic search), `pg_trgm` (fuzzy food/tag matching,
-title filter), `unaccent` (diacritic-insensitive Polish search), `citext`
-(emails, tag normalisation).
+Extensions: `vchord` (VectorChord — semantic search), `pg_trgm` (fuzzy food/tag
+matching, title filter), `unaccent` (diacritic-insensitive Polish search),
+`citext` (emails, tag normalisation).
+
+**Vector layer: VectorChord, not bare `pgvector`.** VectorChord reuses
+pgvector's *types* (`CREATE EXTENSION vchord CASCADE` installs pgvector, and
+`vector` / `halfvec` columns and the `<=>` operator are unchanged) and replaces
+the *index*: `vchordrq`, a RaBitQ-quantised IVF structure with autonomous
+reranking, in place of HNSW. Practical consequences: index build is cheaper in
+memory than HNSW at the same recall, the index is much smaller because vectors
+are stored quantised, and `residual_quantization = true` is the recommended
+build option for cosine distance. Because the column types are pgvector's, this
+is a reversible choice — dropping back to an HNSW index is one migration and no
+schema change.
+
+Deployment is a pinned image, `tensorchord/vchord-postgres:pg18-v1.1.1`, which
+is what fixes the major version at **18** rather than 17. Nothing in this design
+depends on a 17-vs-18 difference; the version is pinned so that compose, CI and
+the testcontainers harness cannot drift apart. Note the `pgdata` volume is not
+portable across major versions — a later bump is a dump/restore, not a tag
+change.
 
 **Why not SQLite** (pennywise uses it, friendlier to self-hosters): multiple
 worker processes writing concurrently, vector indexing (`sqlite-vec` works but
@@ -131,17 +200,21 @@ containers instead of zero.
 
 ### Core schema sketch
 
+Written as SQL because it is the contract; Drizzle table definitions in
+`api/src/db/schema/` mirror it one-to-one.
+
 Instance-wide (shared, per `DESIGN.md` §10):
 
 ```
 users(id, email citext unique, password_hash, display_name, ui_language,
       unit_pref 'metric'|'imperial', role, disabled_at, created_at)
 sessions(token_hash pk, user_id, created_at, expires_at, last_seen_at)
+api_tokens(id, user_id, token_hash, name, scope, created_at, last_used_at)
 
 recipes(id, title, language, servings, notes, state 'draft'|'reviewed',
         author_user_id, imported_by_user_id, main_image_id,
         archived_at, version int, created_at, updated_at,
-        search_tsv tsvector generated, embedding vector(1024))
+        search_tsv tsvector generated, embedding halfvec(1024) nullable)
 ingredient_lines(id, recipe_id, position,
                  quantity_min numeric, quantity_max numeric,  -- max NULL = single value;
                                                               -- both NULL = "to taste"
@@ -157,7 +230,7 @@ foods(id, canonical_key citext unique,       -- match key in the food's own lang
       display_name,                           -- dictionary form, own language — only name
       scaling_class 'bulk'|'seasoning',
       data_state 'complete'|'partial'|'missing',
-      embedding vector(1024), created_at)
+      embedding halfvec(1024) nullable, created_at)
 food_aliases(food_id, name citext, source 'llm'|'user'|'merge')
                                                -- many per food, own language; match target
                                                -- only, never rendered (T8 step 2, merge)
@@ -165,8 +238,11 @@ food_nutrition(food_id, source, per_100, kcal, fat, saturates, carbs,
                sugars, fibre, protein, salt, fetched_at)
 food_measures(food_id, kind 'package'|'piece', label, grams, source)
 
-sources(id, recipe_id, kind 'web'|'image'|'video', url, blob_id,
-        reader_text, content_sha256, captured_at)
+units(code pk, language, kind 'mass'|'volume'|'count', to_base numeric,
+      display_name)                            -- closed set, config rows, replaces `pint`
+
+sources(id, recipe_id, kind 'web'|'image'|'video', url, normalised_url,
+        blob_id, reader_text, structured_data jsonb, content_sha256, captured_at)
 comments(id, recipe_id, user_id, body, private bool, created_at)
 ```
 
@@ -208,66 +284,100 @@ Notes:
 - **`match_state` on ingredient lines** = what review screen's missing-data
   summary reads (`UI_DESIGN.md` §5.1). Unmatched and unquantified rows legal,
   must persist.
+- **Embeddings are nullable.** New under this design: an instance with no
+  embedding provider configured (T7.2) writes NULL and keeps working with
+  lexical-only search and a shortened matching cascade. The column is not a
+  promise that a vector exists.
+- **`sources.structured_data`** holds the raw JSON-LD/microdata `Recipe` object
+  when the page had one. Kept because re-extraction after a prompt change should
+  not require re-fetching the page, and because it is the eval corpus's input
+  (T13).
+- **Drizzle custom types.** `tsvector` and `halfvec` have no first-class Drizzle
+  column type; both are declared via `customType` and the generated column is
+  `.generatedAlwaysAs(sql\`…\`)`. Vector distance operators, and the `vchordrq`
+  index with its `WITH (options = …)` build clause, go through `sql` templates.
+  Confirm at Foundation, not later (T15.3).
 
 ---
 
-## T5. API contract and codegen
+## T5. API contract
 
-Pennywise uses protobuf + Connect RPC with generated Connect-Query hooks. Python
-Connect implementations immature, so we get same developer experience other way:
+Pennywise uses protobuf + Connect RPC with generated Connect-Query hooks. The
+earlier Python draft reproduced that developer experience through OpenAPI
+codegen. With one language on both sides the codegen step is unnecessary.
 
-1. FastAPI routes typed with Pydantic v2 models → OpenAPI 3.1 emitted
-   automatically.
-2. `@hey-api/openapi-ts` with TanStack Query plugin generates `web/src/gen/` —
-   typed client + query/mutation hooks, same shape as pennywise's
-   `web/src/gen/api`.
-3. `just gen` runs schema export + client generation; generated code committed,
-   never hand-edited.
+### Decision: tRPC v11, no generated client
 
-Keeps pennywise workflow (**edit contract → regenerate → red squiggles show
-every call site that must change**) without protobuf toolchain.
+`web` and `extension` import `type { AppRouter }` from `api` (workspace
+dependency, `import type` only, erased at compile — no server code enters the
+bundle). Renaming a procedure or changing an input schema produces red squiggles
+at every call site immediately, with no build step between. Same feedback loop as
+pennywise's protobuf workflow, one fewer moving part.
+
+Consequences, accepted:
+
+- **Not a documented public API.** tRPC is a private contract between our own
+  clients. Fine here — the only third client is our own extension. If a public
+  API is ever wanted, `trpc-to-openapi` over a marked subset, later, on demand.
+- **Error shape is tRPC's, not RFC 9457.** Domain errors map to `TRPCError` with
+  a typed `cause` code in the error formatter; the client narrows on it. Dropping
+  problem+json is a loss only for a public API we do not have.
+
+### What is *not* tRPC
+
+tRPC is JSON-over-HTTP and bad at bytes. Plain Fastify routes handle everything
+binary or browser-initiated:
+
+```
+POST   /upload                    multipart capture (@fastify/multipart) → returns job id
+POST   /share                     PWA share target (§8.2) — multipart, redirects to ack
+GET    /api/blobs/:id             authorised, Cache-Control: immutable (safe — content-addressed)
+GET    /api/blobs/:id/thumb       derivative
+```
+
+Everything else — recipes, foods, tags, collections, jobs, notifications, admin
+— is a tRPC procedure.
+
+Router sketch, foods called out because they serve two surfaces with opposed
+needs: the ingredient row picker (`UI_DESIGN.md` §5.2, latency-sensitive,
+keystroke rate) and the food database screen (§9.3, browse and repair).
+
+```
+foods.list      { q?, state?, unused?, cursor }   cursor-paginated, faceted
+foods.search    { q, limit }                      picker autocomplete: trigram (+ vector
+                                                  when available), ranked, no facets
+foods.create    { displayName }                   inline create from picker (see T8)
+foods.byId      { id }
+foods.update    { id, displayName }               nutrition/measures Phase 3
+foods.merge     { id, intoFoodId }                admin-only
+foods.usage     { id }                            recipes referencing this food
+
+tags.list       { q?, cursor }                    with usageCount
+tags.rename     { id, name }                      CONFLICT if target name exists
+tags.delete     { id }                            admin-only; cascades
+```
+
+`search` deliberately separate from `list`: the picker wants ranked top-10 with
+fuzzy and vector recall, the database screen wants stable filtered pagination.
+One procedure serving both ends up bad at each.
 
 Conventions:
 
-- REST-ish resource routes under `/api/v1/`, cookie session auth.
-- Validation is Pydantic; single exception handler maps domain errors to
-  RFC 9457 problem+json.
-- Long operations never block: capture endpoints return `202` with `import_job`
-  id.
-- Media served from `/api/v1/blobs/{id}` and `/thumb`, authorised, with
-  `Cache-Control: immutable` (safe — content-addressed).
-
-Food routes, called out because they serve two different surfaces — the
-ingredient row's picker (`UI_DESIGN.md` §5.2, latency-sensitive, keystroke rate)
-and the food database screen (§9.3, browse and repair):
-
-```
-GET    /api/v1/foods                 ?q= &state= &unused= , cursor-paginated
-GET    /api/v1/foods/search          picker autocomplete: trigram + vector,
-                                     ranked, small limit, no facets
-POST   /api/v1/foods                 inline create from picker (see T8)
-GET    /api/v1/foods/{id}
-PATCH  /api/v1/foods/{id}            display name now; nutrition/measures Phase 3
-POST   /api/v1/foods/{id}/merge      body {into_food_id}, admin-only
-GET    /api/v1/foods/{id}/usage      recipes referencing this food
-```
-
-Tag routes (Phase 2, tag editor):
-
-```
-GET    /api/v1/tags                  ?q= , cursor-paginated, with usage_count
-PATCH  /api/v1/tags/{id}             rename; 409 if target name exists
-DELETE /api/v1/tags/{id}             admin-only; cascade removes from all recipes
-```
-
-`/search` deliberately separate from the list endpoint: the picker wants ranked
-top-10 with fuzzy and vector recall, the database screen wants stable filtered
-pagination. One endpoint serving both ends up bad at each.
+- Cursor pagination everywhere a list can grow; `useInfiniteQuery` consumes it
+  natively.
+- Long operations never block: capture procedures return an `importJobId`
+  immediately.
+- Zod v4 schemas are the single definition of a shape — tRPC input, LLM
+  structured-output schema (via `z.toJSONSchema()`), and form validation in
+  `react-hook-form` all read the same object.
 
 **Live updates.** Import inbox and notification badge must move without polling.
-Phase 1: SSE endpoint `/api/v1/events` per user, pushing job status transitions
-and notifications; TanStack Query invalidates affected keys on receipt. SSE, not
-WebSockets — one-directional, survives proxies, trivial in FastAPI.
+tRPC **subscriptions over SSE** (`httpSubscriptionLink`), one stream per user,
+pushing job status transitions and notifications; TanStack Query invalidates
+affected keys on receipt. SSE, not WebSockets — one-directional, survives
+proxies. The tRPC layer adds automatic reconnect with `lastEventId`, so a
+dropped connection replays missed transitions instead of leaving the inbox
+silently stale.
 
 ---
 
@@ -275,29 +385,29 @@ WebSockets — one-directional, survives proxies, trivial in FastAPI.
 
 ### Queue
 
-**Decision: Procrastinate** — Postgres-backed, asyncio-native task queue.
+**Decision: `graphile-worker`** — Postgres-backed, no Redis to operate (matters
+for self-hosting).
 
-Rationale: no Redis to operate (matters for self-hosting), and — real argument —
-**transactional enqueue**: `import_jobs` row and its first task commit in same
-transaction, so job can never exist without work scheduled or vice versa. With
-Redis-backed queues that gap is real source of stuck imports.
-
-Trade-off plain: **Celery + Redis is more common CV line.** Queue library sits
-behind our own `jobs/` interface, so switching later is day's work. If
-hireability signal matters more than ops simplicity, swap it — nothing else in
-design depends on choice.
+Real argument, same as before and it survives the language change:
+**transactional enqueue**. `graphile_worker.add_job(...)` is a SQL function, so
+it is callable inside the same Drizzle transaction that inserts the
+`import_jobs` row. Job can never exist without work scheduled, or vice versa.
+With Redis-backed queues (BullMQ) that gap is a real source of stuck imports,
+and it is the reason this is not BullMQ despite BullMQ being the more common CV
+line. The queue sits behind our own `jobs/` interface, so swapping is a day's
+work; nothing else in the design depends on the choice.
 
 ### Job state is ours, not the queue's
 
 Queue library owns "run this function, retry on failure". Does **not** own
 product state. `import_jobs` = source of truth for import inbox
 (`UI_DESIGN.md` §3), with explicit `status` + `step` UI renders directly. Reading
-queue library's internal tables to drive product surface is how that surface
-becomes unfixable.
+the queue library's internal tables to drive a product surface is how that
+surface becomes unfixable.
 
 Steps are **separate tasks chained by job row**, not one long function, so
-failure at "food matching" retries only that step and inbox can say which step
-failed in plain language.
+failure at "food matching" retries only that step and the inbox can say which
+step failed in plain language.
 
 ### Capture pipeline
 
@@ -309,18 +419,18 @@ ingest → fetch/extract → structure → translate (optional) → parse ingred
 | Step | Implementation |
 |---|---|
 | **ingest** | Store input; images/videos hashed and written to blob store; create `import_jobs` row; return immediately (§3, decided) |
-| **fetch (web)** | `recipe-scrapers` first — if the site has JSON-LD `Recipe`, extraction is deterministic, free and near-perfect. Fall back to `trafilatura` reader text → LLM. Reader text saved as the source (§3) |
-| **fetch (image)** | **Skip OCR: send the image to a vision model directly.** For a photographed handwritten card, a VLM outperforms Tesseract→LLM by a wide margin, and it is one step instead of two. `pytesseract` kept only as an offline fallback for instances with no vision model configured |
-| **structure** | LLM with a strict JSON Schema derived from the `RecipeDraft` Pydantic model — response includes ISO 639-1 `language` (LLM language ID is free and accurate at recipe length), stored on the recipe; validation failure → one repair retry → step fails with a readable reason |
+| **fetch (web)** | **Structured data first.** Parse `<script type="application/ld+json">` and microdata for `schema.org/Recipe`; store raw in `sources.structured_data`. Well-formed → deterministic map, zero LLM calls. Ragged (ingredients as objects, `HowToStep` arrays, odd `recipeYield`, ISO-8601 durations) → hand the JSON-LD blob to the LLM, which is far smaller than reader text. No structured data → `@mozilla/readability` over `linkedom` for reader text → LLM. Reader text saved as the source (§3) |
+| **fetch (image)** | **Skip OCR: send the image to a vision model directly.** For a photographed handwritten card a VLM outperforms OCR→LLM by a wide margin, and it is one step instead of two. **No OCR fallback ships.** Previous draft kept `pytesseract` for instances with no vision model; that only existed because it was free in Python, and a bad transcription silently poisons the crux layer (T1.4). Image import now requires a configured vision model and says so plainly when one is absent |
+| **structure** | LLM with a strict JSON Schema from `z.toJSONSchema(RecipeDraft)` — response includes ISO 639-1 `language` (LLM language ID is free and accurate at recipe length), stored on the recipe; validation failure → one repair retry → step fails with a readable reason. Skipped entirely when the deterministic JSON-LD map succeeded |
 | **translate (optional)** | Only when the capture's translate toggle is on (§3, default on). LLM translates title, steps, notes, and the now-structured ingredient line raw text into the instance primary language. Downstream steps (parse, match, tags) run over the translated text. Original prose is not retained. Sets `recipes.language` to the target language |
-| **parse ingredients** | Model returns structured lines — multilingual for free, which matters: `ingredient-parser-nlp` is an English-only CRF, so for Polish text the deterministic layer is *validation*, not parsing (units checked and converted against a closed known-unit table — the picker is a closed set, `UI_DESIGN.md` §5.1; culinary units like `szklanka` are config rows, not code). English text gets the CRF cross-check. Unquantified lines ("to taste") persist with `quantity_min/max = NULL` and are excluded from nutrition (§4 open item) |
+| **parse ingredients** | LLM returns structured lines for all languages — one path, not two. Deterministic layer is *validation*: units checked and converted against the closed `units` table (the picker is a closed set, `UI_DESIGN.md` §5.1; culinary units like `szklanka` are config rows, not code). Quantities must parse as numbers or ranges; anything else falls back to `quantity_raw` with NULL numerics. Unquantified lines ("to taste") persist with `quantity_min/max = NULL` and are excluded from nutrition (§4 open item) |
 | **match foods** | See T8. Canonical key is in the recipe's now-current language (post-translate-or-keep) |
 | **suggest tags** | LLM prompted **with the instance's existing tag list** in the recipe's now-current language, told to reuse before inventing; results normalised (casefold, trim, accent-fold) against `tags.normalised_name`. Directly attacks the tag-sprawl gap (§5) at its cheapest point |
-| **embed** | Local model, worker-side (T7) |
-| **dedupe** | Normalised source URL match only (§5), backed by a unique index on normalised URL for web sources. Match → import marked duplicate, **no new recipe, no refresh** of the existing one; user notified with a link to the library copy. No similarity-based dedup, no merge flow |
+| **embed** | Via the embedding provider (T7.2). **Skipped, not failed, when no provider is configured** — job proceeds, `embedding` stays NULL |
+| **dedupe** | Normalised source URL match only (§5), backed by a unique index on `sources.normalised_url` for web sources. Match → import marked duplicate, **no new recipe, no refresh** of the existing one; user notified with a link to the library copy. No similarity-based dedup, no merge flow |
 
 Failure policy: transient (network, 429, 5xx) → exponential backoff, capped
-attempts. Deterministic (schema violation, unsupported input) → fail fast with
+attempts. Deterministic (schema violation, unsupported input) → fail fast with a
 user-readable message; inbox offers retry.
 
 ### Other job types
@@ -329,67 +439,102 @@ user-readable message; inbox offers retry.
   canonical key (USDA dropped; canonical key no longer assumed English). Energy
   normalised from kJ where kcal absent. Never auto-accepts top hit below
   similarity threshold; marks food `partial` instead.
-- `embedding_backfill` — re-embeds after edits and on model change.
-- `thumbnail` — derivative generation on upload.
+- `embedding_backfill` — re-embeds after edits, on model change, and — new
+  under this design — when an embedding provider is configured on an instance
+  that previously had none.
+- `thumbnail` — derivative generation on upload, `sharp`.
 
 ---
 
 ## T7. AI layer
 
-### Provider access
+### T7.1 Provider access
 
-Single `app/ai/` module. All calls go through one gateway with **configurable
-OpenAI-compatible base URL**, so instance admin can point at Anthropic, OpenAI,
-OpenRouter, or local Ollama/vLLM without code changes. Config maps *task* →
-*model*, not code → model:
+Single `api/src/ai/` module. All calls go through one gateway built on the
+`openai` npm SDK with **configurable base URL**, so an instance admin can point
+at Anthropic, OpenAI, OpenRouter, or local Ollama/vLLM without code changes.
+Config maps *task* → *model*, not code → model:
 
 ```
 BREADCRUMB_LLM_BASE_URL / API_KEY
 MODEL_EXTRACTION=…        # mid-tier, structured output, the quality-critical one
-MODEL_VISION=…            # image → recipe
+MODEL_VISION=…            # image → recipe; absent disables image import
 MODEL_CHEAP=…             # tag suggestion, food keys + display names, classification
-MODEL_EMBEDDING=local:BAAI/bge-m3
+EMBEDDING_BASE_URL=…      # optional; defaults to LLM_BASE_URL
+EMBEDDING_MODEL=…         # absent disables embeddings entirely (T7.2)
 ```
 
-Requests Pydantic-schema-constrained, validated on return, retried once with
-validation error fed back. No free-text parsing of model output anywhere.
+Requests are Zod-schema-constrained (`z.toJSONSchema()` → provider structured
+output), validated on return, retried once with the validation error fed back.
+No free-text parsing of model output anywhere.
 
-### Embeddings — local, and that is the point
+### T7.2 Embeddings — remote by default, and the degradation is explicit
 
-**Decision: run embedding model in-process in worker** (BGE-M3 or
-`multilingual-e5-large`, 1024-dim, CPU, `sentence-transformers`).
+**Decision: embeddings come from an OpenAI-compatible `/v1/embeddings`
+endpoint.** 1024-dim, multilingual (BGE-M3 or `multilingual-e5-large` class,
+whether hosted or sidecar-served).
 
-Resolves two open questions in `DESIGN.md` at once:
+Reversal of the earlier in-process local-model decision, which is now the
+sidecar (T7.3). Consequences, stated rather than buried:
 
-- **Semantic search cost/refresh (now decided in `DESIGN.md` §11).** Local model
-  makes embedding free at margin. Backfilling 5,000 recipes = CPU minutes, not
-  bill. Re-embedding on every edit enqueues a queued background task
-  (T6 `embedding_backfill`); cheap at scale, no user-facing latency.
-- **Cross-language search = not a feature (`DESIGN.md` §7).** Polish `cebula`
-  and English `onion` are distinct foods (distinct canonical keys). BGE-M3
-  remains multilingual for *same-language* semantic search: Polish query
-  "zupa z soczewicy" still retrieves a kept-Polish lentil soup recipe. But
-  vector recall is not asked to bridge across the language barrier — that's
-  the user's translate-at-import decision.
+- **Embedding is no longer free at margin.** Backfilling 5,000 recipes is a
+  bill, not CPU minutes. `embedding_backfill` is therefore batched and rate-
+  limited, and re-embed-on-edit is debounced rather than fired per keystroke-
+  save.
+- **Embeddings can be absent.** An instance with no `EMBEDDING_MODEL` runs. What
+  it loses, precisely: hybrid search falls back to lexical-only (T9), and the
+  food-matching cascade drops step 4 (T8), leaning harder on trigram and the
+  LLM disambiguation step. Both are degradations, not failures. The admin
+  settings screen must say which mode the instance is in — a silently
+  lexical-only search is the kind of thing that reads as "search is bad" for a
+  year.
+- **Cross-language search is still not a feature** (`DESIGN.md` §7). Polish
+  `cebula` and English `onion` are distinct foods with distinct canonical keys.
+  A multilingual embedding model stays multilingual for *same-language*
+  semantic search — Polish query "zupa z soczewicy" retrieves a kept-Polish
+  lentil soup — but vector recall is never asked to bridge the language barrier.
+  That is the user's translate-at-import decision, not the retriever's job.
 
-Cost: ~2 GB RAM in worker, model download at first run. Acceptable for
-self-hosted app that already needs database.
+### T7.3 Optional sidecar
 
-### "RAG" — precise scope
+A separate, optional container for people who want local inference or offline
+operation.
+
+**Hard rules, because they are what keep it optional:**
+
+1. **No database access.** Stateless. It receives inputs and returns outputs.
+2. **It implements the same interface as the thing it replaces** — OpenAI-
+   compatible `/v1/embeddings`, later `/v1/audio/transcriptions`. Anything it
+   exposes that a hosted provider cannot also serve makes it mandatory by
+   stealth.
+3. **It owns no pipeline step.** Orchestration, retries, job state, and every
+   database write stay in the Node worker. The sidecar is a model host.
+
+Contents: Python 3.13 + FastAPI + `sentence-transformers` (BGE-M3), later
+`faster-whisper`. Configuration is one line — point `EMBEDDING_BASE_URL` at
+`http://sidecar:8000/v1`. Not present in `docker-compose.yml` by default;
+shipped as a documented override file.
+
+Cost when enabled: ~2 GB RAM and a first-run model download. That cost now falls
+only on instances that opt into it, instead of every instance (T3, distribution).
+
+### T7.4 "RAG" — precise scope
 
 Name it honestly: Phase 2 semantic search is **vector retrieval**, not RAG.
-Nothing generated from retrieved documents. Actual retrieval-augmented
-generation appears exactly once, later: planner Mode A, where library is searched
-and, if nothing fits, recipe generated with retrieved recipes as style/context.
-Design retrieval service callable by both, then stop — building RAG framework for
-search box is classic overbuild here.
+Nothing is generated from retrieved documents. Actual retrieval-augmented
+generation appears exactly once, later: planner Mode A, where the library is
+searched and, if nothing fits, a recipe is generated with retrieved recipes as
+style/context. Design the retrieval service callable by both, then stop —
+building a RAG framework for a search box is classic overbuild here.
 
-### Cost control
+### T7.5 Cost control
 
-Every call writes `ai_usage` row (task, model, tokens, estimated cost). Per-user
-daily token budget and per-instance ceiling enforced in gateway; exceeding fails
-job with clear inbox message rather than silently queueing forever. (Specific
-limits deferred — `DESIGN.md` §11 open Q2, "ignored for now".)
+Every call writes an `ai_usage` row (task, model, tokens, estimated cost). Per-
+user daily token budget and per-instance ceiling enforced in the gateway;
+exceeding fails the job with a clear inbox message rather than silently queueing
+forever. (Specific limits deferred — `DESIGN.md` §11 open Q2, "ignored for
+now".) The budget now also covers embeddings, which under the previous design
+were outside it by construction.
 
 ---
 
@@ -405,13 +550,14 @@ Highest-risk component (§4, §6). Deterministic first, LLM last:
    and aliases, same language scope.
 4. **Vector**: cosine over `foods.embedding`, same language scope — catches
    `twarożek` → `twaróg`. The scope is a SQL `WHERE`, not a property of the
-   model: BGE-M3 is multilingual and unfiltered *will* return cross-language
+   model: a multilingual model unfiltered *will* return cross-language
    neighbours (`onion` ≈ `cebula`, distinct foods; `DESIGN.md` §7). Recipe
    language NULL (undetected) → unscoped fallback; step 5 rejects
-   cross-language hits.
-5. **LLM disambiguation** only when candidates close: model picks among *existing*
-   candidates or answers "new food", given recipe context ("cheese" in pizza
-   recipe ≠ "cheese" in cheesecake).
+   cross-language hits. **Skipped when no embedding provider is configured
+   (T7.2)** — the cascade runs 1→2→3→5.
+5. **LLM disambiguation** only when candidates are close: model picks among
+   *existing* candidates or answers "new food", given recipe context ("cheese"
+   in a pizza recipe ≠ "cheese" in a cheesecake).
 6. **Create lazily** if new: insert `foods` row with LLM-supplied canonical
    key, display name and `language` — all in the recipe's now-current language
    (after §3 translate-or-keep) — then enqueue `food_enrichment`.
@@ -419,35 +565,38 @@ Highest-risk component (§4, §6). Deterministic first, LLM last:
 Rules that keep this honest:
 
 - Canonical key **in the food's own language**, not English — USDA dropped, OFF
-  is multilingual enough for common PL/EU ingredients (§6). Match below
-  threshold stores `food_id = NULL` with `match_state =
-  'unmatched'` rather than guessing. Silent wrong matches corrupt every macro
-  downstream (§6); empty cell recoverable, wrong cell not.
+  is multilingual enough for common PL/EU ingredients (§6). A match below
+  threshold stores `food_id = NULL` with `match_state = 'unmatched'` rather than
+  guessing. Silent wrong matches corrupt every macro downstream (§6); an empty
+  cell is recoverable, a wrong cell is not.
 - Coverage ("based on 8/10 ingredients") computed from `match_state` + nutrition
   availability — no confidence scores, per product decision.
+- **Without step 4, step 5 carries more weight**, which means more LLM calls per
+  import and a higher `unmatched` rate on morphological variants. Track the
+  unmatched rate in the eval set (T13) under both configurations so the
+  degradation is a number, not a vibe.
 
 ### Foods created by hand, not by pipeline
 
-`POST /api/v1/foods` from the picker is the *other* creation path
-(`UI_DESIGN.md` §5.2) and does not get to skip the above. User supplies a
-display name in their own language; canonical key is LLM-supplied in **that
-same language** and drives enrichment. So the endpoint runs steps 1–4 against
-the resolved key before inserting, and returns an existing food if one matches.
-Otherwise the picker becomes the fastest duplicate generator in the app: user
-corrects a bad match by creating `twarożek`, canonicalisation later resolves it
-to `twarożek` (canonical) that already exists.
+`foods.create` from the picker is the *other* creation path (`UI_DESIGN.md`
+§5.2) and does not get to skip the above. The user supplies a display name in
+their own language; the canonical key is LLM-supplied in **that same language**
+and drives enrichment. So the procedure runs steps 1–4 against the resolved key
+before inserting, and returns an existing food if one matches. Otherwise the
+picker becomes the fastest duplicate generator in the app: a user corrects a bad
+match by creating `twarożek`, and canonicalisation later resolves it to a
+`twarożek` that already exists.
 
-Whether that resolution happens inside the request or in a job is open
-(T15.6).
+Whether that resolution happens inside the request or in a job is open (T15.5).
 
 ### Merge
 
-`POST /api/v1/foods/{id}/merge` in one transaction: repoint
-`ingredient_lines.food_id`, keep target's display name, demote loser's
-`canonical_key` and display name to alias rows, delete source. Same-language
-pairs only — cross-language merge rejected (`UI_DESIGN.md` §9.3). Retaining
-the loser's names as aliases means future matching resolves them instead of
-re-creating the food — merging without that just invites it back.
+`foods.merge` in one transaction: repoint `ingredient_lines.food_id`, keep the
+target's display name, demote the loser's `canonical_key` and display name to
+alias rows, delete the source. Same-language pairs only — cross-language merge
+rejected (`UI_DESIGN.md` §9.3). Retaining the loser's names as aliases means
+future matching resolves them instead of re-creating the food; merging without
+that just invites it back.
 
 Cheap while a food is a key, names and an embedding. From Phase 3 it must also
 reconcile `food_nutrition` and `food_measures`, so **build merge in Foundation**
@@ -460,26 +609,31 @@ reconcile `food_nutrition` and `food_measures`, so **build merge in Foundation**
 Hybrid, in Postgres, from Phase 2:
 
 - **Lexical**: `tsvector` over title, steps, notes, tags, source text, plus
-  matched food canonical keys and display names. No cross-language
-  bridging — a Polish recipe with `cebula` is not retrievable by `onion`
-  (`DESIGN.md` §7); translate-at-import is the user's lever for a unilingual
-  library. Config: `simple` + `unaccent` (language-guessing setup does worse
-  on mixed-language corpus than plain unaccented tokens plus trigram).
-  Instance may optionally install Polish Hunspell dictionary; query builder
-  reads configured config name.
-- **Semantic**: `pgvector` HNSW over `recipes.embedding` (halfvec to halve index
-  size).
+  matched food canonical keys and display names. No cross-language bridging — a
+  Polish recipe with `cebula` is not retrievable by `onion` (`DESIGN.md` §7);
+  translate-at-import is the user's lever for a unilingual library. Config:
+  `simple` + `unaccent` (language-guessing setup does worse on a mixed-language
+  corpus than plain unaccented tokens plus trigram). An instance may optionally
+  install a Polish Hunspell dictionary; the query builder reads the configured
+  config name.
+- **Semantic**: VectorChord `vchordrq` index over `recipes.embedding`
+  (`halfvec_cosine_ops`, built with `residual_quantization = true`); `halfvec`
+  halves the stored vector, RaBitQ quantisation shrinks the index again on top.
 - **Fusion**: Reciprocal Rank Fusion over both result sets. No tuning knobs
   exposed.
-- **Facets**: plain SQL over indexed columns and join tables — tags, collections,
-  ingredient include/exclude, source kind, imported-by, draft state, cooked
-  state, later nutrition ranges. Nutrition facets carry coverage floor so
-  low-coverage recipes not silently compared (§6).
+- **Lexical-only mode**: when no embedding provider is configured (T7.2), the
+  vector arm is absent and RRF collapses to the lexical ranking. Same procedure,
+  same response shape — the client does not branch. Settings screen states the
+  mode.
+- **Facets**: plain SQL over indexed columns and join tables — tags,
+  collections, ingredient include/exclude, source kind, imported-by, draft
+  state, cooked state, later nutrition ranges. Nutrition facets carry a coverage
+  floor so low-coverage recipes are not silently compared (§6).
 
-Phase 1 needs none of this. `UI_DESIGN.md` §2 recommends client-side title
-filter — do that, it is controlled input and `Array.filter`.
+Phase 1 needs none of this. `UI_DESIGN.md` §2 recommends a client-side title
+filter — do that; it is a controlled input and `Array.filter`.
 
-**Scale (decided in `DESIGN.md` §11):** library grid uses cursor pagination
+**Scale (decided in `DESIGN.md` §11):** the library grid uses cursor pagination
 (`created_at, id`) **and** `@tanstack/react-virtual` for the visible window —
 both, not either/or. Cards load thumbnail derivatives only. Cheap now, painful
 later.
@@ -489,32 +643,35 @@ later.
 ## T10. Storage, media, auth
 
 **Blob store.** Interface with two implementations: local filesystem (default,
-zero-config) and S3-compatible (MinIO/Garage/Backblaze). Objects keyed by
-`sha256`; thumbnails generated in worker with Pillow, stored as separate blobs.
-Served through API so authorisation applies; content-addressed keys make
-aggressive caching safe. Retention/quota deliberately unimplemented (deferred
-per `DESIGN.md` §3) — schema records `size` per blob so policy can be added
-without migration.
+zero-config) and S3-compatible (MinIO/Garage/Backblaze) via `@aws-sdk/client-s3`.
+Objects keyed by `sha256`; thumbnails generated in the worker with `sharp`,
+stored as separate blobs. Served through the API so authorisation applies;
+content-addressed keys make aggressive caching safe. Retention/quota
+deliberately unimplemented (deferred per `DESIGN.md` §3) — the schema records
+`size` per blob so a policy can be added without migration.
 
-**Export (open Q3).** Worker job writes zip: recipes as JSON + Markdown, plus
-source media, plus manifest. Cheap now because blob layer already enumerates
-everything; expensive to retrofit later, as product doc says.
+**Export (open Q3).** Worker job writes a zip: recipes as JSON + Markdown, plus
+source media, plus a manifest. Cheap now because the blob layer already
+enumerates everything; expensive to retrofit later, as the product doc says.
 
 **Auth.** Opaque random session token, SHA-256 hashed at rest in `sessions`,
-delivered as `HttpOnly; SameSite=Lax; Secure` cookie — same model as pennywise.
-Argon2id for passwords. **Registration: admin-creates-users** (`UI_DESIGN.md`
-recommendation, adopted — smallest surface, matches "one trusted instance").
-OIDC later addition behind same session issuance.
+delivered as an `HttpOnly; SameSite=Lax; Secure` cookie — same model as
+pennywise. Argon2id via `@node-rs/argon2` for passwords. **Registration:
+admin-creates-users** (`UI_DESIGN.md` recommendation, adopted — smallest
+surface, matches "one trusted instance"). OIDC a later addition behind the same
+session issuance.
 
-**Browser extension auth** = separate problem: extensions cannot rely on cookies
-to arbitrary self-hosted origin. Extension holds **user-issued API token**
-(`api_tokens` table, scoped capture-only), entered once in extension options page.
+**Browser extension auth** = a separate problem: extensions cannot rely on
+cookies to an arbitrary self-hosted origin. The extension holds a **user-issued
+API token** (`api_tokens`, scoped capture-only), entered once in the extension
+options page and sent as a header the tRPC client attaches.
 
 ---
 
 ## T11. Frontend
 
-Mirrors pennywise deliberately — same libraries, same layout, same conventions.
+Mirrors pennywise deliberately — same libraries, same layout, same conventions,
+minus the generated client.
 
 ```
 web/src/
@@ -525,9 +682,15 @@ web/src/
     components/ui/   # shadcn primitives
     components/ hooks/ lib/
   routes/            # TanStack Router file-based, routeTree.gen.ts generated
-  gen/               # generated OpenAPI client + query hooks — never edited
+  trpc/              # client, links, TanStack Query integration
   i18n/
 ```
+
+The `gen/` directory is gone. `trpc/` holds a hand-written client of maybe
+thirty lines: `httpBatchLink` for queries and mutations,
+`httpSubscriptionLink` for the event stream, `createTRPCOptionsProxy` from
+`@trpc/tanstack-react-query` so procedures produce TanStack Query options
+objects directly.
 
 Libraries, matching pennywise's `package.json` where sensible: React 19 with
 React Compiler, TanStack Router + Query + Table + Virtual, shadcn/ui on Tailwind
@@ -537,137 +700,175 @@ Testing Library, Playwright.
 
 Breadcrumb-specific additions:
 
-- **`vite-plugin-pwa`** — required, not cosmetic: OS share target (§8.2) only
-  exists once installed. Manifest declares
+- **`vite-plugin-pwa`** — required, not cosmetic: the OS share target (§8.2)
+  only exists once installed. Manifest declares
   `share_target: { action: "/share", method: "POST", enctype:
-  "multipart/form-data" }`; service worker forwards payload to capture endpoint
-  and redirects to acknowledgement.
+  "multipart/form-data" }`; the service worker forwards the payload to the
+  upload route and redirects to an acknowledgement.
   ⚠ **iOS Safari does not implement Web Share Target.** On iOS, capture is
-  "open app → upload photo" or browser extension. Platform hole, not something
-  design can route around; state it in docs rather than discovering it in testing.
-- **`@tanstack/react-virtual`** for library grid (T9).
-- **Ingredient row editor** = one component used by both recipe editor and review
-  screen's extraction pane, per `UI_DESIGN.md` §5 — enforced by living in
-  `features/recipe/` and being imported by `features/review/`, not copied.
+  "open app → upload photo" or the browser extension. A platform hole, not
+  something the design can route around; state it in the docs rather than
+  discovering it in testing.
+- **`@tanstack/react-virtual`** for the library grid (T9).
+- **Ingredient row editor** = one component used by both the recipe editor and
+  the review screen's extraction pane, per `UI_DESIGN.md` §5 — enforced by
+  living in `features/recipe/` and being imported by `features/review/`, not
+  copied.
 
 **Browser extension** (`extension/`): MV3, plain TS built with Vite + CRXJS,
-sharing `shared/lib` types via generated client. Popup only — title/URL, save
-button, result state.
+using the same tRPC client with an API-token header. Popup only — title/URL,
+save button, result state. Shares `AppRouter` types with `web` by importing from
+`api`, which is the concrete payoff of the single-language choice: the extension
+cannot drift from the contract without failing to compile.
 
-**Dev/prod serving**, same trick as pennywise: in dev, FastAPI proxies unknown
-paths to Vite dev server (`localhost:5173`); in prod it serves `web/dist`
-statically with SPA fallback. One origin, no CORS, cookies just work.
+**Dev/prod serving**, same trick as pennywise: in dev, Fastify proxies unknown
+paths to the Vite dev server (`localhost:5173`) via `@fastify/http-proxy`; in
+prod it serves `web/dist` through `@fastify/static` with SPA fallback. One
+origin, no CORS, cookies just work.
 
 ---
 
 ## T12. Repository layout and operations
 
+pnpm workspaces. Flat, because there are only three TS packages.
+
 ```
 breadcrumb/
   api/
-    app/
-      main.py  config.py  deps.py
-      api/v1/            # routers
+    src/
+      main.ts  worker.ts  config.ts  context.ts
+      trpc/              # router, procedures, error formatter
+      http/              # upload, share target, blob serving
       domain/            # services — the actual logic
-      models/            # SQLAlchemy
-      schemas/           # Pydantic (request/response + LLM output schemas)
+      db/schema/         # Drizzle tables
+      db/migrations/     # drizzle-kit
       jobs/              # queue tasks + pipeline steps
-      ai/                # gateway, prompts, embedding, evals
+      ai/                # gateway, prompts, embeddings, evals
       search/ storage/ notifications/
-    migrations/          # Alembic
     tests/
   web/
   extension/
+  sidecar/               # optional Python model host (T7.3)
   docker/
   justfile
-  DESIGN.md UI_DESIGN.md TECH_DESIGN.md
+  specs/DESIGN.md specs/UI_DESIGN.md specs/TECH_DESIGN.md
 ```
 
 `just dev` runs `api`, `worker`, `web`, `storybook` in parallel (mirrors
-pennywise's justfile). `just gen` exports OpenAPI and regenerates TS client.
+pennywise's justfile). There is no `just gen` — that was the OpenAPI codegen
+step and it no longer exists. `just db-generate` / `just db-migrate` wrap
+drizzle-kit.
 
-**Deployment**: one image, two entrypoints (`api`, `worker`), plus Postgres.
-Compose file ships in-repo; MinIO opt-in. Config via environment variables loaded
-by `pydantic-settings`.
+**Deployment**: one Node image, two entrypoints (`main.ts` for the API,
+`worker.ts` for the queue), plus Postgres. Compose file ships in-repo; the
+sidecar and MinIO are opt-in override files. Config via environment variables
+parsed and validated by a Zod schema at boot — the process refuses to start on a
+bad config rather than failing at first LLM call.
 
-**Observability**: `structlog` JSON logs with request id + user id (pennywise
-parity), OpenTelemetry optional, `ai_usage` as cost ledger.
+**Observability**: `pino` JSON logs with request id + user id (pennywise
+parity), OpenTelemetry optional, `ai_usage` as the cost ledger.
 
 ---
 
 ## T13. Testing
 
-- **Backend**: `pytest` + `pytest-asyncio`, real Postgres via `testcontainers`
-  (schema-dependent logic — FTS, vector, `SKIP LOCKED` — untestable against mock).
-- **LLM calls behind a protocol**, with recorded fixtures for unit tests.
-- **Extraction eval set** — the one non-obvious piece of test infrastructure, and
-  the one that matters most. Fixed corpus of ~40 saved inputs (blog HTML,
+- **Backend**: `vitest` with real Postgres via `@testcontainers/postgresql`
+  (schema-dependent logic — FTS, vector, `SKIP LOCKED` — is untestable against a
+  mock).
+- **LLM calls behind an interface**, with recorded fixtures for unit tests.
+- **Extraction eval set** — the one non-obvious piece of test infrastructure,
+  and the one that matters most. A fixed corpus of ~40 saved inputs (blog HTML,
   photographed cards, Polish and English) with hand-checked expected output,
   scored on field-level accuracy: title, servings present, ingredient count,
-  quantity/unit correctness, food match rate. Run on demand against real model.
-  Without this, prompt and model changes unfalsifiable and quality drifts
-  silently — the failure mode that kills AI features (§3: "silent auto-save
-  destroys trust").
-- **Frontend**: Vitest + Testing Library per feature, Playwright for the one flow
-  that must work end to end (`UI_DESIGN.md` §11), Storybook for shared component
-  inventory.
+  quantity/unit correctness, food match rate. Run on demand against the real
+  model. Without this, prompt and model changes are unfalsifiable and quality
+  drifts silently — the failure mode that kills AI features (§3: "silent
+  auto-save destroys trust").
+
+  Two additions forced by this design's decisions:
+  1. **The corpus must be split by extraction path** — JSON-LD-deterministic,
+     JSON-LD-via-LLM, reader-text-via-LLM, vision. Aggregate accuracy hides a
+     regression in the reader-text path behind a healthy JSON-LD majority, and
+     the reader-text path is exactly where dropping `recipe-scrapers` costs us
+     (T3).
+  2. **Matching is scored with and without embeddings**, so the T7.2
+     degradation is a measured number rather than an assumption.
+- **Frontend**: Vitest + Testing Library per feature, Playwright for the one
+  flow that must work end to end (`UI_DESIGN.md` §11), Storybook for the shared
+  component inventory.
 
 ---
 
 ## T14. Phase → technical work
 
-**Foundation.** Postgres + Alembic, SQLAlchemy models, FastAPI skeleton +
-OpenAPI codegen, sessions/auth + admin user management, blob store + thumbnails,
-queue + `import_jobs` state machine, SSE events, notification inbox, recipe CRUD,
-tags, manual collections, i18n scaffolding, food entity + lazy creation +
-enrichment jobs, **food database screen (list, display-name edit, merge —
-`UI_DESIGN.md` §9.3)**, React shell with router/query/shadcn.
+**Foundation.** Postgres + drizzle-kit migrations, Drizzle schema, Fastify +
+tRPC skeleton, sessions/auth + admin user management + API tokens, blob store +
+`sharp` thumbnails, `graphile-worker` + `import_jobs` state machine, SSE
+subscriptions, notification inbox, recipe CRUD, tags, manual collections, `units`
+table seed, i18n scaffolding, food entity + lazy creation + enrichment jobs,
+**food database screen (list, display-name edit, merge — `UI_DESIGN.md` §9.3)**,
+React shell with router/query/shadcn.
 
-**Phase 1 — Capture.** `recipe-scrapers` + `trafilatura` web import; VLM image
-import; structuring with schema-constrained output; ingredient parsing +
-normalisation; tag suggestion; review screen; import inbox; library grid with
+**Phase 1 — Capture.** JSON-LD/microdata extraction + readability fallback; VLM
+image import; structuring with schema-constrained output; ingredient parsing +
+unit validation; tag suggestion; review screen; import inbox; library grid with
 virtualisation and client-side title filter; PWA + share target; browser
 extension.
 
-**Phase 2 — Organisation.** Embedding model in worker + one-off batched
-backfill job (and re-embed-on-edit now enqueued from Foundation queue); hybrid
-search + facets; bulk operations; tag editor (rename reject-on-collision,
-admin-only delete); **food merge *suggestions*
-from `foods.embedding`** (mechanism already there from Foundation); archive;
+**Phase 2 — Organisation.** Embedding provider wiring + batched backfill job
+(re-embed-on-edit enqueued from Foundation queue); hybrid search + facets, with
+the lexical-only fallback path; bulk operations; tag editor (rename
+reject-on-collision, admin-only delete); **food merge *suggestions* from
+`foods.embedding`** (mechanism already there from Foundation); archive;
 duplicate-URL notice on import (no re-import); cook log; comments.
+The **optional sidecar** (T7.3) ships here — it is only useful once embeddings
+are.
 
 **Phase 3 — Nutrition.** OFF fetcher hardened; unit normalisation with
 piece/package weights; nutrition computation + coverage; nutrition facets;
 serving scaling; shopping list with package snapping.
 
-**Later.** Planner (deterministic macro arithmetic in Python, LLM proposes
-candidates only — never does maths); video import with `faster-whisper`.
+**Later.** Planner (deterministic macro arithmetic in TS, LLM proposes
+candidates only — never does the maths); video import via sidecar
+`faster-whisper` or a provider transcription endpoint.
 
 ---
 
 ## T15. Open technical questions
 
-1. **Polish full-text quality.** `simple` + `unaccent` + trigram is safe default;
-   whether Hunspell dictionary worth install burden needs measurement on real
-   corpus.
-2. **Vision model choice and cost per import.** Sets per-capture price and
-   therefore rate-limit policy.
-3. **Embedding model size vs. RAM.** BGE-M3 ~2.3 GB; small self-hoster on 2 GB
-   VPS cannot run it. May need "remote embeddings" fallback config.
-4. **Content language** (decided in `DESIGN.md` §3/§7 — translate-at-import
-   toggle). Implementation question only: where does the translate step live
-   in the pipeline (between structure and match, §3), and does the toggle
-   default-on per instance config? Confirm before Phase 2 search lands.
-5. **Queue swap.** Procrastinate vs Celery, per T6 — decide once, early.
-6. **Canonicalisation on inline food creation** (`UI_DESIGN.md` open Q10).
-   `POST /api/v1/foods` needs a canonical key in the user's language that the
-   user did not supply. Synchronous LLM call gives a correct food on insert but
-   puts a multi-second
-   external dependency in a request path, against T5's "long operations never
-   block". Async job keeps the picker instant but leaves the food `partial`, and
-   the collision handling in T8 becomes load-bearing rather than a safety net.
-   Middle option worth measuring first: attempt canonicalisation with the
-   *deterministic* layers only (alias, trigram, vector over existing foods) inside
-   the request, and fall back to a job only when those miss — most inline
-   creations are corrections of foods that already exist, so the LLM may rarely be
-   needed at all.
+1. **JSON-LD hit rate on the real corpus.** The load-bearing measurement behind
+   dropping `recipe-scrapers` (T3). Take 15–20 URLs actually worth importing,
+   mixed PL/EN, and count pages carrying a `schema.org/Recipe` in JSON-LD or
+   microdata. Above ~80% settles it. Below, revisit — the fix is a sidecar
+   endpoint wrapping `recipe-scrapers`, which makes the sidecar
+   quality-relevant rather than optional and is therefore a decision, not a
+   patch.
+2. **Polish full-text quality.** `simple` + `unaccent` + trigram is a safe
+   default; whether a Hunspell dictionary is worth the install burden needs
+   measurement on the real corpus.
+3. **Drizzle against `tsvector` and `halfvec`.** Both need `customType` and raw
+   `sql` templates for the generated column and the distance operators (T4).
+   Prove it in Foundation on a throwaway migration before the schema depends on
+   it. The same throwaway migration proves the VectorChord half: `CREATE
+   EXTENSION vchord CASCADE`, a `vchordrq` index on a `halfvec(1024)` column,
+   and an `EXPLAIN` showing an ordered `<=>` query actually uses it. Open
+   sub-question: whether the pinned image requires
+   `shared_preload_libraries = 'vchord.so'`.
+4. **Vision model choice and cost per import.** Sets the per-capture price and
+   therefore rate-limit policy. Sharper now that there is no OCR fallback: with
+   no vision model configured, image import is simply unavailable.
+5. **Canonicalisation on inline food creation** (`UI_DESIGN.md` open Q10).
+   `foods.create` needs a canonical key in the user's language that the user did
+   not supply. A synchronous LLM call gives a correct food on insert but puts a
+   multi-second external dependency in a request path, against T5's "long
+   operations never block". An async job keeps the picker instant but leaves the
+   food `partial`, and the collision handling in T8 becomes load-bearing rather
+   than a safety net. Middle option worth measuring first: attempt
+   canonicalisation with the *deterministic* layers only (alias, trigram, and
+   vector when available) inside the request, and fall back to a job only when
+   those miss — most inline creations are corrections of foods that already
+   exist, so the LLM may rarely be reached.
+6. **Embedding cost at backfill scale.** Previously free (local, in-process),
+   now a bill. Needs a real number for a 5,000-recipe library before Phase 2
+   commits to re-embed-on-edit, and it decides how loudly the docs push the
+   sidecar.

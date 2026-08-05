@@ -1,0 +1,18 @@
+{
+  "name": "@breadcrumb/api",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/main.ts",
+    "dev:worker": "bun --watch src/worker.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "bun dist/main.js",
+    "test": "echo 'no tests yet — T13 adds vitest'",
+    "lint": "eslint src --max-warnings 0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.5.0"
+  }
+}
