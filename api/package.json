@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "bun dist/main.js",
     "db:migrate": "bun src/db/migrate-cli.ts",
+    "db:seed": "bun src/db/seed-cli.ts",
     "test": "vitest run",
     "lint": "eslint src --max-warnings 0"
   },
@@ -21,6 +22,7 @@
     "vitest": "^3.0.0"
   },
   "dependencies": {
+    "@trpc/server": "^11.18.0",
     "drizzle-orm": "^0.44.0",
     "pg": "^8.13.1",
     "pino": "^10.3.1",
