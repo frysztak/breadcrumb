@@ -1,0 +1,80 @@
+import { TRPCError } from "@trpc/server";
+
+/**
+ * Typed application error codes (TECH_DESIGN T5). Every domain error a
+ * procedure can raise is an AppError with an appCode; the tRPC errorFormatter
+ * (trpc/init.ts) copies the code into error.data.appCode so clients narrow on
+ * a typed code instead of a message string. Codes not listed here are
+ * transient/HTTP-level (timeouts, payload limits) and stay on tRPC's own
+ * codes.
+ */
+export type AppCode =
+  | "NOT_FOUND"
+  | "CONFLICT"
+  | "VALIDATION"
+  | "RATE_LIMITED"
+  | "VISION_UNAVAILABLE"
+  | "DUPLICATE_SOURCE"
+  | "MODEL_NOT_CONFIGURED"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN";
+
+/** The subset of tRPC codes we map domain errors onto. */
+export type AppTRPCode =
+  | "BAD_REQUEST"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "CONFLICT"
+  | "PRECONDITION_FAILED"
+  | "TOO_MANY_REQUESTS";
+
+const CODE_BY_APP: Record<AppCode, AppTRPCode> = {
+  NOT_FOUND: "NOT_FOUND",
+  CONFLICT: "CONFLICT",
+  // Input-level failures are client bugs; BAD_REQUEST, not VALIDATION — tRPC
+  // has no VALIDATION code and clients treat it as a contract violation.
+  VALIDATION: "BAD_REQUEST",
+  RATE_LIMITED: "TOO_MANY_REQUESTS",
+  // Capability the install doesn't have (e.g. image import without a vision
+  // model). Distinct from VALIDATION so the UI can disable the feature.
+  VISION_UNAVAILABLE: "PRECONDITION_FAILED",
+  DUPLICATE_SOURCE: "CONFLICT",
+  MODEL_NOT_CONFIGURED: "PRECONDITION_FAILED",
+  UNAUTHORIZED: "UNAUTHORIZED",
+  FORBIDDEN: "FORBIDDEN",
+};
+
+export class AppError extends Error {
+  constructor(
+    public readonly appCode: AppCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AppError";
+  }
+}
+
+/**
+ * Maps any thrown value to a TRPCError. AppError -> typed code with the
+ * original kept as `cause`; TRPCError passes through untouched; anything else
+ * becomes INTERNAL_SERVER_ERROR (with the original as cause for logging).
+ */
+export function toTRPCError(e: unknown): TRPCError {
+  if (e instanceof TRPCError) return e;
+  if (e instanceof AppError) {
+    return new TRPCError({
+      code: CODE_BY_APP[e.appCode],
+      message: e.message,
+      cause: e,
+    });
+  }
+  const message =
+    e instanceof Error ? `internal error: ${e.message}` : "internal error";
+  return new TRPCError({ code: "INTERNAL_SERVER_ERROR", message, cause: e });
+}
+
+/** Reads `data.appCode` off a TRPCError when its cause is an AppError. */
+export function appCodeOf(e: unknown): AppCode | undefined {
+  return e instanceof AppError ? e.appCode : undefined;
+}

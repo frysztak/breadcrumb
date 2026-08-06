@@ -16,6 +16,7 @@ const configSchema = z
       .enum(["development", "production", "test"])
       .default("development"),
     PORT: z.coerce.number().default(3000),
+    HOST: z.string().default("0.0.0.0"),
     DATABASE_URL: z.url(),
     DATABASE_POOL_MAX: z.coerce.number().default(10),
     SESSION_COOKIE_NAME: z.string().default("breadcrumb_session"),
@@ -41,6 +42,15 @@ const configSchema = z
         "PRIMARY_LANGUAGE must be an ISO 639-1 code (two lowercase letters)",
       )
       .default("en"),
+    // T7.5: daily token budgets. Generous defaults; specific limits deferred
+    // (DESIGN.md §11 Q2). 0 disables the check.
+    AI_USER_DAILY_TOKEN_BUDGET: z.coerce.number().default(2_000_000),
+    AI_INSTANCE_DAILY_TOKEN_CEILING: z.coerce.number().default(50_000_000),
+    // Dev-only: unknown paths are proxied to the Vite dev server (T11).
+    WEB_DEV_URL: z.url().default("http://localhost:5173"),
+    // Prod-only: directory served by @fastify/static, resolved relative to
+    // this package's root (api/).
+    WEB_DIST: z.string().default("../web/dist"),
   })
   .superRefine((val, ctx) => {
     if (val.BLOB_BACKEND !== "s3") return;

@@ -1,0 +1,29 @@
+[
+  {
+    "kind": "chat",
+    "request": {
+      "model": "fixture-cheap",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You disambiguate an ingredient against candidate foods..."
+        },
+        {
+          "role": "user",
+          "content": "Ingredient: \"cheese\"\nRecipe context: (none)\nCandidate foods in the database:\n1. id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3 display=\"cream cheese\" language=en"
+        }
+      ],
+      "responseFormat": {
+        "type": "json_schema",
+        "name": "result",
+        "schema": { "type": "object" }
+      }
+    },
+    "response": {
+      "content": "{\"decision\":\"new_food\",\"displayName\":\"Serek biały\",\"canonicalKey\":\"serek bialy\"}",
+      "model": "fixture-cheap",
+      "promptTokens": 100,
+      "completionTokens": 20
+    }
+  }
+]

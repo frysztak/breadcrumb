@@ -1,0 +1,54 @@
+[
+  {
+    "kind": "chat",
+    "request": {
+      "model": "fixture-extraction",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You extract structured recipe data..."
+        },
+        { "role": "user", "content": "Source text for a tomato soup recipe." }
+      ],
+      "responseFormat": {
+        "type": "json_schema",
+        "name": "result",
+        "schema": { "type": "object" }
+      }
+    },
+    "response": {
+      "content": "{\"title\":\"Zupa pomidorowa\",\"servings\":\"four\"}",
+      "model": "fixture-extraction",
+      "promptTokens": 100,
+      "completionTokens": 15
+    }
+  },
+  {
+    "kind": "chat",
+    "request": {
+      "model": "fixture-extraction",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You extract structured recipe data..."
+        },
+        { "role": "user", "content": "Source text for a tomato soup recipe." },
+        {
+          "role": "user",
+          "content": "Your previous response did not match the required schema..."
+        }
+      ],
+      "responseFormat": {
+        "type": "json_schema",
+        "name": "result",
+        "schema": { "type": "object" }
+      }
+    },
+    "response": {
+      "content": "{\"ingredients\":\"not a list\"}",
+      "model": "fixture-extraction",
+      "promptTokens": 110,
+      "completionTokens": 12
+    }
+  }
+]

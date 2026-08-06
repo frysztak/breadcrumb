@@ -1,18 +1,124 @@
-import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import path from "node:path";
+
+import cookie from "@fastify/cookie";
+import proxy, { type FastifyHttpProxyOptions } from "@fastify/http-proxy";
+import multipart from "@fastify/multipart";
+import fastifyStatic from "@fastify/static";
+import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 
 import { config, configForLog } from "./config.js";
-import { logger } from "./logger.js";
+import { createContext } from "./context.js";
 import { runMigrations } from "./db/migrate.js";
+import { pool } from "./db/client.js";
+import { logger } from "./logger.js";
+import { appRouter } from "./trpc/router.js";
 
 logger.info({ config: configForLog }, "config loaded");
 
 await runMigrations();
 
-const server = http.createServer((_req, res) => {
-  res.writeHead(200, { "content-type": "text/plain" });
-  res.end("breadcrumb api\n");
+const isDev = config.NODE_ENV !== "production";
+
+// api/src/main.ts and api/dist/main.js are both one level under api/, so
+// import.meta.dirname/.. is the package root in dev and after tsc build.
+const pkgRoot = path.resolve(import.meta.dirname, "..");
+const webDist = path.resolve(pkgRoot, config.WEB_DIST);
+
+const app = Fastify({
+  // Share the module-level pino instance so API logs and Fastify's request
+  // logs go through the same sink and formatter.
+  loggerInstance: logger,
+  genReqId: () => randomUUID(),
 });
 
-server.listen(config.PORT, () => {
-  logger.info({ port: config.PORT }, "api listening");
+await app.register(cookie);
+await app.register(multipart);
+
+await app.register(fastifyTRPCPlugin, {
+  prefix: "/trpc",
+  trpcOptions: { router: appRouter, createContext },
 });
+
+if (isDev) {
+  // Dev serving (T11): everything that is not API traffic proxies to Vite
+  // (http://localhost:5173). /trpc/* is matched by the tRPC routes above —
+  // Fastify's radix router prefers the more specific path — and /api/* is
+  // explicitly short-circuited so a missing API route 404s instead of
+  // returning Vite's index.html.
+  // @fastify/reply-from's default undici transport breaks under Bun with
+  // undici 7 (Agent.request was removed); node:http is fine for a dev proxy.
+  // The `undici: false` flag is typed as undici options upstream, hence the
+  // explicit cast to the plugin options.
+  const proxyOpts = {
+    upstream: config.WEB_DEV_URL,
+    undici: false as const,
+    preHandler: (
+      req: FastifyRequest,
+      reply: FastifyReply,
+      done: () => void,
+    ) => {
+      if (req.url.startsWith("/api/") || req.url.startsWith("/trpc/")) {
+        reply.code(404).send({ error: "Not Found" });
+        return;
+      }
+      done();
+    },
+  } as FastifyHttpProxyOptions & { undici: false };
+  await app.register(proxy, proxyOpts);
+} else {
+  // Prod serving (T11): static web/dist with SPA fallback to index.html.
+  // Guard the registration: no web build yet means no root dir and no
+  // sendFile decorator — the not-found handler below must not call it.
+  let staticRegistered = false;
+  if (existsSync(webDist)) {
+    await app.register(fastifyStatic, { root: webDist, wildcard: false });
+    staticRegistered = true;
+  } else {
+    logger.warn(
+      { webDist },
+      "web/dist not found — API-only mode (run `just build` to serve the web app)",
+    );
+  }
+  app.setNotFoundHandler((req, reply) => {
+    const isApiPath =
+      req.url.startsWith("/api/") || req.url.startsWith("/trpc/");
+    if (req.method === "GET" && !isApiPath) {
+      if (!staticRegistered) {
+        // API-only mode: no web build to fall back to. Reply plainly instead
+        // of calling the sendFile decorator that was never registered.
+        return reply
+          .code(404)
+          .type("text/plain")
+          .send("breadcrumb API (no web build served)");
+      }
+      return reply.sendFile("index.html");
+    }
+    return reply.code(404).send({ error: "Not Found" });
+  });
+}
+
+let shuttingDown = false;
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, "shutting down");
+  try {
+    await app.close();
+  } finally {
+    await pool.end();
+  }
+  process.exit(0);
+}
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
+
+try {
+  await app.listen({ port: config.PORT, host: config.HOST });
+} catch (err) {
+  logger.error({ err }, "failed to start api");
+  await pool.end();
+  process.exit(1);
+}

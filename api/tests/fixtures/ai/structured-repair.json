@@ -1,0 +1,68 @@
+[
+  {
+    "kind": "chat",
+    "request": {
+      "model": "fixture-extraction",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You extract structured recipe data..."
+        },
+        {
+          "role": "user",
+          "content": "Source text for a tomato soup recipe."
+        }
+      ],
+      "responseFormat": {
+        "type": "json_schema",
+        "name": "result",
+        "schema": {
+          "type": "object"
+        }
+      }
+    },
+    "response": {
+      "content": "This is not JSON at all, sorry.",
+      "model": "fixture-extraction",
+      "promptTokens": 100,
+      "completionTokens": 20
+    }
+  },
+  {
+    "kind": "chat",
+    "request": {
+      "model": "fixture-extraction",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You extract structured recipe data..."
+        },
+        {
+          "role": "user",
+          "content": "Source text for a tomato soup recipe."
+        },
+        {
+          "role": "assistant",
+          "content": "This is not JSON at all, sorry."
+        },
+        {
+          "role": "user",
+          "content": "Your previous response did not match the required schema..."
+        }
+      ],
+      "responseFormat": {
+        "type": "json_schema",
+        "name": "result",
+        "schema": {
+          "type": "object"
+        }
+      }
+    },
+    "response": {
+      "content": "{\"title\":\"Zupa pomidorowa\",\"servings\":4,\"ingredients\":[\"1 kg pomidorów\",\"2 łyżki oleju\"],\"steps\":[\"Podsmaż cebulę\",\"Dodaj pomidory i gotuj 20 min\"]}",
+      "model": "fixture-extraction",
+      "promptTokens": 110,
+      "completionTokens": 45
+    }
+  }
+]
