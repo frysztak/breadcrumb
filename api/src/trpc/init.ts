@@ -48,8 +48,10 @@ const mapAppErrors = t.middleware(async ({ next }) => {
 
 export const publicProcedure = t.procedure.use(mapAppErrors);
 
-/** Requires a signed-in user (cookie session or API token). */
-export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
+/** Requires a signed-in user (cookie session or API token). Inherits
+ * mapAppErrors from publicProcedure so domain errors in protected resolvers
+ * keep their typed appCode instead of becoming INTERNAL_SERVER_ERROR. */
+export const protectedProcedure = publicProcedure.use(({ ctx, next }) => {
   if (ctx.user === null) {
     throw new TRPCError({
       code: "UNAUTHORIZED",

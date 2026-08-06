@@ -1,4 +1,5 @@
 import { t } from "./init.js";
+import { authRouter } from "./routers/auth.js";
 import { unitsRouter } from "./units.js";
 import { version } from "../version.js";
 
@@ -6,10 +7,9 @@ const healthRouter = t.router({
   ping: t.procedure.query(() => ({ ok: true, version })),
 });
 
-// Feature routers mount here. auth/recipes/tags/foods/collections/jobs/
+// Feature routers mount here. recipes/tags/foods/collections/jobs/
 // notifications/admin are empty stubs for now — each lands with its own issue
-// (raz.9 auth, raz.10 admin, raz.11 blobs, raz.13 jobs, ...).
-const authRouter = t.router({});
+// (raz.10 admin, raz.11 blobs, raz.13 jobs, ...).
 const recipesRouter = t.router({});
 const tagsRouter = t.router({});
 const foodsRouter = t.router({});

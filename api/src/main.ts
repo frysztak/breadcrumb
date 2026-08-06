@@ -13,6 +13,7 @@ import { config, configForLog } from "./config.js";
 import { createContext } from "./context.js";
 import { runMigrations } from "./db/migrate.js";
 import { pool } from "./db/client.js";
+import { cleanupExpiredSessions } from "./domain/auth/sessions.js";
 import { logger } from "./logger.js";
 import { appRouter } from "./trpc/router.js";
 // Registers every task's payload schema + handler with the jobs registry so
@@ -24,6 +25,20 @@ import "./jobs/tasks/index.js";
 logger.info({ config: configForLog }, "config loaded");
 
 await runMigrations();
+
+// Session hygiene (raz.9 #6): delete expired sessions at boot, then daily.
+// .unref() so the timer never keeps the process alive on its own.
+const sweepExpiredSessions = async () => {
+  try {
+    const deleted = await cleanupExpiredSessions();
+    if (deleted > 0) logger.info({ deleted }, "expired sessions cleaned");
+  } catch (err) {
+    logger.error({ err }, "session cleanup failed");
+  }
+};
+await sweepExpiredSessions();
+const sessionSweepInterval = setInterval(sweepExpiredSessions, 24 * 60 * 60 * 1000);
+sessionSweepInterval.unref();
 
 const isDev = config.NODE_ENV !== "production";
 
