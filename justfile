@@ -30,3 +30,8 @@ db-migrate:
 db-seed:
     # Same --env-file note as db-migrate. Idempotent (upsert on code).
     bun --env-file=.env --filter ./api db:seed
+
+enqueue-noop:
+    # Smoke test (breadcrumb-raz.12): enqueues a noop job for a running
+    # `just dev-worker` to pick up.
+    bun --env-file=.env --filter ./api enqueue-noop

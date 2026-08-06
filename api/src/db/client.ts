@@ -15,3 +15,12 @@ export const pool = new Pool({
 });
 
 export const db = drizzle(pool, { schema });
+
+export type Db = typeof db;
+
+/**
+ * The transaction type yielded by `db.transaction(...)`. Defined once here so
+ * jobs/ and trpc/ can type their `tx` parameters without importing `db` (and
+ * pulling the config parse into client bundles).
+ */
+export type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];

@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "bun --watch src/main.ts",
     "dev:worker": "bun --watch src/worker.ts",
+    "enqueue-noop": "bun src/jobs/enqueue-noop-cli.ts",
     "build": "tsc -p tsconfig.json",
     "start": "bun dist/main.js",
     "db:migrate": "bun src/db/migrate-cli.ts",
@@ -37,6 +38,7 @@
     "@trpc/server": "^11.18.0",
     "drizzle-orm": "^0.44.0",
     "fastify": "^5.11.2",
+    "graphile-worker": "^0.17.3",
     "openai": "^7.4.0",
     "pg": "^8.13.1",
     "pino": "^10.3.1",

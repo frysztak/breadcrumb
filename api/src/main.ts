@@ -15,6 +15,11 @@ import { runMigrations } from "./db/migrate.js";
 import { pool } from "./db/client.js";
 import { logger } from "./logger.js";
 import { appRouter } from "./trpc/router.js";
+// Registers every task's payload schema + handler with the jobs registry so
+// tRPC procedures can call enqueue(tx, "imports.extract", …) at runtime.
+// The API never executes handlers (the worker does); registration here is
+// just the schema lookup enqueue() needs.
+import "./jobs/tasks/index.js";
 
 logger.info({ config: configForLog }, "config loaded");
 
