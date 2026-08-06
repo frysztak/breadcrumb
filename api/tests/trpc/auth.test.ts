@@ -1,11 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { fileURLToPath } from "node:url";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -13,13 +9,14 @@ import cookie from "@fastify/cookie";
 import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
 
 import * as schema from "../../src/db/schema/index.js";
+import { useRollback, useTestDb } from "../harness/db.js";
 
 /**
- * End-to-end auth acceptance (raz.9): a real Fastify + tRPC app over
- * testcontainers Postgres, driven through the HTTP wire protocol (inject).
- * Verifies cookies, me(), the token-hash invariant, timing-uniform failures,
- * rate limiting, logout, expiry cleanup, disabled users, changePassword, and
- * that password_hash never leaves the server.
+ * End-to-end auth acceptance (raz.9) on the shared harness container
+ * (raz.27): a real Fastify + tRPC app driven through the HTTP wire protocol
+ * (inject). Verifies cookies, me(), the token-hash invariant, timing-uniform
+ * failures, rate limiting, logout, expiry cleanup, disabled users,
+ * changePassword, and that password_hash never leaves the server.
  *
  * Wire notes (tRPC v11): queries are GET-only (POST -> 405); mutations POST
  * the raw input object; errors are { error: { message, data: { code,
@@ -29,7 +26,10 @@ import * as schema from "../../src/db/schema/index.js";
 const COOKIE_NAME = "test_session";
 const PASSWORD = "correct-horse-battery";
 
-let container: StartedPostgreSqlContainer;
+// Env MUST precede the harness boot: config.ts snapshots env at import.
+process.env.SESSION_COOKIE_NAME = COOKIE_NAME;
+useRollback();
+
 let db: NodePgDatabase;
 let pool: Pool;
 let app: FastifyInstance;
@@ -38,27 +38,12 @@ let createSession: (userId: string) => Promise<{ token: string }>;
 let sha256Hex: (v: string) => string;
 
 beforeAll(async () => {
-  container = await new PostgreSqlContainer(
-    "tensorchord/vchord-postgres:pg18-v1.1.1",
-  ).start();
-
-  process.env.DATABASE_URL = container.getConnectionUri();
-  process.env.SESSION_COOKIE_NAME = COOKIE_NAME;
-  process.env.SESSION_TTL_DAYS = "30";
-
-  const client = await import("../../src/db/client.js");
-  ({ db, pool } = client);
+  ({ db, pool } = await useTestDb());
   const passwords = await import("../../src/domain/auth/passwords.js");
   hashPassword = passwords.hashPassword;
   const sessions = await import("../../src/domain/auth/sessions.js");
   createSession = sessions.createSession;
   sha256Hex = sessions.sha256Hex;
-
-  await migrate(db, {
-    migrationsFolder: fileURLToPath(
-      new URL("../../src/db/migrations", import.meta.url),
-    ),
-  });
 
   const { appRouter } = await import("../../src/trpc/router.js");
   const { createContext } = await import("../../src/context.js");
@@ -73,9 +58,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
-  await pool.end();
-  await container.stop();
-}, 60_000);
+});
 
 interface InjectResponse {
   statusCode: number;
@@ -150,11 +133,8 @@ async function login(
   return { res, cookie: sessionCookie(res) };
 }
 
-// Each test starts with a clean sessions table so session-count assertions
-// (token-hash invariant, logout) are scoped to the test's own logins.
-beforeEach(async () => {
-  await db.delete(schema.sessions);
-});
+// Per-test rollback (useRollback) gives every test a clean DB; sessions
+// inserted by one test are invisible to the next (raz.27).
 
 describe("auth over HTTP (raz.9)", () => {
   it("login sets an HttpOnly SameSite=Lax cookie and returns the public user", async () => {
@@ -178,6 +158,7 @@ describe("auth over HTTP (raz.9)", () => {
   });
 
   it("sessions table stores a 64-char hex hash, never the raw token", async () => {
+    await insertUser("alice@example.com", PASSWORD);
     const { cookie } = await login("alice@example.com", PASSWORD);
     const token = cookie!.split("=")[1];
 
@@ -190,6 +171,7 @@ describe("auth over HTTP (raz.9)", () => {
   });
 
   it("auth.me() returns the user with a cookie, null without", async () => {
+    await insertUser("alice@example.com", PASSWORD);
     const { cookie } = await login("alice@example.com", PASSWORD);
 
     const authed = await me(cookie!);
@@ -202,6 +184,7 @@ describe("auth over HTTP (raz.9)", () => {
   });
 
   it("wrong password and unknown email fail identically, with comparable time", async () => {
+    await insertUser("alice@example.com", PASSWORD);
     const wrongPassword = await login("alice@example.com", "wrong-password-1");
     const unknownEmail = await login("ghost@example.com", PASSWORD);
 
@@ -234,6 +217,7 @@ describe("auth over HTTP (raz.9)", () => {
   });
 
   it("logout revokes the session and clears the cookie", async () => {
+    await insertUser("alice@example.com", PASSWORD);
     const { cookie } = await login("alice@example.com", PASSWORD);
 
     const out = await trpc("auth.logout", {}, cookie!);
@@ -273,35 +257,6 @@ describe("auth over HTTP (raz.9)", () => {
     expect((res.json() as TrpcOkBody<unknown>).result.data).toBe(null);
   });
 
-  it("changePassword keeps the current session, revokes others, and rotates the password", async () => {
-    await insertUser("carol@example.com", PASSWORD);
-    const a = await login("carol@example.com", PASSWORD);
-    const b = await login("carol@example.com", PASSWORD);
-
-    const changed = await trpc(
-      "auth.changePassword",
-      { currentPassword: PASSWORD, newPassword: "new-password-123" },
-      a.cookie!,
-    );
-    expect((changed.json() as TrpcOkBody<{ ok: boolean }>).result.data).toEqual(
-      { ok: true },
-    );
-
-    // Current session survives; the other one is revoked.
-    const meA = await me(a.cookie!);
-    expect((meA.json() as TrpcOkBody<{ email: string }>).result.data.email).toBe(
-      "carol@example.com",
-    );
-    const meB = await me(b.cookie!);
-    expect((meB.json() as TrpcOkBody<unknown>).result.data).toBe(null);
-
-    // Old password is dead, new one works.
-    const oldLogin = await login("carol@example.com", PASSWORD);
-    expect(errorJson(oldLogin.res).message).toBe("invalid email or password");
-    const newLogin = await login("carol@example.com", "new-password-123");
-    expect(newLogin.cookie).not.toBeNull();
-  });
-
   it("re-issues the cookie when the session slides past half-life", async () => {
     // A 20-day-old session (60% of the 30-day TTL elapsed, 40% remaining):
     // the remaining lifetime is under half the TTL, so the sliding refresh
@@ -332,9 +287,36 @@ describe("auth over HTTP (raz.9)", () => {
       .select()
       .from(schema.sessions)
       .where(eq(schema.sessions.tokenHash, sha256Hex(token)));
-    expect(row.expiresAt.getTime()).toBeGreaterThan(
-      Date.now() + ttl * 0.9,
+    expect(row.expiresAt.getTime()).toBeGreaterThan(Date.now() + ttl * 0.9);
+  });
+
+  it("changePassword keeps the current session, revokes others, and rotates the password", async () => {
+    await insertUser("carol@example.com", PASSWORD);
+    const a = await login("carol@example.com", PASSWORD);
+    const b = await login("carol@example.com", PASSWORD);
+
+    const changed = await trpc(
+      "auth.changePassword",
+      { currentPassword: PASSWORD, newPassword: "new-password-123" },
+      a.cookie!,
     );
+    expect((changed.json() as TrpcOkBody<{ ok: boolean }>).result.data).toEqual(
+      { ok: true },
+    );
+
+    // Current session survives; the other one is revoked.
+    const meA = await me(a.cookie!);
+    expect((meA.json() as TrpcOkBody<{ email: string }>).result.data.email).toBe(
+      "carol@example.com",
+    );
+    const meB = await me(b.cookie!);
+    expect((meB.json() as TrpcOkBody<unknown>).result.data).toBe(null);
+
+    // Old password is dead, new one works.
+    const oldLogin = await login("carol@example.com", PASSWORD);
+    expect(errorJson(oldLogin.res).message).toBe("invalid email or password");
+    const newLogin = await login("carol@example.com", "new-password-123");
+    expect(newLogin.cookie).not.toBeNull();
   });
 
   it("changePassword via API token revokes cookie sessions", async () => {

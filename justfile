@@ -14,6 +14,11 @@ build:
     bun --filter '*' build
 
 test:
+    # Backend + frontend suites (breadcrumb-raz.27).
+    # Backend tests use testcontainers Postgres — Docker MUST be running
+    # (image: tensorchord/vchord-postgres:pg18-v1.1.1, same tag as compose).
+    # Tests replay recorded AI fixtures offline; RECORD=1 + LLM env vars
+    # regenerates them against a live provider.
     bun --filter '*' test
 
 lint:

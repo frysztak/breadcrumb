@@ -26,6 +26,9 @@ web/.vite/
 .env
 *.log
 
+# Test coverage reports (vitest v8, breadcrumb-raz.27 #6)
+coverage/
+
 # Generated route tree (TanStack Router) — COMMITTED, do not ignore.
 # web/src/routes/routeTree.gen.ts is intentionally tracked.
 

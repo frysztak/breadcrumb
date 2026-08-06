@@ -6,10 +6,12 @@
   "scripts": {
     "dev": "echo 'web dev server not scaffolded yet (T12 stub)'",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "eslint src --no-error-on-unmatched-pattern --max-warnings 0"
+    "lint": "eslint src --no-error-on-unmatched-pattern --max-warnings 0",
+    "test": "vitest run"
   },
   "devDependencies": {
-    "typescript": "^5.5.0"
+    "typescript": "^5.5.0",
+    "vitest": "^4.1.10"
   },
   "dependencies": {
     "@breadcrumb/api": "*"

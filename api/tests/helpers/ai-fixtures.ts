@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type {
@@ -36,7 +36,10 @@ export class RecordingClient implements AiProvider {
 
   async save(fixturePath: string): Promise<void> {
     await mkdir(path.dirname(fixturePath), { recursive: true });
-    await writeFile(fixturePath, `${JSON.stringify(this.entries, null, 2)}\n`);
+    await writeFile(
+      fixturePath,
+      `${JSON.stringify(redact(this.entries), null, 2)}\n`,
+    );
   }
 }
 
@@ -74,4 +77,48 @@ export class FailClosedProvider implements AiProvider {
   embed(): Promise<EmbedResponse> {
     throw new Error("FailClosedProvider.embed must not be called");
   }
+}
+
+/**
+ * Defensive secret redaction on fixture write (raz.27 #2): never persist API
+ * keys/tokens in committed fixtures, even if a provider request shape grows
+ * to carry them.
+ */
+function redact(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redact);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) =>
+        /api_?key|secret|authorization|token/i.test(k)
+          ? [k, "[redacted]"]
+          : [k, redact(v)],
+      ),
+    );
+  }
+  return value;
+}
+
+/**
+ * RECORD=1 support (raz.27 #2): with RECORD=1, run `scenario` against the
+ * REAL provider (needs BREADCRUMB_LLM_BASE_URL / API key) and write the
+ * fixture; the default run replays the committed fixture offline with zero
+ * network access. Failure-path fixtures (e.g. structured-double-fail.json)
+ * cannot be recorded — a provider outage is not recordable — so those stay
+ * hand-authored.
+ */
+export async function recordOrReplay<T>(
+  fixturePath: string,
+  scenario: (client: AiProvider) => Promise<T>,
+): Promise<T> {
+  if (process.env.RECORD === "1") {
+    const { getProvider } = await import("../../src/ai/client.js");
+    const recording = new RecordingClient(getProvider());
+    const result = await scenario(recording);
+    await recording.save(fixturePath);
+    return result;
+  }
+  const entries = JSON.parse(
+    await readFile(fixturePath, "utf8"),
+  ) as FixtureEntry[];
+  return scenario(new ReplayClient(entries));
 }

@@ -1,50 +1,26 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { fileURLToPath } from "node:url";
-import type { Pool } from "pg";
 
 import * as schema from "../../../src/db/schema/index.js";
+import { useRollback, useTestDb } from "../../harness/db.js";
 
 /**
- * Session lifecycle unit tests (raz.9 #2): opaque token vs stored hash,
- * expiry rejection + cleanup, disabled users, sliding refresh, last_seen
- * throttle, revocation, and the daily SQL sweep.
+ * Session lifecycle unit tests (raz.9 #2) on the shared harness container:
+ * opaque token vs stored hash, expiry rejection + cleanup, disabled users,
+ * sliding refresh, last_seen throttle, revocation, and the daily SQL sweep.
+ * Per-test rollback (useRollback) keeps files isolated without per-file
+ * containers (raz.27).
  */
 
-const TTL_MS = 30 * 86_400_000; // matches SESSION_TTL_DAYS=30 set below
+const TTL_MS = 30 * 86_400_000; // matches SESSION_TTL_DAYS set below
 
-let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
-let pool: Pool;
-let sessions: typeof import("../../../src/domain/auth/sessions.js");
+// Env MUST precede the harness boot: config.ts snapshots env at import.
+process.env.SESSION_TTL_DAYS = "30";
+useRollback();
 
-beforeAll(async () => {
-  container = await new PostgreSqlContainer(
-    "tensorchord/vchord-postgres:pg18-v1.1.1",
-  ).start();
-
-  process.env.DATABASE_URL = container.getConnectionUri();
-  process.env.SESSION_TTL_DAYS = "30";
-  process.env.SESSION_COOKIE_NAME = "test_session";
-
-  ({ db, pool } = await import("../../../src/db/client.js"));
-  sessions = await import("../../../src/domain/auth/sessions.js");
-
-  await migrate(db, {
-    migrationsFolder: fileURLToPath(
-      new URL("../../../src/db/migrations", import.meta.url),
-    ),
-  });
-}, 180_000);
-
-afterAll(async () => {
-  await pool.end();
-  await container.stop();
-}, 60_000);
+const { db }: { db: NodePgDatabase } = await useTestDb();
+const sessions = await import("../../../src/domain/auth/sessions.js");
 
 async function insertUser(email: string, disabled = false) {
   const [user] = await db

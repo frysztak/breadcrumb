@@ -1,0 +1,15 @@
+[
+  {
+    "kind": "chat",
+    "request": {
+      "model": "fixture-model",
+      "messages": [{ "role": "user", "content": "ping" }]
+    },
+    "response": {
+      "content": "pong",
+      "model": "fixture-model",
+      "promptTokens": 1,
+      "completionTokens": 1
+    }
+  }
+]
