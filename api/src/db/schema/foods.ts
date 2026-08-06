@@ -43,10 +43,14 @@ export const foods = pgTable(
       table.language,
     ),
     // T8 step 3: fuzzy match on the rendered name and the canonical key.
-    index("foods_canonical_key_trgm_idx")
-      .using("gin", sql`${table.canonicalKey} gin_trgm_ops`),
-    index("foods_display_name_trgm_idx")
-      .using("gin", sql`${table.displayName} gin_trgm_ops`),
+    index("foods_canonical_key_trgm_idx").using(
+      "gin",
+      sql`${table.canonicalKey} gin_trgm_ops`,
+    ),
+    index("foods_display_name_trgm_idx").using(
+      "gin",
+      sql`${table.displayName} gin_trgm_ops`,
+    ),
     // Vector index override (issue notes): vchordrq, not HNSW. Same build
     // options as the T15.3 proof (customtypes.test.ts).
     index("foods_embedding_vchordrq_idx")

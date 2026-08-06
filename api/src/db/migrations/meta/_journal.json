@@ -29,6 +29,13 @@
       "when": 1785947448960,
       "tag": "0003_noisy_steel_serpent",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1785988634831,
+      "tag": "0004_lovely_silhouette",
+      "breakpoints": true
     }
   ]
 }

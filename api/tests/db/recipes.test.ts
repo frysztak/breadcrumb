@@ -158,9 +158,18 @@ describe("recipe domain schema (breadcrumb-raz.5)", () => {
 
   it("resolves the circular main_image_id FK", async () => {
     const recipe = await insertRecipe();
+    const [blob] = await db
+      .insert(schema.blobs)
+      .values({
+        sha256: "c".repeat(64),
+        size: 1,
+        mime: "image/jpeg",
+        backendKey: "img/c",
+      })
+      .returning({ id: schema.blobs.id });
     const [img] = await db
       .insert(schema.recipeImages)
-      .values({ recipeId: recipe.id, blobId: crypto.randomUUID(), position: 0 })
+      .values({ recipeId: recipe.id, blobId: blob.id, position: 0 })
       .returning({ id: schema.recipeImages.id });
 
     await db
@@ -236,9 +245,18 @@ describe("recipe domain schema (breadcrumb-raz.5)", () => {
       position: 0,
       text: "Pokroić cebulę.",
     });
+    const [blob] = await db
+      .insert(schema.blobs)
+      .values({
+        sha256: "d".repeat(64),
+        size: 1,
+        mime: "image/jpeg",
+        backendKey: "img/d",
+      })
+      .returning({ id: schema.blobs.id });
     await db.insert(schema.recipeImages).values({
       recipeId: recipe.id,
-      blobId: crypto.randomUUID(),
+      blobId: blob.id,
       position: 0,
     });
     await db

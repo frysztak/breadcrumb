@@ -33,3 +33,20 @@ export const matchState = pgEnum("match_state", [
 ]);
 
 export const sourceKind = pgEnum("source_kind", ["web", "image", "video"]);
+
+export const importInputKind = pgEnum("import_input_kind", [
+  "url",
+  "image",
+  "text",
+  "video",
+]);
+
+export const importStatus = pgEnum("import_status", [
+  "queued",
+  "running",
+  "needs_review",
+  "failed",
+  "done",
+]);
+
+export const collectionKind = pgEnum("collection_kind", ["manual", "smart"]);

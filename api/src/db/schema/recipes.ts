@@ -1,8 +1,8 @@
 // Recipe domain tables (TECH_DESIGN T4): recipes, ingredient_lines, steps,
 // recipe_images, tags, recipe_tags, sources, comments. Mirrors the SQL sketch
-// one-to-one. blobs and the pipeline tables land in breadcrumb-raz.7, so the
-// blob_id FKs on recipe_images/sources are declared as plain uuid columns here
-// (unconstrained-but-typed) and will be ADDed by raz.7's migration.
+// one-to-one. blob_id FKs on recipe_images/sources were unconstrained in raz.5
+// (blobs did not exist yet); the references() below are emitted as follow-up
+// ALTERs in migration 0004 (breadcrumb-raz.7).
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -22,6 +22,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { citext, halfvec, tsvector } from "../types.js";
 import { users } from "./auth.js";
+import { blobs } from "./blobs.js";
 import { matchState, recipeState, sourceKind } from "./enums.js";
 import { foods, units } from "./foods.js";
 
@@ -130,8 +131,11 @@ export const recipeImages = pgTable("recipe_images", {
   recipeId: uuid("recipe_id")
     .notNull()
     .references((): AnyPgColumn => recipes.id, { onDelete: "cascade" }),
-  // FK to blobs(id) lands in breadcrumb-raz.7 (blobs does not exist yet).
-  blobId: uuid("blob_id").notNull(),
+  // FK to blobs(id), ADDed as a follow-up ALTER in migration 0004 (blobs
+  // landed in breadcrumb-raz.7 after recipe_images existed in raz.5).
+  blobId: uuid("blob_id")
+    .notNull()
+    .references(() => blobs.id),
   position: integer("position").notNull(),
 });
 
@@ -170,8 +174,8 @@ export const sources = pgTable(
     kind: sourceKind("kind").notNull(),
     url: text("url"),
     normalisedUrl: text("normalised_url"),
-    // FK to blobs(id) lands in breadcrumb-raz.7.
-    blobId: uuid("blob_id"),
+    // FK to blobs(id), ADDed as a follow-up ALTER in migration 0004.
+    blobId: uuid("blob_id").references(() => blobs.id),
     readerText: text("reader_text"),
     structuredData: jsonb("structured_data"),
     contentSha256: text("content_sha256"),
