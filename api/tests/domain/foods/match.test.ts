@@ -8,6 +8,8 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import * as schema from "../../../src/db/schema/index.js";
+
 
 // breadcrumb-raz.20 acceptance, cascade side. Every branch gets a test; LLM
 // branches replay recorded fixtures (T13). Fixed UUIDs let the fixtures
@@ -16,7 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 //   a1 twaróg (pl)     a2 cebula (pl)     a3 cream cheese (en)
 //   a4 cottage cheese  a5 onion (en)      a6 tomato (en)
 let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
+let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 
 let foods: (typeof import("../../../src/db/schema/index.js"))["foods"];

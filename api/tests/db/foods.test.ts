@@ -32,7 +32,7 @@ CREATE TABLE "proof_ingredient_line" (
 `;
 
 let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
+let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 
 beforeAll(

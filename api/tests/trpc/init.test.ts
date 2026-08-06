@@ -1,4 +1,4 @@
-import { TRPCError } from "@trpc/server";
+import { TRPCError, type TRPCDefaultErrorShape } from "@trpc/server";
 import { describe, expect, it } from "vitest";
 
 import type { Context } from "../../src/context.js";
@@ -129,7 +129,7 @@ describe("adminProcedure", () => {
 });
 
 describe("appErrorFormatter", () => {
-  const baseShape = {
+  const baseShape: TRPCDefaultErrorShape = {
     message: "nope",
     code: -32004,
     data: { code: "NOT_FOUND", httpStatus: 404, path: "x.y" },

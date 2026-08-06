@@ -23,7 +23,7 @@ import * as schema from "../../src/db/schema/index.js";
  */
 
 let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
+let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 
 beforeAll(async () => {
@@ -71,13 +71,13 @@ describe("auth schema (breadcrumb-raz.4)", () => {
 
     const byTable = new Map<string, Record<string, unknown>[]>();
     for (const row of columns.rows) {
-      const list = byTable.get(row.table_name) ?? [];
+      const list = byTable.get(row.table_name as string) ?? [];
       list.push(row);
-      byTable.set(row.table_name, list);
+      byTable.set(row.table_name as string, list);
     }
 
     const users = byTable.get("users")!;
-    expect(users.map((c) => c.column_name)).toEqual([
+    expect(users.map((c) => c.column_name as string)).toEqual([
       "id",
       "email",
       "password_hash",
@@ -111,7 +111,7 @@ describe("auth schema (breadcrumb-raz.4)", () => {
     });
 
     const sessions = byTable.get("sessions")!;
-    expect(sessions.map((c) => c.column_name)).toEqual([
+    expect(sessions.map((c) => c.column_name as string)).toEqual([
       "token_hash",
       "user_id",
       "created_at",
@@ -123,7 +123,7 @@ describe("auth schema (breadcrumb-raz.4)", () => {
     });
 
     const apiTokens = byTable.get("api_tokens")!;
-    expect(apiTokens.map((c) => c.column_name)).toEqual([
+    expect(apiTokens.map((c) => c.column_name as string)).toEqual([
       "id",
       "user_id",
       "token_hash",

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
 import { cosineDistance, halfvec, tsMatch, tsvector } from "../../src/db/types.js";
+import * as schema from "../../src/db/schema/index.js";
+
 
 /**
  * T15.3 proof: the full-text + vector stack against the pinned vchord-postgres
@@ -72,7 +74,7 @@ CREATE INDEX "proof_custom_types_embedding_vchordrq_idx" ON "proof_custom_types"
 `;
 
 let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
+let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 
 beforeAll(
@@ -177,7 +179,7 @@ describe("custom column types on vchord-postgres (T15.3)", () => {
     const rows = await db
       .select({ title: proofCustomTypes.title })
       .from(proofCustomTypes)
-      .where(sql`${proofCustomTypes.embedding} IS NOT NULL`)
+      .where(sql`${proofCustomTypes.embedding as unknown as SQL} IS NOT NULL`)
       .orderBy(cosineDistance(proofCustomTypes.embedding, nearest));
     expect(rows.map((r) => r.title)).toEqual([
       "nearest",

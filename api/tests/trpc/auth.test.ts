@@ -2,14 +2,12 @@ import { randomBytes } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { Pool } from "pg";
 import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
 import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
 
 import * as schema from "../../src/db/schema/index.js";
-import { useRollback, useTestDb } from "../harness/db.js";
+import { useRollback, useTestDb, type Db } from "../harness/db.js";
 
 /**
  * End-to-end auth acceptance (raz.9) on the shared harness container
@@ -26,19 +24,18 @@ import { useRollback, useTestDb } from "../harness/db.js";
 const COOKIE_NAME = "test_session";
 const PASSWORD = "correct-horse-battery";
 
-// Env MUST precede the harness boot: config.ts snapshots env at import.
-process.env.SESSION_COOKIE_NAME = COOKIE_NAME;
 useRollback();
 
-let db: NodePgDatabase;
-let pool: Pool;
+let db: Db;
 let app: FastifyInstance;
 let hashPassword: (p: string) => Promise<string>;
 let createSession: (userId: string) => Promise<{ token: string }>;
 let sha256Hex: (v: string) => string;
 
 beforeAll(async () => {
-  ({ db, pool } = await useTestDb());
+  // Env override goes through the harness so it is applied BEFORE config.ts
+  // snapshots env — independent of which file boots the container first.
+  ({ db } = await useTestDb({ env: { SESSION_COOKIE_NAME: COOKIE_NAME } }));
   const passwords = await import("../../src/domain/auth/passwords.js");
   hashPassword = passwords.hashPassword;
   const sessions = await import("../../src/domain/auth/sessions.js");

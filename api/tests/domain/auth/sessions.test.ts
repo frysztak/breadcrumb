@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import * as schema from "../../../src/db/schema/index.js";
 import { useRollback, useTestDb } from "../../harness/db.js";
@@ -13,13 +12,15 @@ import { useRollback, useTestDb } from "../../harness/db.js";
  * containers (raz.27).
  */
 
-const TTL_MS = 30 * 86_400_000; // matches SESSION_TTL_DAYS set below
+const TTL_MS = 30 * 86_400_000; // matches SESSION_TTL_DAYS passed via useTestDb
 
-// Env MUST precede the harness boot: config.ts snapshots env at import.
-process.env.SESSION_TTL_DAYS = "30";
 useRollback();
 
-const { db }: { db: NodePgDatabase } = await useTestDb();
+// Env override goes through the harness so it is applied BEFORE config.ts
+// snapshots env — independent of which file boots the container first.
+const { db } = await useTestDb({
+  env: { SESSION_TTL_DAYS: "30" },
+});
 const sessions = await import("../../../src/domain/auth/sessions.js");
 
 async function insertUser(email: string, disabled = false) {

@@ -24,7 +24,7 @@ import * as schema from "../../src/db/schema/index.js";
  */
 
 let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
+let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 
 beforeAll(async () => {

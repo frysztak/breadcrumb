@@ -33,8 +33,12 @@ describe("test harness (raz.27)", () => {
 
     expect(me?.email).toBe("harness@example.com");
     expect(me).not.toHaveProperty("passwordHash");
-    // Acceptance bound — the whole create+called path, container already up.
-    expect(elapsed).toBeLessThan(100);
+    // The point of the bound: this path is a handful of round-trips, NOT a
+    // container boot or an argon2 hash. 1s is deliberately generous so a
+    // loaded CI runner cannot flake it (the razor-thin <100ms from the issue
+    // measures the same thing; assert the regression class, not the exact
+    // millisecond — review finding).
+    expect(elapsed).toBeLessThan(1_000);
   });
 
   it("makeUser/makeFood/makeRecipe insert with the seeded units present", async () => {
@@ -58,12 +62,30 @@ describe("test harness (raz.27)", () => {
     expect(rows.length).toBeGreaterThan(0);
   });
 
+  it("db.transaction() stays inside the rollback boundary (savepoint emulation)", async () => {
+    // drizzle's top-level transaction issues a raw BEGIN (ignored inside the
+    // harness's outer transaction) whose COMMIT would silently commit the
+    // whole test's state. The harness emulates it with SAVEPOINTs, so rows
+    // written transactionally are still discarded by afterEach ROLLBACK —
+    // proven by the next test finding an empty users table.
+    const { db } = await useTestDb();
+    await db.transaction(async (tx) => {
+      await tx.insert(schema.users).values({
+        email: "tx@example.com",
+        passwordHash: "hash",
+        displayName: "Tx",
+      });
+    });
+    const rows = await db.select().from(schema.users);
+    expect(rows).toHaveLength(1); // visible inside this test...
+  });
+
   it("rolls back state between tests — the previous test's rows are gone", async () => {
     const { db } = await useTestDb();
     const users = await db.select().from(schema.users);
     const foods = await db.select().from(schema.foods);
     const recipes = await db.select().from(schema.recipes);
-    expect(users).toEqual([]);
+    expect(users).toEqual([]); // ...and gone in the next one
     expect(foods).toEqual([]);
     expect(recipes).toEqual([]);
   });

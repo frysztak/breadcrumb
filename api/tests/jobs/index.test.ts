@@ -43,7 +43,7 @@ function schemaFor(shape: Record<string, "string" | "uuid">) {
  */
 
 let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
+let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 let jobs: typeof import("../../src/jobs/index.js");
 let retry: typeof import("../../src/jobs/retry.js");

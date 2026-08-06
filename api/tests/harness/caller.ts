@@ -1,8 +1,9 @@
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+
 
 import type { Context } from "../../src/context.js";
 import type { User } from "../../src/db/schema/index.js";
 import { appRouter } from "../../src/trpc/router.js";
+import type { Db } from "./db.js";
 
 /**
  * In-process tRPC caller with a fabricated context (raz.27 #1 helper).
@@ -12,7 +13,7 @@ import { appRouter } from "../../src/trpc/router.js";
  * req/res (login cookie writes, uploads, blob serving) must go through the
  * real Fastify app instead — see tests/trpc/auth.test.ts.
  */
-export function callAs(user: User | null, db: NodePgDatabase) {
+export function callAs(user: User | null, db: Db) {
   const ctx = {
     db,
     user,

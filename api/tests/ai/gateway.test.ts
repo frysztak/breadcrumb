@@ -9,6 +9,8 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import * as schema from "../../src/db/schema/index.js";
+
 
 // breadcrumb-raz.19 acceptance, gateway side: structured calls (valid, one
 // repair retry, permanent failure), ai_usage recording incl. failures,
@@ -22,7 +24,7 @@ import { z } from "zod";
 //   MODEL_VISION                    unset  -> ModelNotConfigured path
 //   EMBEDDING_MODEL                 unset  -> embed() returns null
 let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
+let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 
 // Lazy imports (need DATABASE_URL set first).

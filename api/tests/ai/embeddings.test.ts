@@ -6,15 +6,18 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { EmbedRequest } from "../../src/ai/provider.js";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as schema from "../../src/db/schema/index.js";
+
 
 // breadcrumb-raz.19 acceptance, embeddings side: batching (64/request),
 // usage rows per batch, budgets cover embeddings, and null-when-unset is
 // covered in gateway.test.ts (this file runs with EMBEDDING_MODEL SET so the
 // batch path is exercised).
 let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
+let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 
 let aiUsage: (typeof import("../../src/db/schema/index.js"))["aiUsage"];
@@ -72,7 +75,7 @@ describe("embed", () => {
     // Wrap the replay to capture the request sizes sent to the provider.
     const seen: number[] = [];
     class CapturingReplay extends ReplayClient {
-      override embed(req: { inputs: string[] }) {
+      override embed(req: EmbedRequest) {
         seen.push(req.inputs.length);
         return super.embed(req);
       }
@@ -87,8 +90,8 @@ describe("embed", () => {
     expect(seen).toEqual([64, 2]);
     // Vectors come back per batch, in order.
     expect(out).toHaveLength(4);
-    expect(out[0]).toEqual([0.1, 0.2, 0.3]);
-    expect(out[2]).toEqual([0.7, 0.8, 0.9]);
+    expect(out![0]).toEqual([0.1, 0.2, 0.3]);
+    expect(out![2]).toEqual([0.7, 0.8, 0.9]);
 
     const rows = await usageRowsForTask("embed");
     expect(rows).toHaveLength(2);

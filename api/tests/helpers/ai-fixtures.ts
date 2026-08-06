@@ -82,16 +82,18 @@ export class FailClosedProvider implements AiProvider {
 /**
  * Defensive secret redaction on fixture write (raz.27 #2): never persist API
  * keys/tokens in committed fixtures, even if a provider request shape grows
- * to carry them.
+ * to carry them. ANCHORED to whole keys — an unanchored /token/i also hits
+ * promptTokens/completionTokens/maxTokens and corrupts the fixture's number
+ * columns with strings (review finding).
  */
+const REDACT_KEYS = /^(api_?key|secret|authorization|access_?token|refresh_?token)$/i;
+
 function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact);
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).map(([k, v]) =>
-        /api_?key|secret|authorization|token/i.test(k)
-          ? [k, "[redacted]"]
-          : [k, redact(v)],
+        REDACT_KEYS.test(k) ? [k, "[redacted]"] : [k, redact(v)],
       ),
     );
   }

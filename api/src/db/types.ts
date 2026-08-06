@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { customType } from "drizzle-orm/pg-core";
+import { customType, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 
 /**
@@ -45,7 +45,7 @@ export const citext = customType<{ data: string; driverData: string }>({
  * The bind parameter is cast to halfvec so the operator resolves regardless
  * of what the driver sends.
  */
-export function cosineDistance(column: SQL, vector: string): SQL {
+export function cosineDistance(column: SQL | AnyPgColumn, vector: string): SQL {
   return sql`${column} <=> ${vector}::halfvec`;
 }
 
@@ -54,6 +54,6 @@ export function cosineDistance(column: SQL, vector: string): SQL {
  * config the generated `to_tsvector('simple', …)` columns are built with, so
  * queries and documents share a dictionary.
  */
-export function tsMatch(column: SQL, query: string): SQL {
+export function tsMatch(column: SQL | AnyPgColumn, query: string): SQL {
   return sql`${column} @@ plainto_tsquery('simple', ${query})`;
 }

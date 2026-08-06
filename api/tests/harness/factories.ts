@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-
+import { config } from "../../src/config.js";
 import { hashPassword } from "../../src/domain/auth/passwords.js";
 import * as schema from "../../src/db/schema/index.js";
+import type { Db } from "./db.js";
 
 /**
  * Test data factories (raz.27 #1). All inserts go through the harness db
@@ -37,7 +37,7 @@ export interface MakeUserOptions {
 }
 
 export async function makeUser(
-  db: NodePgDatabase,
+  db: Db,
   options: MakeUserOptions = {},
 ): Promise<schema.User> {
   const [user] = await db
@@ -60,7 +60,7 @@ export async function makeUser(
 }
 
 export async function makeFood(
-  db: NodePgDatabase,
+  db: Db,
   overrides: Partial<typeof schema.foods.$inferInsert> = {},
 ) {
   const [food] = await db
@@ -77,7 +77,7 @@ export async function makeFood(
 }
 
 export async function makeRecipe(
-  db: NodePgDatabase,
+  db: Db,
   overrides: Partial<typeof schema.recipes.$inferInsert> = {},
 ) {
   const [recipe] = await db
@@ -98,11 +98,26 @@ export interface MadeSession {
   tokenHash: string;
 }
 
-/** Creates a session row for a user; returns the plaintext token once. */
+/**
+ * Creates a session row for a user through the GIVEN db handle; returns the
+ * plaintext token once. Inserts directly (not via createSession) so a caller
+ * passing a transaction or second handle does not silently write through the
+ * module-level db singleton instead (review finding).
+ */
 export async function makeSession(
-  db: NodePgDatabase,
+  db: Db,
   userId: string,
 ): Promise<MadeSession> {
-  const { createSession } = await import("../../src/domain/auth/sessions.js");
-  return createSession(userId);
+  const { randomBytes } = await import("node:crypto");
+  const { sha256Hex } = await import("../../src/domain/auth/sessions.js");
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = sha256Hex(token);
+  await db.insert(schema.sessions).values({
+    tokenHash,
+    userId,
+    expiresAt: new Date(
+      Date.now() + config.SESSION_TTL_DAYS * 86_400_000,
+    ),
+  });
+  return { token, tokenHash };
 }

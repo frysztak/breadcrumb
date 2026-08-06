@@ -2,7 +2,11 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { recordOrReplay } from "../helpers/ai-fixtures.js";
+import {
+  recordOrReplay,
+  ReplayClient,
+  type FixtureEntry,
+} from "../helpers/ai-fixtures.js";
 
 /**
  * RECORD=1 mechanism proof (raz.27 #2).
@@ -15,7 +19,9 @@ import { recordOrReplay } from "../helpers/ai-fixtures.js";
  * The fixture's response content is opaque to the harness — replay fidelity
  * is about the call SEQUENCE, not the payload. Failure-path fixtures
  * (structured-double-fail.json & co) are hand-authored by nature and stay
- * committed.
+ * committed. The exhaustion guard is tested against an INLINE ReplayClient so
+ * it stays offline (and cannot overwrite the committed fixture) under
+ * RECORD=1 (review finding).
  */
 const FIXTURE = fileURLToPath(
   new URL("../fixtures/ai/record-demo.json", import.meta.url),
@@ -33,18 +39,30 @@ describe("AI fixture record/replay (raz.27 #2)", () => {
   });
 
   it("throws when a fixture is exhausted (recording mismatch guard)", async () => {
-    await expect(
-      recordOrReplay(FIXTURE, async (client) => {
-        await client.chat({
+    const oneEntry: FixtureEntry[] = [
+      {
+        kind: "chat",
+        request: {
           model: "x",
           messages: [{ role: "user", content: "1" }],
-        });
-        // Second call: no fixture entry left -> loud failure, no silent pass.
-        return client.chat({
+        },
+        response: {
+          content: "one",
           model: "x",
-          messages: [{ role: "user", content: "2" }],
-        });
-      }),
-    ).rejects.toThrow(/fixture exhausted/);
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+    ];
+    const replay = new ReplayClient(oneEntry);
+    await replay.chat({
+      model: "x",
+      messages: [{ role: "user", content: "1" }],
+    });
+    // Second call: no fixture entry left -> loud failure, no silent pass.
+    // ReplayClient throws synchronously (a recording mismatch is a test bug).
+    expect(() =>
+      replay.chat({ model: "x", messages: [{ role: "user", content: "2" }] }),
+    ).toThrow(/fixture exhausted/);
   });
 });

@@ -27,7 +27,7 @@ import { UNIT_SEED, seedUnits } from "../../src/db/seed/units.js";
  *  - units.list() defaults to PRIMARY_LANGUAGE
  */
 let container: StartedPostgreSqlContainer;
-let db: NodePgDatabase;
+let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 
 beforeAll(async () => {
@@ -93,7 +93,7 @@ describe("seedUnits (just db-seed)", () => {
 describe("units.list (picker)", () => {
   it("returns Polish rows with diacritic display names", async () => {
     const { unitsRouter } = await import("../../src/trpc/units.js");
-    const caller = unitsRouter.createCaller({});
+    const caller = unitsRouter.createCaller({} as never);
     const rows = await caller.list({ language: "pl" });
 
     const byCode = new Map(rows.map((r) => [r.code, r]));
@@ -106,7 +106,7 @@ describe("units.list (picker)", () => {
 
   it("defaults to PRIMARY_LANGUAGE when language is omitted", async () => {
     const { unitsRouter } = await import("../../src/trpc/units.js");
-    const caller = unitsRouter.createCaller({});
+    const caller = unitsRouter.createCaller({} as never);
     const rows = await caller.list({});
     expect(rows.length).toBe(17);
     expect(rows.every((r) => r.language === "en")).toBe(true);
