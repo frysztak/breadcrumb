@@ -36,6 +36,8 @@ export interface MakeUserOptions {
   disabledAt?: Date | null;
   /** ISO 639-1 UI language (foods.create defaults to it — raz.21). */
   uiLanguage?: string;
+  /** admin for adminProcedure coverage (raz.22 merge). Defaults to "user". */
+  role?: "admin" | "user";
 }
 
 export async function makeUser(
@@ -55,6 +57,7 @@ export async function makeUser(
       ...(options.uiLanguage !== undefined
         ? { uiLanguage: options.uiLanguage }
         : {}),
+      ...(options.role !== undefined ? { role: options.role } : {}),
       ...(options.disabledAt !== undefined
         ? { disabledAt: options.disabledAt }
         : {}),
@@ -120,9 +123,7 @@ export async function makeSession(
   await db.insert(schema.sessions).values({
     tokenHash,
     userId,
-    expiresAt: new Date(
-      Date.now() + config.SESSION_TTL_DAYS * 86_400_000,
-    ),
+    expiresAt: new Date(Date.now() + config.SESSION_TTL_DAYS * 86_400_000),
   });
   return { token, tokenHash };
 }

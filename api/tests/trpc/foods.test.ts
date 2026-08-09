@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 
@@ -28,14 +28,14 @@ import { useRollback, useTestDb, type Db } from "../harness/db.js";
 
 useRollback();
 
-type CallAs = typeof import("../harness/caller.js")["callAs"];
+type CallAs = (typeof import("../harness/caller.js"))["callAs"];
 
 let db: Db;
 let caller: ReturnType<CallAs>;
 let user: NonNullable<import("../../src/context.js").Context["user"]>;
-let makeFood: typeof import("../harness/factories.js")["makeFood"];
-let makeRecipe: typeof import("../harness/factories.js")["makeRecipe"];
-let makeUser: typeof import("../harness/factories.js")["makeUser"];
+let makeFood: (typeof import("../harness/factories.js"))["makeFood"];
+let makeRecipe: (typeof import("../harness/factories.js"))["makeRecipe"];
+let makeUser: (typeof import("../harness/factories.js"))["makeUser"];
 let canonicaliseJobCount: () => Promise<number>;
 
 const TWAROG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
@@ -57,9 +57,8 @@ beforeAll(async () => {
   // graphileWorkerMigrate's own pool.connect() deadlocks. Use a private
   // throwaway pool instead (idempotent).
   const { Pool } = await import("pg");
-  const { runMigrations: graphileWorkerMigrate } = await import(
-    "graphile-worker"
-  );
+  const { runMigrations: graphileWorkerMigrate } =
+    await import("graphile-worker");
   const migratorPool = new Pool({
     connectionString: process.env.DATABASE_URL,
     max: 2,
@@ -328,9 +327,7 @@ describe("foods.list (database screen)", () => {
 
     expect(set(await ids({}))).toEqual(set([f1.id, f2.id, f3.id, f4.id]));
     expect(set(await ids({ state: "complete" }))).toEqual(set([f1.id, f4.id]));
-    expect(set(await ids({ hasNutrition: true }))).toEqual(
-      set([f1.id, f3.id]),
-    );
+    expect(set(await ids({ hasNutrition: true }))).toEqual(set([f1.id, f3.id]));
     expect(set(await ids({ hasNutrition: false }))).toEqual(
       set([f2.id, f4.id]),
     );
@@ -360,7 +357,10 @@ describe("foods.list (database screen)", () => {
     let cursor: string | null = null;
     let pages = 0;
     do {
-      const page = await caller.foods.list({ limit: 10, cursor: cursor ?? undefined });
+      const page = await caller.foods.list({
+        limit: 10,
+        cursor: cursor ?? undefined,
+      });
       for (const item of page.items) seen.push(item.id);
       cursor = page.nextCursor;
       pages += 1;
@@ -481,7 +481,10 @@ describe("foods.byId / foods.update / foods.usage", () => {
     expect(row?.canonicalKey).toBe("twarozek");
     // Old key demoted so previously-matched names keep resolving.
     const aliases = await db
-      .select({ name: schema.foodAliases.name, source: schema.foodAliases.source })
+      .select({
+        name: schema.foodAliases.name,
+        source: schema.foodAliases.source,
+      })
       .from(schema.foodAliases)
       .where(eq(schema.foodAliases.foodId, TWAROG));
     expect(aliases).toContainEqual({ name: "twarog", source: "user" });
@@ -536,9 +539,7 @@ describe("foods.byId / foods.update / foods.usage", () => {
     });
     expect(page2.items.length).toBe(1);
     expect(page2.nextCursor).toBeNull();
-    const titles = [...page1.items, ...page2.items]
-      .map((i) => i.title)
-      .sort();
+    const titles = [...page1.items, ...page2.items].map((i) => i.title).sort();
     expect(titles).toEqual(["Pierogi", "Sernik"]);
   });
 
@@ -574,6 +575,344 @@ describe("foods.byId / foods.update / foods.usage", () => {
     await expect(caller.foods.usage({ id: TWAROG })).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
+  });
+});
+
+describe("foods.merge / foods.mergePreview (T8, admin-only, raz.22)", () => {
+  let adminCaller: ReturnType<CallAs>;
+
+  // Per-test, NOT beforeAll: the harness's per-test BEGIN starts in the
+  // FILE-level beforeEach, which runs before this one — so the admin row
+  // lands inside the rollback boundary instead of autocommitting and
+  // leaking across files (review finding raz.22 #5; harness.test.ts asserts
+  // users is [] between tests).
+  beforeEach(async () => {
+    const { callAs } = await import("../harness/caller.js");
+    const admin = await makeUser(db, { role: "admin", uiLanguage: "pl" });
+    adminCaller = callAs(admin, db);
+  });
+
+  /** twaróg (winner) + twarożek (loser), both pl — the canonical
+   * near-duplicate pair. Inserted fresh per test (rollback isolation). */
+  async function seedPair(
+    opts: {
+      winnerLanguage?: string;
+      loserLanguage?: string;
+    } = {},
+  ) {
+    await db.insert(schema.foods).values([
+      {
+        id: TWAROG,
+        canonicalKey: "twarog",
+        language: opts.winnerLanguage ?? "pl",
+        displayName: "twaróg",
+        dataState: "complete",
+      },
+      {
+        id: TWAROZEK,
+        canonicalKey: "twarozek",
+        language: opts.loserLanguage ?? "pl",
+        displayName: "twarożek",
+        dataState: "complete",
+      },
+    ]);
+  }
+
+  async function aliasesOf(foodId: string) {
+    const rows = await db
+      .select({
+        name: schema.foodAliases.name,
+        source: schema.foodAliases.source,
+      })
+      .from(schema.foodAliases)
+      .where(eq(schema.foodAliases.foodId, foodId));
+    return rows.map((r) => r.name).sort();
+  }
+
+  it("rejects non-admin callers with FORBIDDEN (merge and preview)", async () => {
+    await seedPair();
+    await expect(
+      caller.foods.merge({ id: TWAROZEK, intoFoodId: TWAROG }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      caller.foods.mergePreview({ id: TWAROZEK, intoFoodId: TWAROG }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("merges: repoints every ingredient line and deletes exactly one food row", async () => {
+    await seedPair();
+    const r1 = await makeRecipe(db);
+    const r2 = await makeRecipe(db);
+    await db.insert(schema.ingredientLines).values([
+      { recipeId: r1.id, position: 1, rawText: "twarożek", foodId: TWAROZEK },
+      { recipeId: r1.id, position: 2, rawText: "twarożek", foodId: TWAROZEK },
+      { recipeId: r2.id, position: 1, rawText: "twaróg", foodId: TWAROG },
+    ]);
+    const foodsBefore = await db
+      .select({ id: schema.foods.id })
+      .from(schema.foods);
+
+    await adminCaller.foods.merge({ id: TWAROZEK, intoFoodId: TWAROG });
+
+    // Exactly one food row deleted — the loser.
+    const foodsAfter = await db
+      .select({ id: schema.foods.id })
+      .from(schema.foods);
+    expect(foodsAfter.length).toBe(foodsBefore.length - 1);
+    expect(foodsAfter.some((f) => f.id === TWAROZEK)).toBe(false);
+    // Every line — the loser's two AND the winner's one — now points at the
+    // winner.
+    const lines = await db
+      .select({ foodId: schema.ingredientLines.foodId })
+      .from(schema.ingredientLines);
+    expect(lines).toHaveLength(3);
+    for (const line of lines) expect(line.foodId).toBe(TWAROG);
+  });
+
+  it("demotes the loser's key + display name and moves its aliases, all with source='merge'", async () => {
+    await seedPair();
+    await db.insert(schema.foodAliases).values([
+      { foodId: TWAROZEK, name: "twarozek serowy", source: "user" },
+      { foodId: TWAROZEK, name: "serek", source: "llm" },
+    ]);
+
+    await adminCaller.foods.merge({ id: TWAROZEK, intoFoodId: TWAROG });
+
+    const aliases = await db
+      .select({
+        name: schema.foodAliases.name,
+        source: schema.foodAliases.source,
+      })
+      .from(schema.foodAliases)
+      .where(eq(schema.foodAliases.foodId, TWAROG));
+    expect(aliases.map((a) => a.name).sort()).toEqual([
+      "serek",
+      "twarozek", // loser's canonical key
+      "twarozek serowy", // loser's own alias, moved across
+      "twarożek", // loser's display name
+    ]);
+    for (const alias of aliases) expect(alias.source).toBe("merge");
+    // The loser's original alias rows died with it (cascade).
+    expect(await aliasesOf(TWAROZEK)).toEqual([]);
+  });
+
+  it("returns the merged target with its new alias set and usage count", async () => {
+    await seedPair();
+    const recipe = await makeRecipe(db);
+    await db.insert(schema.ingredientLines).values([
+      {
+        recipeId: recipe.id,
+        position: 1,
+        rawText: "twarożek",
+        foodId: TWAROZEK,
+      },
+      { recipeId: recipe.id, position: 2, rawText: "twaróg", foodId: TWAROG },
+    ]);
+
+    const result = await adminCaller.foods.merge({
+      id: TWAROZEK,
+      intoFoodId: TWAROG,
+    });
+
+    expect(result).toMatchObject({
+      id: TWAROG,
+      displayName: "twaróg", // the TARGET's name is kept
+      language: "pl",
+      usageCount: 2, // both lines now count for the winner
+    });
+    expect([...result.aliases].sort()).toEqual(["twarozek", "twarożek"]);
+    // Canonical key is a match target only — never sent to the client.
+    expect(result).not.toHaveProperty("canonicalKey");
+  });
+
+  it("re-matching the loser's old name afterwards resolves to the target (no new food)", async () => {
+    await seedPair();
+    await adminCaller.foods.merge({ id: TWAROZEK, intoFoodId: TWAROG });
+
+    const result = await caller.foods.create({
+      displayName: "twarożek",
+      language: "pl",
+    });
+    expect(result.created).toBe(false);
+    expect(result.food.id).toBe(TWAROG);
+  });
+
+  it("rejects a cross-language merge with a readable error naming both languages", async () => {
+    await seedPair({ winnerLanguage: "en" });
+    const err = await adminCaller.foods
+      .merge({ id: TWAROZEK, intoFoodId: TWAROG })
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "BAD_REQUEST" });
+    const message = (err as { message: string }).message;
+    expect(message).toContain("pl");
+    expect(message).toContain("en");
+    // Nothing changed: both foods still exist.
+    expect(
+      await db.select({ id: schema.foods.id }).from(schema.foods),
+    ).toHaveLength(2);
+  });
+
+  it("rejects merging a food into itself", async () => {
+    await seedPair();
+    await expect(
+      adminCaller.foods.merge({ id: TWAROG, intoFoodId: TWAROG }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("mergePreview reports the blast radius without mutating anything", async () => {
+    await seedPair();
+    await db.insert(schema.foodAliases).values([
+      { foodId: TWAROZEK, name: "serek", source: "llm" },
+      // The winner already matches 'twarozek' — the preview must NOT count
+      // it as a row to create (the merge's onConflictDoNothing would skip it).
+      { foodId: TWAROG, name: "twarozek", source: "user" },
+    ]);
+    const recipe = await makeRecipe(db);
+    await db.insert(schema.ingredientLines).values([
+      {
+        recipeId: recipe.id,
+        position: 1,
+        rawText: "twarożek",
+        foodId: TWAROZEK,
+      },
+      {
+        recipeId: recipe.id,
+        position: 2,
+        rawText: "twarożek",
+        foodId: TWAROZEK,
+      },
+    ]);
+
+    const preview = await adminCaller.foods.mergePreview({
+      id: TWAROZEK,
+      intoFoodId: TWAROG,
+    });
+
+    expect(preview).toMatchObject({
+      winner: { id: TWAROG, displayName: "twaróg", language: "pl" },
+      loser: { id: TWAROZEK, displayName: "twarożek", language: "pl" },
+      affectedLines: 2,
+    });
+    // Loser key 'twarozek' is skipped (winner already matches it); loser
+    // display name + moved alias remain.
+    expect(preview.aliasesToCreate).toEqual(["serek", "twarożek"]);
+
+    // Nothing was mutated: foods, lines, aliases, tombstones all untouched.
+    expect(
+      await db.select({ id: schema.foods.id }).from(schema.foods),
+    ).toHaveLength(2);
+    const lines = await db
+      .select({ foodId: schema.ingredientLines.foodId })
+      .from(schema.ingredientLines);
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line.foodId).toBe(TWAROZEK);
+    expect(await db.select().from(schema.foodRedirects)).toHaveLength(0);
+    expect(await aliasesOf(TWAROG)).toEqual(["twarozek"]);
+  });
+
+  it("a chained merge repoints earlier tombstones so stale ids keep resolving", async () => {
+    // The flagship flow, now one step longer: foods.create hands a client
+    // provisional id P; the canonicalise job merges P into B (tombstone
+    // P->B); an admin then merges B into C. The P->B tombstone must be
+    // repointed to C — not cascade-deleted with B (review finding raz.22
+    // #1) — or byId(P) starts throwing NOT_FOUND.
+    const PROVISIONAL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5";
+    await seedPair(); // winner = TWAROG (C), loser = TWAROZEK (B)
+    await db.insert(schema.foodRedirects).values({
+      foodId: PROVISIONAL,
+      mergedInto: TWAROZEK, // P->B from the canonicalise job
+    });
+
+    await adminCaller.foods.merge({ id: TWAROZEK, intoFoodId: TWAROG });
+
+    // The tombstone survived the cascade and now points at C.
+    const [redirect] = await db
+      .select({ mergedInto: schema.foodRedirects.mergedInto })
+      .from(schema.foodRedirects)
+      .where(eq(schema.foodRedirects.foodId, PROVISIONAL));
+    expect(redirect?.mergedInto).toBe(TWAROG);
+    // And byId(P) resolves all the way through the chain.
+    const resolved = await caller.foods.byId({ id: PROVISIONAL });
+    expect(resolved.id).toBe(TWAROG);
+  });
+
+  it("mergePreview dedupes alias names case-insensitively (citext)", async () => {
+    await seedPair();
+    await db.insert(schema.foodAliases).values([
+      // Winner already matches the loser's key under a different case —
+      // citext makes them the same row, so the preview must not count it.
+      { foodId: TWAROG, name: "Twarozek", source: "user" },
+      // Loser-side case-variant of its own display name — one row either way.
+      { foodId: TWAROZEK, name: "TWAROŻEK", source: "llm" },
+    ]);
+
+    const preview = await adminCaller.foods.mergePreview({
+      id: TWAROZEK,
+      intoFoodId: TWAROG,
+    });
+    expect(preview.aliasesToCreate).toEqual(["twarożek"]);
+
+    // The real merge agrees with the preview: exactly one new alias, the
+    // winner's "Twarozek" untouched, no lowercase twin created.
+    await adminCaller.foods.merge({ id: TWAROZEK, intoFoodId: TWAROG });
+    const aliases = await db
+      .select({
+        name: schema.foodAliases.name,
+        source: schema.foodAliases.source,
+      })
+      .from(schema.foodAliases)
+      .where(eq(schema.foodAliases.foodId, TWAROG));
+    expect(aliases.map((a) => a.name).sort()).toEqual(["Twarozek", "twarożek"]);
+    expect(
+      aliases.filter((a) => a.name.toLowerCase() === "twarozek"),
+    ).toHaveLength(1);
+  });
+
+  it("is atomic: an injected failure at step 5 (alias insert) leaves zero changes", async () => {
+    await seedPair();
+    const recipe = await makeRecipe(db);
+    await db.insert(schema.ingredientLines).values({
+      recipeId: recipe.id,
+      position: 1,
+      rawText: "twarożek",
+      foodId: TWAROZEK,
+    });
+
+    const { mergeFood } = await import("../../src/domain/foods/merge.js");
+    await expect(
+      db.transaction(async (tx) => {
+        // Proxy the TRANSACTION handle, exactly as the router's
+        // ctx.db.transaction(tx => mergeFood({ tx })) passes it (review
+        // finding raz.22 #4): a failure at step 5 (alias insert) must roll
+        // back the repoint (step 3) that already ran.
+        const failingTx = new Proxy(tx, {
+          get(target, prop, receiver) {
+            if (prop === "insert") {
+              return (table: unknown) => {
+                if (table === schema.foodAliases) {
+                  throw new Error("injected failure at step 5");
+                }
+                return (target as unknown as Db).insert(table as never);
+              };
+            }
+            return Reflect.get(target, prop, receiver);
+          },
+        }) as unknown as Db;
+        await mergeFood({ loserId: TWAROZEK, winnerId: TWAROG, tx: failingTx });
+      }),
+    ).rejects.toThrow("injected failure at step 5");
+
+    // Zero changes: both foods, the line still on the loser, no aliases
+    // moved, no tombstone.
+    expect(
+      await db.select({ id: schema.foods.id }).from(schema.foods),
+    ).toHaveLength(2);
+    const [line] = await db
+      .select({ foodId: schema.ingredientLines.foodId })
+      .from(schema.ingredientLines);
+    expect(line?.foodId).toBe(TWAROZEK);
+    expect(await aliasesOf(TWAROG)).toEqual([]);
+    expect(await db.select().from(schema.foodRedirects)).toHaveLength(0);
   });
 });
 

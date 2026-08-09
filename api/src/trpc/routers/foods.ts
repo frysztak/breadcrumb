@@ -1,16 +1,19 @@
-// foods router (breadcrumb-raz.21): search / list / byId / create / update /
-// usage. Consumer contract: UI_DESIGN §5.2 + screen 3e — the ingredient-row
-// picker (search + inline create) and the food database screen (list,
-// raz.26). TECH_DESIGN T8 "Foods created by hand" + T15.5 decision (recorded
-// in the issue notes): create runs the deterministic layers ONLY in-request
-// and falls back to the food_canonicalise job; search and list are
-// DELIBERATELY separate procedures (T5: "one procedure serving both ends up
-// bad at each").
+// foods router (breadcrumb-raz.21/raz.22): search / list / byId / create /
+// update / usage / merge / mergePreview. Consumer contract: UI_DESIGN §5.2 +
+// screen 3e — the ingredient-row picker (search + inline create) and the
+// food database screen (list, merge, raz.26). TECH_DESIGN T8 "Foods created
+// by hand" + T15.5 decision (recorded in the issue notes): create runs the
+// deterministic layers ONLY in-request and falls back to the
+// food_canonicalise job; search and list are DELIBERATELY separate
+// procedures (T5: "one procedure serving both ends up bad at each").
+// merge/mergePreview are admin-only (UI_DESIGN §9.3: merge has instance-wide
+// blast radius) and wrap the shared domain transaction (domain/foods/merge.ts).
 import { and, desc, eq, exists, ilike, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { config } from "../../config.js";
 import type { Context } from "../../context.js";
+import type { Db } from "../../db/client.js";
 import {
   foodAliases,
   foodNutrition,
@@ -21,9 +24,10 @@ import {
 } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
 import { matchFoodDeterministic } from "../../domain/foods/match.js";
+import { mergeFood, mergePreviewFood } from "../../domain/foods/merge.js";
 import { normalise } from "../../domain/foods/normalise.js";
 import { foodCanonicaliseTask } from "../../jobs/tasks/food-canonicalise.js";
-import { protectedProcedure, t } from "../init.js";
+import { adminProcedure, protectedProcedure, t } from "../init.js";
 
 // The projection every food read uses. canonical_key is a MATCH TARGET ONLY
 // (T8) and is never sent to the client; embedding (1024 floats) would be a
@@ -68,7 +72,8 @@ function encodeCursor(createdAtText: string, id: string): string {
   return `${createdAtText}_${id}`;
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function decodeCursor(cursor: string): { createdAtText: string; id: string } {
   const [ts, id, ...rest] = cursor.split("_");
@@ -160,15 +165,11 @@ export const foodsRouter = t.router({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const conditions: (ReturnType<typeof sql> | ReturnType<typeof eq>)[] =
-        [];
+      const conditions: (ReturnType<typeof sql> | ReturnType<typeof eq>)[] = [];
       if (input.q !== undefined && input.q !== "") {
         const like = `%${escapeLike(input.q)}%`;
         conditions.push(
-          or(
-            ilike(foods.displayName, like),
-            ilike(foods.canonicalKey, like),
-          )!,
+          or(ilike(foods.displayName, like), ilike(foods.canonicalKey, like))!,
         );
       }
       if (input.state !== undefined) {
@@ -209,14 +210,23 @@ export const foodsRouter = t.router({
       const page = hasMore ? rows.slice(0, input.limit) : rows;
       const last = page[page.length - 1];
       return {
-        items: page.map(({ id, displayName, language, dataState, createdAt, usageCount }) => ({
-          id,
-          displayName,
-          language,
-          dataState,
-          createdAt,
-          usageCount,
-        })),
+        items: page.map(
+          ({
+            id,
+            displayName,
+            language,
+            dataState,
+            createdAt,
+            usageCount,
+          }) => ({
+            id,
+            displayName,
+            language,
+            dataState,
+            createdAt,
+            usageCount,
+          }),
+        ),
         nextCursor:
           hasMore && last !== undefined
             ? encodeCursor(last.createdAtText, last.id)
@@ -475,6 +485,78 @@ export const foodsRouter = t.router({
             : null,
       };
     }),
+
+  /** Merge one food into another (T8, admin-only — UI_DESIGN §9.3: a wrong
+   * food carries nutrition, so merge has instance-wide blast radius). One
+   * transaction (raz.22): repoint every ingredient_line, keep the target's
+   * display name, demote the loser's canonical key + display name + aliases
+   * to rows on the target (source='merge'), tombstone the loser's id via
+   * food_redirects, delete the loser. Returns the merged target with its new
+   * alias set (step 7) so the DB screen can re-render without a second call.
+   * Cross-language pairs and self-merges are rejected (VALIDATION); a loser
+   * carrying nutrition/measures is refused until Phase 3 reconciles them. */
+  merge: adminProcedure
+    .input(
+      z.object({
+        id: z.string().uuid(),
+        intoFoodId: z.string().uuid(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      return ctx.db.transaction(async (tx) => {
+        await mergeFood({ loserId: input.id, winnerId: input.intoFoodId, tx });
+        const [merged] = await tx
+          .select(foodColumns)
+          .from(foods)
+          .where(eq(foods.id, input.intoFoodId))
+          .limit(1);
+        if (merged === undefined) {
+          throw new AppError("NOT_FOUND", "food not found");
+        }
+        return foodDetail({ db: tx }, merged);
+      });
+    }),
+
+  /** Non-mutating preview of foods.merge (raz.22) for the DB screen's
+   * confirm dialog (raz.26): what WOULD change — affected ingredient_lines
+   * count and the alias rows to be created — plus both display names so the
+   * dialog renders without extra round-trips. Runs the same preconditions as
+   * merge (same-language, not self, no nutrition/measures on the loser), so
+   * a preview can never describe a merge the real one would refuse. */
+  mergePreview: adminProcedure
+    .input(
+      z.object({
+        id: z.string().uuid(),
+        intoFoodId: z.string().uuid(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      // One read-only transaction (review finding raz.22 #3): the preview's
+      // reads — the pair, the line count, both alias sets — must see a
+      // single snapshot, or a concurrent merge/update could yield an
+      // affectedLines/aliasesToCreate that never coexisted.
+      const preview = await ctx.db.transaction(async (tx) =>
+        mergePreviewFood({
+          loserId: input.id,
+          winnerId: input.intoFoodId,
+          tx,
+        }),
+      );
+      return {
+        winner: {
+          id: preview.winner.id,
+          displayName: preview.winner.displayName,
+          language: preview.winner.language,
+        },
+        loser: {
+          id: preview.loser.id,
+          displayName: preview.loser.displayName,
+          language: preview.loser.language,
+        },
+        affectedLines: preview.affectedLines,
+        aliasesToCreate: preview.aliasesToCreate,
+      };
+    }),
 });
 
 /** Insert a provisional row + enqueue canonicalisation, in ONE transaction
@@ -483,7 +565,7 @@ export const foodsRouter = t.router({
  * T8). */
 /** The byId payload: one food + its aliases, usage count and data_state. */
 async function foodDetail(
-  ctx: Pick<Context, "db">,
+  ctx: { db: { select: Db["select"] } }, // db or a transaction handle — both quack alike
   food: {
     id: string;
     displayName: string;
