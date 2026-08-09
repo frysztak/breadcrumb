@@ -36,3 +36,24 @@ export function disambiguationSystemPrompt(): string {
     `prompt_version=${PROMPT_VERSION}`,
   ].join("\n");
 }
+
+/**
+ * Inline food creation canonicalisation (TECH_DESIGN T8 "Foods created by
+ * hand", breadcrumb-raz.21 T15.5). Runs in the food_canonicalise job when
+ * the deterministic layers missed: the user typed a display name — often a
+ * diminutive or morphological variant ("twarożek" -> "twaróg") — and the
+ * model supplies the canonical key IN THE FOOD'S OWN LANGUAGE. The key is a
+ * match target only, never rendered.
+ */
+export function canonicalKeySystemPrompt(): string {
+  return [
+    "You canonicalise a food's display name into a matching key.",
+    "Return ONLY a JSON object matching the provided schema. No prose, no markdown fences.",
+    "Rules:",
+    "- The key is the food's dictionary-form name in its own language: lowercase, without accents or diacritics.",
+    "- Resolve diminutives and morphological variants to the base form (e.g. 'twarożek' -> 'twaróg').",
+    "- The key must denote the SAME food as the display name — never a different or broader food.",
+    "- Do not include quantity, unit, or preparation words.",
+    `prompt_version=${PROMPT_VERSION}`,
+  ].join("\n");
+}

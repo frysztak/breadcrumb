@@ -291,7 +291,10 @@ describe("pipeline + per-user schema (breadcrumb-raz.7)", () => {
       .from(schema.aiUsage)
       .where(eq(schema.aiUsage.id, usage.id));
     expect(usageAfter.userId).toBeNull();
-    expect(usageAfter.jobId).toBeNull(); // job cascaded, so job_id set null too
+    // job_id became a free-text trace (raz.21 #4: it must also carry
+    // graphile-worker ids, which cannot satisfy an import_jobs FK) — the
+    // audit row keeps the import job's id after the job itself is deleted.
+    expect(usageAfter.jobId).toBe(job.id);
   });
 
   it("dedupes cook_log and enforces unique collection position", async () => {

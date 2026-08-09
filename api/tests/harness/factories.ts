@@ -34,6 +34,8 @@ export interface MakeUserOptions {
   password?: string;
   passwordHash?: string;
   disabledAt?: Date | null;
+  /** ISO 639-1 UI language (foods.create defaults to it — raz.21). */
+  uiLanguage?: string;
 }
 
 export async function makeUser(
@@ -50,6 +52,9 @@ export async function makeUser(
         (options.password !== undefined
           ? await hashFor(options.password)
           : TEST_PASSWORD_HASH),
+      ...(options.uiLanguage !== undefined
+        ? { uiLanguage: options.uiLanguage }
+        : {}),
       ...(options.disabledAt !== undefined
         ? { disabledAt: options.disabledAt }
         : {}),

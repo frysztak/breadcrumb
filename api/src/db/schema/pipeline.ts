@@ -67,9 +67,10 @@ export const aiUsage = pgTable(
     userId: uuid("user_id").references(() => users.id, {
       onDelete: "set null",
     }),
-    jobId: uuid("job_id").references(() => importJobs.id, {
-      onDelete: "set null",
-    }),
+    // Any job identifier as text: import-pipeline steps pass the
+    // import_jobs uuid, food_canonicalise passes the graphile-worker job id
+    // (a bigint — no FK to import_jobs possible, review finding raz.21 #4).
+    jobId: text("job_id"),
     task: text("task").notNull(),
     model: text("model").notNull(),
     promptTokens: integer("prompt_tokens"),
@@ -82,6 +83,9 @@ export const aiUsage = pgTable(
   (table) => [
     // Backs the per-user daily budget query (T7.5).
     index("ai_usage_user_created_idx").on(table.userId, table.createdAt),
+    // Backs the per-job trace (audit rows are append-only; the FK was
+    // dropped when job_id became generic text — raz.21).
+    index("ai_usage_job_id_idx").on(table.jobId),
   ],
 );
 

@@ -36,6 +36,20 @@
       "when": 1785988634831,
       "tag": "0004_lovely_silhouette",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1786174423098,
+      "tag": "0005_pale_machine_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1786253694299,
+      "tag": "0006_abandoned_fat_cobra",
+      "breakpoints": true
     }
   ]
 }

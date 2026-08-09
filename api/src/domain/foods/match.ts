@@ -22,6 +22,7 @@ import {
   desc,
   eq,
   isNotNull,
+  ne,
   or,
   sql,
   type SQL,
@@ -84,6 +85,10 @@ export interface MatchFoodOptions {
   recipeContext?: string;
   /** Drizzle handle or transaction — writes stay inside the caller's tx. */
   tx: MatchTx;
+  /** Row to ignore while matching (food_canonicalise re-checks itself
+   * against the DB — its own provisional key would otherwise shadow real
+   * alias/fuzzy hits, breadcrumb-raz.21). */
+  excludeFoodId?: string;
   userId?: string;
   jobId?: string;
   /** LLM test seam (recorded fixtures). */
@@ -102,7 +107,7 @@ type FoodLite = Pick<
   "id" | "displayName" | "language"
 >;
 
-interface Candidate {
+export interface Candidate {
   food: FoodLite;
   sim: number;
 }
@@ -110,10 +115,42 @@ interface Candidate {
 type LangScope = SQL | undefined;
 
 export async function matchFood(opts: MatchFoodOptions): Promise<MatchResult> {
+  const norm = normalise(opts.rawFoodString, opts.recipeLanguage);
+  if (norm === "") return unmatched("none");
+
+  // Steps 1-4 only. The LLM step runs only when candidates are close AND
+  // deterministic layers did not accept — "an empty cell is recoverable".
+  const det = await matchFoodDeterministic(opts);
+  if (det.foodId !== null) {
+    // foodId non-null implies via is a matched layer (never "none").
+    return mergedResult(
+      det.foodId,
+      det.via as "exact" | "alias" | "trigram" | "vector",
+    );
+  }
+  if (det.candidates.length === 0) return unmatched("none");
+
+  // --- 5. LLM disambiguation (only when candidates are close) ---------------
+  const llm = await disambiguate(opts.tx, opts, norm, det.candidates);
+  if (llm !== null) return llm;
+  return unmatched("none");
+}
+
+/** The deterministic half of the cascade (steps 1-4): exact/alias, trigram,
+ * vector. No LLM, no counters (those belong to the full pipeline path).
+ *
+ * Exported for foods.create (breadcrumb-raz.21, T15.5): inline creation runs
+ * ONLY these layers inside the request — alias, trigram and vector catches
+ * the overwhelming majority of "the user corrects a bad match" cases, so the
+ * LLM is rarely reached and the picker stays instant. When they miss, the
+ * caller inserts a provisional row and enqueues food_canonicalise. */
+export async function matchFoodDeterministic(
+  opts: MatchFoodOptions,
+): Promise<DeterministicMatchResult> {
   const { rawFoodString, recipeLanguage } = opts;
   const tx = opts.tx;
   const norm = normalise(rawFoodString, recipeLanguage);
-  if (norm === "") return unmatched("none");
+  if (norm === "") return { foodId: null, via: "none", candidates: [] };
 
   // The language scope is a SQL WHERE, NOT a property of the model: an
   // unfiltered multilingual embedding model WILL return cross-language
@@ -122,15 +159,15 @@ export async function matchFood(opts: MatchFoodOptions): Promise<MatchResult> {
     recipeLanguage === null ? undefined : eq(foods.language, recipeLanguage);
 
   // --- 2. exact / alias (scoped) -------------------------------------------
-  const exact = await findExact(tx, norm, langScope);
+  const exact = await findExact(tx, norm, langScope, opts.excludeFoodId);
   if (exact !== null) {
-    return mergedResult(exact.food.id, exact.via);
+    return { foodId: exact.food.id, via: exact.via, candidates: [] };
   }
 
   // --- 3. trigram (scoped) --------------------------------------------------
-  const trigram = await findSimilar(tx, norm, langScope);
+  const trigram = await findSimilar(tx, norm, langScope, opts.excludeFoodId);
   if (trigram.length > 0 && trigram[0]!.sim >= TRIGRAM_ACCEPT_SIMILARITY) {
-    return mergedResult(trigram[0]!.food.id, "trigram");
+    return { foodId: trigram[0]!.food.id, via: "trigram", candidates: [] };
   }
 
   // --- 4. vector (scoped; skipped entirely when no embedding provider) -----
@@ -140,16 +177,24 @@ export async function matchFood(opts: MatchFoodOptions): Promise<MatchResult> {
   if (embeddingsOn) {
     vector = await findVector(tx, norm, langScope, opts);
     if (vector.length > 0 && vector[0]!.sim >= VECTOR_ACCEPT_SIMILARITY) {
-      return mergedResult(vector[0]!.food.id, "vector");
+      return { foodId: vector[0]!.food.id, via: "vector", candidates: [] };
     }
   }
 
-  // --- 5. LLM disambiguation (only when candidates are close) ---------------
-  const candidates = mergeCandidates(trigram, vector);
-  if (candidates.length === 0) return unmatched("none");
-  const llm = await disambiguate(tx, opts, norm, candidates);
-  if (llm !== null) return llm;
-  return unmatched("none");
+  // Near-but-unaccepted candidates, for the caller's LLM step.
+  return {
+    foodId: null,
+    via: "none",
+    candidates: mergeCandidates(trigram, vector),
+  };
+}
+
+export interface DeterministicMatchResult {
+  /** Non-null when a deterministic layer accepted the food. */
+  foodId: string | null;
+  via: "exact" | "alias" | "trigram" | "vector" | "none";
+  /** Near candidates (trigram + vector, deduped) for the LLM step. */
+  candidates: Candidate[];
 }
 
 function unmatched(via: MatchVia): MatchResult {
@@ -169,6 +214,7 @@ async function findExact(
   tx: MatchTx,
   norm: string,
   langScope: LangScope,
+  excludeFoodId?: string,
 ): Promise<{ food: FoodLite; via: "exact" | "alias" } | null> {
   const byName = await tx
     .select({
@@ -180,6 +226,7 @@ async function findExact(
     .where(
       and(
         langScope,
+        excludeFoodId === undefined ? undefined : ne(foods.id, excludeFoodId),
         or(
           eq(foods.canonicalKey, norm),
           // SQL mirror of normalise()'s accent/punctuation/whitespace steps
@@ -204,7 +251,13 @@ async function findExact(
     })
     .from(foodAliases)
     .innerJoin(foods, eq(foodAliases.foodId, foods.id))
-    .where(and(langScope, sql`${normed(foodAliases.name)} = ${norm}`))
+    .where(
+      and(
+        langScope,
+        excludeFoodId === undefined ? undefined : ne(foods.id, excludeFoodId),
+        sql`${normed(foodAliases.name)} = ${norm}`,
+      ),
+    )
     .limit(1);
   if (byAlias[0] === undefined) return null;
   return { food: byAlias[0].food, via: "alias" };
@@ -241,6 +294,7 @@ async function findSimilar(
   tx: MatchTx,
   norm: string,
   langScope: LangScope,
+  excludeFoodId?: string,
 ): Promise<Candidate[]> {
   const sim = similarityExpr(norm);
   const rows = await tx
@@ -253,7 +307,13 @@ async function findSimilar(
       sim,
     })
     .from(foods)
-    .where(and(langScope, sql`${sim} >= ${LLM_FLOOR_SIMILARITY}`))
+    .where(
+      and(
+        langScope,
+        excludeFoodId === undefined ? undefined : ne(foods.id, excludeFoodId),
+        sql`${sim} >= ${LLM_FLOOR_SIMILARITY}`,
+      ),
+    )
     .orderBy(desc(sim))
     .limit(MAX_CANDIDATES);
   return rows.map((r) => ({ food: r.food, sim: r.sim }));
@@ -289,7 +349,15 @@ async function findVector(
       dist,
     })
     .from(foods)
-    .where(and(langScope, isNotNull(foods.embedding)))
+    .where(
+      and(
+        langScope,
+        opts.excludeFoodId === undefined
+          ? undefined
+          : ne(foods.id, opts.excludeFoodId),
+        isNotNull(foods.embedding),
+      ),
+    )
     .orderBy(dist)
     .limit(MAX_CANDIDATES);
   return rows.map((r) => ({ food: r.food, sim: 1 - r.dist }));

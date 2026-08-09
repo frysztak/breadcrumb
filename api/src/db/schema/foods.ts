@@ -35,7 +35,12 @@ export const foods = pgTable(
     scalingClass: scalingClass("scaling_class").notNull().default("bulk"),
     dataState: foodDataState("data_state").notNull().default("missing"),
     embedding: halfvec("embedding", { dimensions: 1024 }),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    // notNull (review finding raz.21): the list cursor keysets on
+    // (created_at, id) — a NULL created_at would sort first and mint an
+    // undecodable cursor. defaultNow covers every insert path.
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     unique("foods_canonical_key_language_unique").on(
@@ -50,6 +55,15 @@ export const foods = pgTable(
     index("foods_display_name_trgm_idx").using(
       "gin",
       sql`${table.displayName} gin_trgm_ops`,
+    ),
+    // Picker search (raz.21): the picker compares the ACCENT-FOLDED query
+    // against display names — raw trigrams score 'twarog' vs 'twaróg' at
+    // 0.57 (below the word_similarity_threshold 0.6) and the picker would
+    // silently lose every accented food. The index is on the unaccented
+    // EXPRESSION so the search WHERE can use the operator AND the index.
+    index("foods_display_name_unaccent_trgm_idx").using(
+      "gin",
+      sql`immutable_unaccent(${table.displayName}) gin_trgm_ops`,
     ),
     // Vector index override (issue notes): vchordrq, not HNSW. Same build
     // options as the T15.3 proof (customtypes.test.ts).
@@ -109,6 +123,33 @@ export const foodMeasures = pgTable("food_measures", {
   grams: numeric("grams").notNull(),
   source: text("source").notNull(),
 });
+
+// Id tombstones for async merges (review finding raz.21 #5). foods.create
+// hands the client a provisional id that food_canonicalise may merge away
+// seconds later; the loser's row is deleted, but the redirect keeps the
+// stale id RESOLVABLE — byId follows it to the winner, and the future
+// ingredient-line save path can do the same instead of failing the FK.
+//
+// food_id deliberately has NO FK: the loser row is deleted by the merge
+// itself, so a cascade would delete the tombstone with it (defeating the
+// point) and a RESTRICT would block the merge. The loser's uuid is never
+// reused, so a dangling key is harmless. merged_into cascades: when the
+// winner dies, its tombstones die with it.
+export const foodRedirects = pgTable(
+  "food_redirects",
+  {
+    foodId: uuid("food_id").primaryKey(),
+    mergedInto: uuid("merged_into")
+      .notNull()
+      .references(() => foods.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("food_redirects_merged_into_idx").on(table.mergedInto),
+  ],
+);
 
 // CLOSED SET, config rows. Replaces pint. Seeded by a separate task
 // (breadcrumb-raz.18). to_base: to grams for mass, to millilitres for volume,

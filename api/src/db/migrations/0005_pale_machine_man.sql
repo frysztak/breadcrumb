@@ -1,0 +1,1 @@
+CREATE INDEX "foods_display_name_unaccent_trgm_idx" ON "foods" USING gin (immutable_unaccent("display_name") gin_trgm_ops);

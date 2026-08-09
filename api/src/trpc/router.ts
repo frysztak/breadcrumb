@@ -1,5 +1,6 @@
 import { t } from "./init.js";
 import { authRouter } from "./routers/auth.js";
+import { foodsRouter } from "./routers/foods.js";
 import { unitsRouter } from "./units.js";
 import { version } from "../version.js";
 
@@ -12,7 +13,6 @@ const healthRouter = t.router({
 // (raz.10 admin, raz.11 blobs, raz.13 jobs, ...).
 const recipesRouter = t.router({});
 const tagsRouter = t.router({});
-const foodsRouter = t.router({});
 const collectionsRouter = t.router({});
 const jobsRouter = t.router({});
 const notificationsRouter = t.router({});
