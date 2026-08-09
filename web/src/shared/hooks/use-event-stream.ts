@@ -22,7 +22,7 @@ export function useEventStream() {
   const bumpUnread = useUiStore((s) => s.bumpUnread);
 
   useEffect(() => {
-    const { subscribe } = api.events.stream.subscriptionOptions(undefined);
+    const { subscribe } = api.events.stream.subscriptionOptions({});
     const subscription = subscribe({
       onStarted: () => console.debug("[events] stream connected"),
       onConnectionStateChange: (state) => {

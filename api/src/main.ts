@@ -13,6 +13,7 @@ import { config, configForLog } from "./config.js";
 import { createContext } from "./context.js";
 import { runMigrations } from "./db/migrate.js";
 import { pool } from "./db/client.js";
+import { startListenBridge } from "./notifications/bus.js";
 import { cleanupExpiredSessions } from "./domain/auth/sessions.js";
 import { logger } from "./logger.js";
 import { appRouter } from "./trpc/router.js";
@@ -25,6 +26,11 @@ import "./jobs/tasks/index.js";
 logger.info({ config: configForLog }, "config loaded");
 
 await runMigrations();
+
+// Live event receive side (raz.14): one dedicated LISTEN connection (not
+// from the pool) that fans worker-emitted events out to SSE subscribers.
+// Started after migrations so the channel exists once the API serves.
+const eventBridge = await startListenBridge();
 
 // Session hygiene (raz.9 #6): delete expired sessions at boot, then daily.
 // .unref() so the timer never keeps the process alive on its own.
@@ -132,6 +138,7 @@ async function shutdown(signal: string): Promise<void> {
   try {
     await app.close();
   } finally {
+    await eventBridge.stop();
     await pool.end();
   }
   process.exit(0);
