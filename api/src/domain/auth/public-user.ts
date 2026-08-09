@@ -12,7 +12,10 @@ export interface PublicUser {
   uiLanguage: string;
   unitPref: "metric" | "imperial";
   role: "admin" | "user";
-  createdAt: Date;
+  /** ISO 8601 — the wire serializes Date to string; the type tells the truth
+   * so client code (e.g. createdAt.toLocaleDateString()) cannot typecheck a
+   * runtime string. */
+  createdAt: string;
 }
 
 export function toPublicUser(user: User): PublicUser {
@@ -23,6 +26,6 @@ export function toPublicUser(user: User): PublicUser {
     uiLanguage: user.uiLanguage,
     unitPref: user.unitPref,
     role: user.role,
-    createdAt: user.createdAt,
+    createdAt: user.createdAt.toISOString(),
   };
 }

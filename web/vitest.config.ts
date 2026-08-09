@@ -1,6 +1,19 @@
+import { fileURLToPath } from "node:url";
+
 import { defineConfig } from "vitest/config";
 
-// breadcrumb-raz.27 #3: web workspace test pipeline. Feature-level tests
-// (Testing Library, tRPC mock link) land with the web shell (raz.24); this
-// config + the pipeline test in src/ prove `just test` covers the workspace.
-export default defineConfig({});
+// Standalone (does not load vite.config.ts — the TanStack Router / React
+// Compiler plugins are dev-server concerns). Alias mirrors vite.config.ts so
+// tests resolve @/ imports.
+export default defineConfig({
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
+  test: {
+    environment: "jsdom",
+    setupFiles: ["./src/test/setup.ts"],
+    css: false,
+  },
+});

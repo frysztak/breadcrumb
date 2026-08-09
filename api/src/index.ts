@@ -5,3 +5,4 @@
 export { appRouter, type AppRouter } from "./trpc/router.js";
 export type { Context } from "./context.js";
 export { AppError, toTRPCError, type AppCode } from "./errors.js";
+export type { PublicUser } from "./domain/auth/public-user.js";

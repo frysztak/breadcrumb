@@ -12,6 +12,7 @@ export default tseslint.config(
       ".beads/**",
       ".venv/**",
       "specs/**",
+      "web/src/styles/ds/**",
     ],
   },
   js.configs.recommended,

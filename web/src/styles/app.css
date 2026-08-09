@@ -1,0 +1,184 @@
+/*
+ * Breadcrumb — shadcn theme (Tailwind v4).
+ *
+ * The design system (specs/ui/Phase 1/_ds/...) declares shadcn conventions:
+ * the same semantic token names (--background, --card, --primary, --muted,
+ * --border, --input, --ring, --radius) and variant vocabulary, "retuned to a
+ * warm dark-only palette". The mockups' inline styles are all var(--token)
+ * references — this file is the shadcn theme those values live in.
+ *
+ * Dark only (design-system readme: "there is no light theme"). Values are
+ * declared on :root and html keeps class="dark" (index.html) so dark:
+ * variants apply. There is deliberately no theme toggle — a light palette
+ * will never exist (design-system readme; bead breadcrumb-mrk closed).
+ */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* DS webfonts are self-hosted via Fontsource (@fontsource-variable/* — see
+   main.tsx imports): Figtree sans, Newsreader display, JetBrains Mono. */
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  /* DS layout constants (tokens/spacing.css) become utilities:
+     w-sidebar-width, h-topbar-height, max-w-content-max */
+  --sidebar-width: 248px;
+  --topbar-height: 56px;
+  --content-max: 1120px;
+}
+
+@theme inline {
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Newsreader Variable", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  /* DS --font-display alias for headings */
+  --font-display: "Newsreader Variable", ui-serif, Georgia, serif;
+
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/*
+ * Warm crumb palette (tokens/colors.css) mapped onto shadcn semantics.
+ * Crumb = warm neutral ramp (hue ~55), crust = primary amber, pantry
+ * accents (paprika/herb/honey/fig/sage) for status. Text on amber is dark
+ * brown, never white (design-system readme).
+ */
+:root {
+  /* crumb ramp */
+  --crumb-950: #100e0b;
+  --crumb-900: #17130f;
+  --crumb-880: #1c1814;
+  --crumb-850: #221d18;
+  --crumb-800: #2a241d;
+  --crumb-750: #322a22;
+  --crumb-700: #3b3227;
+  --crumb-600: #4c4134;
+  --crumb-500: #6b5c49;
+  --crumb-400: #8e7f6b;
+  --crumb-300: #b3a490;
+  --crumb-200: #d6c9b6;
+  --crumb-100: #ede3d5;
+  --crumb-050: #f8f2e8;
+  /* crust — primary amber */
+  --crust-700: #8a5514;
+  --crust-600: #b87621;
+  --crust-500: #d9922f;
+  --crust-400: #e9a23b;
+  --crust-300: #f2b85c;
+  --crust-200: #f8d294;
+  /* pantry accents */
+  --paprika-500: #c4472c;
+  --paprika-400: #dc5a3c;
+  --paprika-300: #ec8069;
+  --herb-500: #6e9040;
+  --herb-400: #8cb253;
+  --herb-300: #afcb82;
+  --honey-400: #efc552;
+  --honey-300: #f5d783;
+  --fig-400: #b0708d;
+  --fig-300: #c994ac;
+  --sage-400: #7fa69b;
+  --sage-300: #a5c3ba;
+
+  /* semantic aliases (shadcn-shaped, from colors.css) */
+  --background: var(--crumb-900);
+  --foreground: var(--crumb-100);
+  --card: var(--crumb-850);
+  --card-foreground: var(--crumb-100);
+  --popover: var(--crumb-800);
+  --popover-foreground: var(--crumb-100);
+  --primary: var(--crust-400);
+  --primary-foreground: #2a1a05; /* text-on-primary */
+  --secondary: var(--crumb-800);
+  --secondary-foreground: var(--crumb-100);
+  --muted: var(--crumb-880);
+  --muted-foreground: var(--crumb-300);
+  --accent: var(--crumb-750);
+  --accent-foreground: var(--crumb-050);
+  --destructive: var(--paprika-400);
+  --destructive-foreground: #2a0d07;
+  --border: var(--crumb-700);
+  --input: var(--crumb-600);
+  --ring: var(--crust-400);
+  --success: var(--herb-400);
+  --warning: var(--honey-400);
+  --info: var(--sage-400);
+  --surface-hover: rgba(233, 162, 59, 0.07);
+  --surface-active: rgba(233, 162, 59, 0.12);
+  --primary-soft: rgba(233, 162, 59, 0.14);
+  --primary-soft-border: rgba(233, 162, 59, 0.28);
+
+  /* charts — spice rack */
+  --chart-1: var(--crust-400);
+  --chart-2: var(--herb-400);
+  --chart-3: var(--fig-400);
+  --chart-4: var(--honey-400);
+  --chart-5: var(--paprika-400);
+
+  /* sidebar — the rail (Rail.dc.html: surface-card on crumb-850) */
+  --sidebar: var(--crumb-850);
+  --sidebar-foreground: var(--crumb-100);
+  --sidebar-primary: var(--crust-400);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--primary-soft);
+  --sidebar-accent-foreground: var(--crust-200);
+  --sidebar-hover: var(--surface-hover);
+  --sidebar-border: var(--crumb-750);
+  --sidebar-ring: var(--crust-400);
+
+  /* radius — DS --radius-lg is the base (tokens/radius.css) */
+  --radius: 0.625rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+    color-scheme: dark;
+  }
+}

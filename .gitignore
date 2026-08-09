@@ -32,6 +32,9 @@ coverage/
 # Generated route tree (TanStack Router) — COMMITTED, do not ignore.
 # web/src/routes/routeTree.gen.ts is intentionally tracked.
 
+# Storybook build output
+web/storybook-static/
+
 # Generated
 web/openapi.json
 

@@ -1,5 +1,6 @@
 import { t } from "./init.js";
 import { authRouter } from "./routers/auth.js";
+import { eventsRouter } from "./routers/events.js";
 import { foodsRouter } from "./routers/foods.js";
 import { unitsRouter } from "./units.js";
 import { version } from "../version.js";
@@ -22,6 +23,7 @@ export const appRouter = t.router({
   health: healthRouter,
   units: unitsRouter,
   auth: authRouter,
+  events: eventsRouter,
   recipes: recipesRouter,
   tags: tagsRouter,
   foods: foodsRouter,

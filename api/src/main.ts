@@ -37,7 +37,10 @@ const sweepExpiredSessions = async () => {
   }
 };
 await sweepExpiredSessions();
-const sessionSweepInterval = setInterval(sweepExpiredSessions, 24 * 60 * 60 * 1000);
+const sessionSweepInterval = setInterval(
+  sweepExpiredSessions,
+  24 * 60 * 60 * 1000,
+);
 sessionSweepInterval.unref();
 
 const isDev = config.NODE_ENV !== "production";
@@ -75,6 +78,7 @@ if (isDev) {
   const proxyOpts = {
     upstream: config.WEB_DEV_URL,
     undici: false as const,
+    websocket: true,
     preHandler: (
       req: FastifyRequest,
       reply: FastifyReply,

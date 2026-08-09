@@ -1,0 +1,24 @@
+import { useEffect } from "react";
+import { Bell } from "lucide-react";
+
+import { PlaceholderPage } from "@/shared/components/placeholder-page";
+import { useUiStore } from "@/shared/lib/ui-store";
+
+/** Notification inbox lands with breadcrumb-raz.14 (event bus) + UI follow-up.
+ * Viewing the screen resets the rail badge (incremented by the event stream
+ * when notification events arrive). */
+export function NotificationsPage() {
+  const clearUnread = useUiStore((s) => s.clearUnread);
+  useEffect(() => {
+    clearUnread();
+  }, [clearUnread]);
+  return (
+    <PlaceholderPage
+      title="Notifications"
+      emptyTitle="Nothing to report"
+      glyph={<Bell size={22} />}
+    >
+      Import results and server news will collect here.
+    </PlaceholderPage>
+  );
+}
