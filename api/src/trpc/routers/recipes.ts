@@ -107,27 +107,36 @@ async function requireRecipe(
  * by create/update so its version bump is one statement with its own fields.
  * Unquantified lines (both quantities NULL) and unmatched foods (food_id
  * NULL) are persisted verbatim, never rejected (raz.16 rule).
+ *
+ * Empty collections are a NO-OP, not an error: a notes-only recipe or an
+ * update that clears all steps/lines is a valid document. drizzle's
+ * .values([]) throws "at least one value", so every insert is guarded —
+ * the tags insert below already was; steps/ingredients must be too.
  */
 async function writeDocument(tx: DbTx, recipeId: string, input: RecipeInput): Promise<void> {
-  await tx
-    .insert(steps)
-    .values(input.steps.map((s) => ({ recipeId, position: s.position, text: s.text })));
-  await tx
-    .insert(ingredientLines)
-    .values(
-      input.ingredients.map((l) => ({
-        recipeId,
-        position: l.position,
-        quantityMin: l.quantityMin ?? null,
-        quantityMax: l.quantityMax ?? null,
-        quantityRaw: l.quantityRaw ?? null,
-        unit: l.unit ?? null,
-        foodId: l.foodId ?? null,
-        prepNote: l.prepNote ?? null,
-        rawText: l.rawText,
-        matchState: l.matchState,
-      })),
-    );
+  if (input.steps.length > 0) {
+    await tx
+      .insert(steps)
+      .values(input.steps.map((s) => ({ recipeId, position: s.position, text: s.text })));
+  }
+  if (input.ingredients.length > 0) {
+    await tx
+      .insert(ingredientLines)
+      .values(
+        input.ingredients.map((l) => ({
+          recipeId,
+          position: l.position,
+          quantityMin: l.quantityMin ?? null,
+          quantityMax: l.quantityMax ?? null,
+          quantityRaw: l.quantityRaw ?? null,
+          unit: l.unit ?? null,
+          foodId: l.foodId ?? null,
+          prepNote: l.prepNote ?? null,
+          rawText: l.rawText,
+          matchState: l.matchState,
+        })),
+      );
+  }
   const tagRows = await resolveTags(tx, input.tags);
   if (tagRows.length > 0) {
     await tx
@@ -372,21 +381,43 @@ export const recipesRouter = t.router({
   addImage: protectedProcedure
     .input(z.object({ id: z.string().uuid(), blobId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      const stored = await requireRecipe(ctx, input.id);
-      const [positionRow] = await ctx.db
-        .select({ max: sql<number>`coalesce(max(${recipeImages.position}), -1)` })
-        .from(recipeImages)
-        .where(eq(recipeImages.recipeId, input.id));
-      const nextPosition = (positionRow?.max ?? -1) + 1;
-      const [image] = await ctx.db
-        .insert(recipeImages)
-        .values({ recipeId: input.id, blobId: input.blobId, position: nextPosition })
-        .returning();
-      // Content changed: the editor's stale detection must see it.
-      await ctx.db
-        .update(recipes)
-        .set({ version: stored.version + 1, updatedAt: new Date() })
-        .where(eq(recipes.id, input.id));
+      // One transaction ties the position computation to the insert and the
+      // version bump. The recipe row is locked (FOR UPDATE) first, so two
+      // concurrent addImage calls serialize per recipe: both would otherwise
+      // read the same MAX(position) and insert duplicate positions (there is
+      // no unique constraint on recipe_images (recipe_id, position)), and the
+      // version bumps would collapse into one.
+      const image = await ctx.db.transaction(async (tx) => {
+        const [recipe] = await tx
+          .select()
+          .from(recipes)
+          .where(eq(recipes.id, input.id))
+          .for("update")
+          .limit(1);
+        if (recipe === undefined) {
+          throw new AppError("NOT_FOUND", "recipe not found");
+        }
+
+        const [positionRow] = await tx
+          .select({ max: sql<number>`coalesce(max(${recipeImages.position}), -1)` })
+          .from(recipeImages)
+          .where(eq(recipeImages.recipeId, input.id));
+        const nextPosition = (positionRow?.max ?? -1) + 1;
+
+        const [image] = await tx
+          .insert(recipeImages)
+          .values({ recipeId: input.id, blobId: input.blobId, position: nextPosition })
+          .returning();
+        if (image === undefined) throw new Error("recipes.addImage: no row");
+
+        // Content changed: the editor's stale detection must see it. The
+        // lock guarantees this bump is the next one in sequence.
+        await tx
+          .update(recipes)
+          .set({ version: recipe.version + 1, updatedAt: new Date() })
+          .where(eq(recipes.id, input.id));
+        return image;
+      });
       return { ok: true, image };
     }),
 

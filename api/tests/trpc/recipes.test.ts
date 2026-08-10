@@ -294,6 +294,33 @@ describe("recipes.list (acceptance: keyset + stable)", () => {
 });
 
 describe("recipes.update (LAST-WRITE-WINS)", () => {
+  it("persists a notes-only document: empty steps/ingredients on create AND update", async () => {
+    // Regression: drizzle's .values([]) throws "at least one value" — the
+    // inserts must be guarded so an empty steps/ingredients document is a
+    // valid no-op, not a 500.
+    const created = await caller.recipes.create(
+      doc({ steps: [], ingredients: [], notes: "just notes" }),
+    );
+    expect(created.steps).toEqual([]);
+    expect(created.ingredientLines).toEqual([]);
+
+    // Adding content, then clearing it again, both round-trip.
+    const withContent = await caller.recipes.update({
+      id: created.id,
+      version: 1,
+      patch: doc({ title: "Has content" }),
+    });
+    expect(withContent.recipe.steps).toHaveLength(1);
+
+    const cleared = await caller.recipes.update({
+      id: created.id,
+      version: 2,
+      patch: doc({ title: "Cleared", steps: [], ingredients: [] }),
+    });
+    expect(cleared.recipe.steps).toEqual([]);
+    expect(cleared.recipe.ingredientLines).toEqual([]);
+  });
+
   it("both editors' saves succeed; the second is stale:true; version ends at 3", async () => {
     const created = await caller.recipes.create(doc({ title: "Original" }));
     expect(created.version).toBe(1);
@@ -430,5 +457,36 @@ describe("recipes.archive / delete / images", () => {
       .from(schema.recipes)
       .where(eq(schema.recipes.id, created.id));
     expect(row!.mainImageId).toBeNull();
+  });
+
+  it("addImage assigns unique positions and bumps version per add (atomic under the recipe lock)", async () => {
+    // Regression: position + version must be computed/committed together
+    // under a recipe-row lock, or concurrent adds duplicate positions and
+    // the version bumps collapse. (The harness is a single connection, so
+    // true interleaving can't be reproduced — the sequential path still
+    // proves the unique-position + per-add-version contract the lock
+    // guarantees.)
+    const created = await caller.recipes.create(doc({}));
+    const [b1] = await db.insert(schema.blobs).values(uniqueBlob()).returning();
+    const [b2] = await db.insert(schema.blobs).values(uniqueBlob()).returning();
+    const [b3] = await db.insert(schema.blobs).values(uniqueBlob()).returning();
+
+    await caller.recipes.addImage({ id: created.id, blobId: b1!.id });
+    await caller.recipes.addImage({ id: created.id, blobId: b2!.id });
+    const third = await caller.recipes.addImage({ id: created.id, blobId: b3!.id });
+    expect(third.image!.position).toBe(2);
+
+    const rows = await db
+      .select({ position: schema.recipeImages.position })
+      .from(schema.recipeImages)
+      .where(eq(schema.recipeImages.recipeId, created.id))
+      .orderBy(schema.recipeImages.position);
+    expect(rows.map((r) => r.position)).toEqual([0, 1, 2]);
+
+    const [row] = await db
+      .select({ version: schema.recipes.version })
+      .from(schema.recipes)
+      .where(eq(schema.recipes.id, created.id));
+    expect(row!.version).toBe(4); // create(1) + three per-add bumps
   });
 });
