@@ -1,0 +1,57 @@
+import { z } from "zod";
+
+/**
+ * Recipe write shapes (breadcrumb-raz.16, TECH_DESIGN T4/T5). These SAME
+ * schemas are reused by the Phase 1 LLM extraction step (structure task) to
+ * validate its structured output, so they are the single definition of a
+ * recipe document — keep them here, not inline in the router.
+ *
+ * Types note: quantities/servings are `numeric` columns, which drizzle maps
+ * to strings (no precision loss). The schemas accept string OR number and
+ * normalise to the stored string form, so both the UI editor and the LLM
+ * (which emits numbers) can post the same shape.
+ */
+
+const numericish = z.union([z.string(), z.number()]).transform(String);
+
+export const ingredientLineInputSchema = z.object({
+  position: z.number().int().min(0),
+  // max NULL = single value; BOTH NULL = "to taste" — these MUST persist
+  // (raz.16 rule: never reject unquantified lines).
+  quantityMin: numericish.nullable().optional(),
+  quantityMax: numericish.nullable().optional(),
+  quantityRaw: z.string().nullable().optional(),
+  unit: z.string().nullable().optional(),
+  // NULL + match_state 'unmatched' MUST persist (food not yet matched).
+  foodId: z.string().uuid().nullable().optional(),
+  prepNote: z.string().nullable().optional(),
+  rawText: z.string().min(1),
+  matchState: z.enum(["matched", "unmatched", "ambiguous"]).default("unmatched"),
+});
+export type IngredientLineInput = z.infer<typeof ingredientLineInputSchema>;
+
+export const stepInputSchema = z.object({
+  position: z.number().int().min(0),
+  text: z.string().min(1),
+});
+export type StepInput = z.infer<typeof stepInputSchema>;
+
+export const recipeInputSchema = z.object({
+  title: z.string().trim().min(1).max(500),
+  language: z
+    .string()
+    .regex(
+      /^[a-z]{2}$/,
+      "language must be an ISO 639-1 code (two lowercase letters)",
+    )
+    .nullable()
+    .optional(),
+  servings: numericish.nullable().optional(),
+  notes: z.string().nullable().optional(),
+  state: z.enum(["draft", "reviewed"]).default("draft"),
+  /** Raw tag names — resolved to tag rows (normalised match, raz.16 rule). */
+  tags: z.array(z.string().trim().min(1).max(100)).max(50),
+  steps: z.array(stepInputSchema).max(200),
+  ingredients: z.array(ingredientLineInputSchema).max(500),
+});
+export type RecipeInput = z.infer<typeof recipeInputSchema>;

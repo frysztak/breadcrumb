@@ -147,7 +147,12 @@ export const tags = pgTable(
     // casefold + trim + accent-fold (immutable_unaccent) at write time.
     normalisedName: text("normalised_name").notNull(),
   },
-  (table) => [index("tags_normalised_name_idx").on(table.normalisedName)],
+  (table) => [
+    // The tag-resolution match key (raz.16, DESIGN §5): unique so two
+    // concurrent creates of accent/case variants cannot race into duplicate
+    // rows — the resolver selects by this, and the index backstops the race.
+    uniqueIndex("tags_normalised_name_unique").on(table.normalisedName),
+  ],
 );
 
 export const recipeTags = pgTable(
