@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { ChevronsUpDown } from "lucide-react";
 import type { UiLanguage } from "@breadcrumb/api";
 
 import { api } from "@/trpc/client";
@@ -83,9 +83,6 @@ export function SettingsPage() {
                 {UI_LANGUAGES.map((code) => (
                   <DropdownMenuRadioItem key={code} value={code}>
                     {LANGUAGE_NAMES[code]}
-                    {code === language ? (
-                      <Check className="ml-auto size-4" />
-                    ) : null}
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
