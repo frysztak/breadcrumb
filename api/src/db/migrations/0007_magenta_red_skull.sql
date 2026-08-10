@@ -1,0 +1,1 @@
+ALTER TABLE "import_jobs" ADD COLUMN "dismissed_at" timestamp with time zone;

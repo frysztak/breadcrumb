@@ -39,6 +39,10 @@ export const importJobs = pgTable(
     }),
     // The capture toggle (DESIGN §3).
     translate: boolean("translate").notNull().default(true),
+    // Set by jobs.dismiss (raz.13): hides a failed/done job from the inbox.
+    // NULL means still visible; there is no un-dismiss (the row is kept for
+    // history, just filtered out of list()).
+    dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

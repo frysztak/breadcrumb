@@ -3,3 +3,4 @@
 // entrypoint and any script that needs the task registry populated.
 import "./noop.js";
 import "./food-canonicalise.js";
+import "./imports.js"; // import pipeline tasks (raz.13): one task per step
