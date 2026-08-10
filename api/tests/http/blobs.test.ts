@@ -1,0 +1,374 @@
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import cookie from "@fastify/cookie";
+import { eq } from "drizzle-orm";
+import Fastify, { type FastifyInstance } from "fastify";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import * as schema from "../../src/db/schema/index.js";
+import { useRollback, useTestDb, type Db } from "../harness/db.js";
+
+/**
+ * Blob HTTP routes end-to-end (raz.11): POST /api/upload (multipart,
+ * magic-byte validation, 25 MB cap), GET /api/blobs/:id (authorised, cached,
+ * Range-aware) and GET /api/blobs/:id/thumb. Driven through the real Fastify
+ * wire protocol (inject), on the shared harness container (raz.27).
+ *
+ * Acceptance: upload twice → one blobs row; .exe as .jpg rejected; no auth →
+ * 401; with auth the response sha256 matches the stored row.
+ */
+
+const COOKIE_NAME = "test_session";
+
+useRollback();
+
+let db: Db;
+let app: FastifyInstance;
+let root: string;
+let createSession: (userId: string) => Promise<{ token: string }>;
+
+// Minimal-but-real magic bytes for the sniffing checks (file-type only looks
+// at the header, but keep them well-formed).
+const PNG = Buffer.from(
+  "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489" +
+    "0000000d49444154789c62000100000500010d0a2db40000000049454e44ae426082",
+  "hex",
+);
+const JPEG = Buffer.from(
+  "ffd8ffe000104a46494600010100000100010000ffdb004300080606070605080707070909080a0c" +
+    "140d0c0b0b0c1912130f141d1a1f1e1d1a1c1c20242e2720222c231c1c2837292c30313434341f27" +
+    "3e3d36323c2e333432ffc0000b080001000101011100ffc4001f000001050101010101010000000000" +
+    "0000000102030405060708090a0bffc400b5100002010303020403050504040000017d010203000411" +
+    "05122131410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a252627" +
+    "28292a3435363738393a434445464748494a535455565758595a636465666768696a73747576777879" +
+    "7a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6" +
+    "c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffda000801010000" +
+    "3f00d2cf20ffd9",
+  "hex",
+);
+const EXE = Buffer.from("4d5a90000300000004000000ffff0000b8000000000000004000000000000000", "hex");
+const MP4 = Buffer.from(
+  "000000186674797069736f6d0000020069736f6d69736f32617663316d7064",
+  "hex",
+);
+const HEIC = Buffer.from("0000001866747970686569630000000068656963", "hex");
+
+function sha256Hex(buf: Buffer): string {
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+beforeAll(async () => {
+  ({ db } = await useTestDb({ env: { SESSION_COOKIE_NAME: COOKIE_NAME } }));
+  root = mkdtempSync(path.join(tmpdir(), "breadcrumb-http-blobs-"));
+  const sessions = await import("../../src/domain/auth/sessions.js");
+  createSession = sessions.createSession;
+
+  const { blobRoutes } = await import("../../src/http/blobs.js");
+  const { createBlobStore } = await import("../../src/storage/index.js");
+  const store = await createBlobStore(db, { backend: "fs", fsRoot: root });
+
+  app = Fastify();
+  await app.register(cookie);
+  await app.register(blobRoutes, { store });
+}, 180_000);
+
+afterAll(async () => {
+  await app.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const BOUNDARY = "----breadcrumb-test-boundary";
+
+function multipartBody(data: Buffer, filename: string, contentType: string): Buffer {
+  return Buffer.concat([
+    Buffer.from(
+      `--${BOUNDARY}\r\n` +
+        `Content-Disposition: form-data; name="file"; filename="${filename}"\r\n` +
+        `Content-Type: ${contentType}\r\n\r\n`,
+    ),
+    data,
+    Buffer.from(`\r\n--${BOUNDARY}--\r\n`),
+  ]);
+}
+
+function upload(
+  data: Buffer,
+  filename: string,
+  contentType: string,
+  cookieHeader?: string,
+  token?: string,
+) {
+  return app.inject({
+    method: "POST",
+    url: "/api/upload",
+    payload: multipartBody(data, filename, contentType),
+    headers: {
+      "content-type": `multipart/form-data; boundary=${BOUNDARY}`,
+      ...(cookieHeader ? { cookie: cookieHeader } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+  });
+}
+
+async function insertUser(email: string, password = "correct-horse-battery") {
+  const { hashPassword } = await import("../../src/domain/auth/passwords.js");
+  const [user] = await db
+    .insert(schema.users)
+    .values({
+      email,
+      passwordHash: await hashPassword(password),
+      displayName: email.split("@")[0],
+      disabledAt: null,
+    })
+    .returning({ id: schema.users.id });
+  return user.id;
+}
+
+/** Uploads a PNG and returns { importJobId, blobId, sha256 } via db lookups. */
+async function uploadPng(
+  cookieHeader: string,
+  bytes = PNG,
+  filename = "photo.png",
+  contentType = "image/png",
+) {
+  const res = await upload(bytes, filename, contentType, cookieHeader);
+  expect(res.statusCode).toBe(201);
+  const { importJobId } = res.json() as { importJobId: string };
+  const [job] = await db
+    .select()
+    .from(schema.importJobs)
+    .where(eq(schema.importJobs.id, importJobId));
+  expect(job).toBeDefined();
+  const [blob] = await db
+    .select()
+    .from(schema.blobs)
+    .where(eq(schema.blobs.id, job.blobId!));
+  return { importJobId, blobId: job.blobId!, sha256: blob.sha256, blob };
+}
+
+describe("POST /api/upload (raz.11)", () => {
+  it("requires auth: 401 without a session or token", async () => {
+    const res = await upload(PNG, "photo.png", "image/png");
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("stores the file, records import_jobs with the client filename, and returns the job id", async () => {
+    const userId = await insertUser("uploader@example.com");
+    const { token } = await createSession(userId);
+
+    const res = await upload(PNG, "photo.png", "image/png", `${COOKIE_NAME}=${token}`);
+    expect(res.statusCode).toBe(201);
+    const { importJobId } = res.json() as { importJobId: string };
+
+    const [job] = await db
+      .select()
+      .from(schema.importJobs)
+      .where(eq(schema.importJobs.id, importJobId));
+    expect(job).toMatchObject({
+      createdByUserId: userId,
+      inputKind: "image",
+      inputRef: "photo.png", // display only — never trusted for content
+      status: "queued",
+    });
+
+    const [blob] = await db
+      .select()
+      .from(schema.blobs)
+      .where(eq(schema.blobs.id, job.blobId!));
+    expect(blob).toMatchObject({
+      sha256: sha256Hex(PNG),
+      size: PNG.length,
+      mime: "image/png",
+    });
+  });
+
+  it("accepts a capture-scoped API token instead of a session", async () => {
+    const userId = await insertUser("token-user@example.com");
+    const apiToken = randomBytes(32).toString("base64url");
+    const { sha256Hex: hash } = await import("../../src/domain/auth/sessions.js");
+    await db.insert(schema.apiTokens).values({
+      userId,
+      tokenHash: hash(apiToken),
+      name: "extension",
+      scope: "capture",
+    });
+
+    const res = await upload(PNG, "token.png", "image/png", undefined, apiToken);
+    expect(res.statusCode).toBe(201);
+  });
+
+  it("uploading the same file twice creates one blobs row and two jobs", async () => {
+    const userId = await insertUser("dedupe@example.com");
+    const { token } = await createSession(userId);
+    const cookieHeader = `${COOKIE_NAME}=${token}`;
+
+    const first = await uploadPng(cookieHeader);
+    const second = await uploadPng(cookieHeader);
+
+    expect(first.blobId).toBe(second.blobId);
+    const rows = await db
+      .select()
+      .from(schema.blobs)
+      .where(eq(schema.blobs.sha256, first.sha256));
+    expect(rows).toHaveLength(1);
+  });
+
+  it("rejects a file whose magic bytes do not match the declared type (.exe as .jpg)", async () => {
+    const userId = await insertUser("evil@example.com");
+    const { token } = await createSession(userId);
+
+    const res = await upload(EXE, "innocent.jpg", "image/jpeg", `${COOKIE_NAME}=${token}`);
+    expect(res.statusCode).toBe(400);
+    expect(String(res.body)).toContain("content type");
+  });
+
+  it("rejects a declared type outside the allowed set", async () => {
+    const userId = await insertUser("plaintext@example.com");
+    const { token } = await createSession(userId);
+
+    const res = await upload(
+      Buffer.from("hello, world"),
+      "note.txt",
+      "text/plain",
+      `${COOKIE_NAME}=${token}`,
+    );
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("rejects files over the 25 MB limit with 413", async () => {
+    const userId = await insertUser("huge@example.com");
+    const { token } = await createSession(userId);
+
+    // A fake-but-valid header: an over-limit png would be rejected at the
+    // magic-byte stage, so start from a real png and pad it — the size limit
+    // fires before the sniff check.
+    const oversized = Buffer.concat([PNG, randomBytes(25 * 1024 * 1024)]);
+    const res = await upload(oversized, "huge.png", "image/png", `${COOKIE_NAME}=${token}`);
+    expect(res.statusCode).toBe(413);
+  });
+
+  it("records video uploads with inputKind video", async () => {
+    const userId = await insertUser("video@example.com");
+    const { token } = await createSession(userId);
+
+    const res = await upload(MP4, "clip.mp4", "video/mp4", `${COOKIE_NAME}=${token}`);
+    expect(res.statusCode).toBe(201);
+    const { importJobId } = res.json() as { importJobId: string };
+    const [job] = await db
+      .select()
+      .from(schema.importJobs)
+      .where(eq(schema.importJobs.id, importJobId));
+    expect(job.inputKind).toBe("video");
+  });
+});
+
+describe("GET /api/blobs/:id (raz.11)", () => {
+  it("requires auth: 401 without a session", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/blobs/some-id" });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("streams the exact bytes with immutable cache headers", async () => {
+    const userId = await insertUser("reader@example.com");
+    const { token } = await createSession(userId);
+    const cookieHeader = `${COOKIE_NAME}=${token}`;
+    const { blobId, sha256 } = await uploadPng(cookieHeader, JPEG, "photo.jpg", "image/jpeg");
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/blobs/${blobId}`,
+      headers: { cookie: cookieHeader },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toBe("image/jpeg");
+    expect(res.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+    expect(res.headers["accept-ranges"]).toBe("bytes");
+    expect(sha256Hex(res.rawPayload)).toBe(sha256);
+  });
+
+  it("supports Range requests with a 206 partial response", async () => {
+    const userId = await insertUser("range@example.com");
+    const { token } = await createSession(userId);
+    const cookieHeader = `${COOKIE_NAME}=${token}`;
+    const { blobId } = await uploadPng(cookieHeader, JPEG, "photo.jpg", "image/jpeg");
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/blobs/${blobId}`,
+      headers: { cookie: cookieHeader, range: "bytes=0-99" },
+    });
+
+    expect(res.statusCode).toBe(206);
+    expect(res.headers["content-range"]).toBe(`bytes 0-99/${JPEG.length}`);
+    expect(res.rawPayload.length).toBe(100);
+    expect(res.rawPayload.equals(JPEG.subarray(0, 100))).toBe(true);
+  });
+
+  it("404s for an unknown blob id", async () => {
+    const userId = await insertUser("ghost-reader@example.com");
+    const { token } = await createSession(userId);
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/blobs/00000000-0000-0000-0000-000000000000",
+      headers: { cookie: `${COOKIE_NAME}=${token}` },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe("GET /api/blobs/:id/thumb (raz.11)", () => {
+  it("404s (not redirects) when the blob has no thumbnail", async () => {
+    const userId = await insertUser("thumbless@example.com");
+    const { token } = await createSession(userId);
+    const cookieHeader = `${COOKIE_NAME}=${token}`;
+    const { blobId } = await uploadPng(cookieHeader);
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/blobs/${blobId}/thumb`,
+      headers: { cookie: cookieHeader },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("serves the thumb_key bytes when present", async () => {
+    const userId = await insertUser("thumb@example.com");
+    const { token } = await createSession(userId);
+    const cookieHeader = `${COOKIE_NAME}=${token}`;
+    const full = await uploadPng(cookieHeader, JPEG, "photo.jpg", "image/jpeg");
+    const thumb = await uploadPng(cookieHeader, PNG);
+
+    await db
+      .update(schema.blobs)
+      .set({ thumbKey: thumb.blob.backendKey })
+      .where(eq(schema.blobs.id, full.blobId));
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/blobs/${full.blobId}/thumb`,
+      headers: { cookie: cookieHeader },
+    });
+    expect(res.statusCode).toBe(200);
+    // The thumbnail is its own blob (raz.15 sharp job): headers must
+    // describe the THUMB bytes, not the original's size/mime.
+    expect(res.headers["content-type"]).toBe("image/png");
+    expect(res.headers["content-length"]).toBe(String(PNG.length));
+    expect(res.headers["cache-control"]).toBe(
+      "private, max-age=31536000, immutable",
+    );
+    expect(sha256Hex(res.rawPayload)).toBe(thumb.sha256);
+  });
+
+  it("requires auth like the full blob", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/blobs/some-id/thumb",
+    });
+    expect(res.statusCode).toBe(401);
+  });
+});

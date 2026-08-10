@@ -4,7 +4,6 @@ import path from "node:path";
 
 import cookie from "@fastify/cookie";
 import proxy, { type FastifyHttpProxyOptions } from "@fastify/http-proxy";
-import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
@@ -13,9 +12,11 @@ import { config, configForLog } from "./config.js";
 import { createContext } from "./context.js";
 import { runMigrations } from "./db/migrate.js";
 import { pool } from "./db/client.js";
+import { blobRoutes } from "./http/blobs.js";
 import { startListenBridge } from "./notifications/bus.js";
 import { cleanupExpiredSessions } from "./domain/auth/sessions.js";
 import { logger } from "./logger.js";
+import { blobStore } from "./storage/index.js";
 import { appRouter } from "./trpc/router.js";
 // Registers every task's payload schema + handler with the jobs registry so
 // tRPC procedures can call enqueue(tx, "imports.extract", …) at runtime.
@@ -64,12 +65,16 @@ const app = Fastify({
 });
 
 await app.register(cookie);
-await app.register(multipart);
 
 await app.register(fastifyTRPCPlugin, {
   prefix: "/trpc",
   trpcOptions: { router: appRouter, createContext },
 });
+
+// Blob routes (raz.11): multipart upload + authorised blob/thumb serving.
+// The plugin registers @fastify/multipart in its own scope with the 25 MB
+// per-file limit, so the whole app is not constrained.
+await app.register(blobRoutes, { store: await blobStore });
 
 if (isDev) {
   // Dev serving (T11): everything that is not API traffic proxies to Vite

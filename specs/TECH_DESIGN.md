@@ -49,7 +49,7 @@ From `DESIGN.md`, rough order of how much they narrow field:
 | LLM access | OpenAI-compatible gateway, provider configurable per instance |
 | Embeddings | OpenAI-compatible `/v1/embeddings`; local model via optional sidecar (T7.3) |
 | Auth | Opaque DB session tokens, HTTP-only cookies, Argon2id |
-| Packaging | Docker Compose: `api`, `worker`, `postgres` (+ optional `sidecar`, `minio`) |
+| Packaging | Docker Compose: `api`, `worker`, `postgres` (+ optional `sidecar`, `rustfs`) |
 
 ---
 
@@ -643,7 +643,8 @@ later.
 ## T10. Storage, media, auth
 
 **Blob store.** Interface with two implementations: local filesystem (default,
-zero-config) and S3-compatible (MinIO/Garage/Backblaze) via `@aws-sdk/client-s3`.
+zero-config) and S3-compatible (RustFS/Garage/Backblaze) via `@aws-sdk/client-s3`.
+RustFS (Apache-2.0) replaced MinIO, which is no longer FOSS.
 Objects keyed by `sha256`; thumbnails generated in the worker with `sharp`,
 stored as separate blobs. Served through the API so authorisation applies;
 content-addressed keys make aggressive caching safe. Retention/quota
@@ -761,7 +762,7 @@ drizzle-kit.
 
 **Deployment**: one Node image, two entrypoints (`main.ts` for the API,
 `worker.ts` for the queue), plus Postgres. Compose file ships in-repo; the
-sidecar and MinIO are opt-in override files. Config via environment variables
+sidecar and RustFS are opt-in override files. Config via environment variables
 parsed and validated by a Zod schema at boot — the process refuses to start on a
 bad config rather than failing at first LLM call.
 

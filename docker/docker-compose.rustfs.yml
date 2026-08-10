@@ -1,0 +1,33 @@
+# Opt-in override: local RustFS as the S3-compatible blob backend (T10).
+# RustFS (Apache-2.0) replaced MinIO, which is no longer FOSS. Broad S3 core
+# compatibility — bucket + object put/get/head/delete, range reads — covers
+# everything the blob store (raz.11) uses.
+#
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.rustfs.yml up
+#
+# Then set BLOB_BACKEND=s3 and the S3_* variables (see .env.example) with
+# credentials breadcrumb / breadcrumb-secret, S3_ENDPOINT http://localhost:9000,
+# S3_REGION us-east-1, S3_BUCKET breadcrumb.
+#
+# RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true is for local single-disk dev only:
+# strict disk topology checks trip on overlay filesystems (Docker Desktop,
+# podman). Do not carry it to a production compose.
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.0-rc.1
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: breadcrumb
+      RUSTFS_SECRET_KEY: breadcrumb-secret
+      RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+    ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # console (optional)
+    volumes:
+      - rustfs-data:/data
+
+volumes:
+  rustfs-data:
