@@ -1,0 +1,15 @@
+{
+  "title": "Ustawienia",
+  "language": "Język",
+  "languageHint": "Język interfejsu dla tego urządzenia i konta.",
+  "account": "Konto",
+  "email": "E-mail",
+  "displayName": "Nazwa wyświetlana",
+  "joined": "Dołączono",
+  "unitPref": "Preferencja jednostek",
+  "units": {
+    "metric": "metryczne",
+    "imperial": "imperialne"
+  },
+  "saved": "Zapisano"
+}

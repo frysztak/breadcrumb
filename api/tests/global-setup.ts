@@ -1,5 +1,9 @@
 import { GenericContainer } from "testcontainers";
 
+// Sandbox/passwd-less-host shim (os.userInfo fallback) — the MAIN process
+// also boots a container here, so the patch must land before getReaper runs.
+import "./setup-env.js";
+
 // Testcontainers reaper warmup (testcontainers cleanup fix).
 //
 // WHY: every vitest fork worker calls testcontainers' getReaper() at boot.

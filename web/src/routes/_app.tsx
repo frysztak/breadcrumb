@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { AppShell } from "@/shared/components/app-shell";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
+import { syncLanguageFromUser } from "@/i18n";
 
 export const Route = createFileRoute("/_app")({
   beforeLoad: async () => {
@@ -16,6 +17,12 @@ export const Route = createFileRoute("/_app")({
       revalidateIfStale: true,
     });
     if (me === null) throw redirect({ to: "/login" });
+    // Detection order (raz.25): the user profile's ui_language wins over
+    // localStorage and navigator. AWAITED so the first paint is already in
+    // the user's language — i18next applies the change after an async
+    // resource load, and a fire-and-forget call would let the shell render
+    // in the detected language first (English flash on a Polish profile).
+    await syncLanguageFromUser(me.uiLanguage);
     return { user: me };
   },
   component: AppShell,

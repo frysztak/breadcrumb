@@ -5,6 +5,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { LogOut, Plus } from "lucide-react";
 
 import { api } from "@/trpc/client";
@@ -46,26 +47,31 @@ function Wordmark() {
 }
 
 function NavEntry({ item, unread }: { item: NavItem; unread: number }) {
+  const { t } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const Icon = item.icon;
+  const label = t(item.labelKey);
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={pathname === item.to}
         render={<Link to={item.to} />}
-        tooltip={item.label}
+        tooltip={label}
       >
         <Icon />
-        <span>{item.label}</span>
+        <span>{label}</span>
       </SidebarMenuButton>
       {item.to === "/notifications" && unread > 0 ? (
-        <SidebarMenuBadge>{unread}</SidebarMenuBadge>
+        <SidebarMenuBadge title={t("common:unreadCount", { count: unread })}>
+          {unread}
+        </SidebarMenuBadge>
       ) : null}
     </SidebarMenuItem>
   );
 }
 
 function SidebarNav() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { user } = useAuth();
   // Read once, not per NavEntry: each useUiStore selector re-renders its
@@ -103,13 +109,13 @@ function SidebarNav() {
         <div className="px-3 pt-4 pb-3">
           <Button render={<Link to="/capture" />} className="w-full">
             <Plus data-icon="inline-start" />
-            Add recipe
+            {t("common:addRecipe")}
           </Button>
         </div>
         {NAV_SECTIONS.map((section) => (
-          <SidebarGroup key={section.label ?? "main"}>
-            {section.label ? (
-              <SidebarGroupLabel>{section.label}</SidebarGroupLabel>
+          <SidebarGroup key={section.labelKey ?? "main"}>
+            {section.labelKey ? (
+              <SidebarGroupLabel>{t(section.labelKey)}</SidebarGroupLabel>
             ) : null}
             <SidebarMenu>
               {section.items
@@ -135,8 +141,8 @@ function SidebarNav() {
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Sign out"
-              title="Sign out"
+              aria-label={t("common:signOut")}
+              title={t("common:signOut")}
               className="hover:bg-sidebar-accent hover:text-sidebar-accent-foreground dark:hover:bg-sidebar-accent dark:hover:text-sidebar-accent-foreground"
               onClick={() => logout.mutate()}
             >

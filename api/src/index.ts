@@ -4,5 +4,11 @@
 // enters their bundles (TECH_DESIGN T5).
 export { appRouter, type AppRouter } from "./trpc/router.js";
 export type { Context } from "./context.js";
-export { AppError, toTRPCError, type AppCode } from "./errors.js";
+export {
+  AppError,
+  toTRPCError,
+  type AppCode,
+  type UserMessage,
+} from "./errors.js";
 export type { PublicUser } from "./domain/auth/public-user.js";
+export { UI_LANGUAGES, type UiLanguage } from "./domain/i18n.js";

@@ -379,6 +379,43 @@ describe("auth over HTTP (raz.9)", () => {
     expect(errorJson(shortNew).data.code).toBe("BAD_REQUEST");
   });
 
+  it("setUiLanguage persists to the user row and returns the updated user", async () => {
+    await insertUser("grace@example.com", PASSWORD);
+    const { cookie } = await login("grace@example.com", PASSWORD);
+
+    const before = (await me(cookie!)).json() as TrpcOkBody<{
+      uiLanguage: string;
+    }>;
+    expect(before.result.data.uiLanguage).toBe("en");
+
+    const res = await trpc(
+      "auth.setUiLanguage",
+      { language: "pl" },
+      cookie!,
+    );
+    expect(res.statusCode).toBe(200);
+    const data = (res.json() as TrpcOkBody<{ uiLanguage: string }>).result.data;
+    expect(data.uiLanguage).toBe("pl");
+
+    // Persisted on the row: a fresh auth.me (cross-device reload) sees it.
+    const after = (await me(cookie!)).json() as TrpcOkBody<{
+      uiLanguage: string;
+    }>;
+    expect(after.result.data.uiLanguage).toBe("pl");
+  });
+
+  it("setUiLanguage rejects languages outside the enabled catalogue", async () => {
+    await insertUser("heidi@example.com", PASSWORD);
+    const { cookie } = await login("heidi@example.com", PASSWORD);
+    const res = await trpc(
+      "auth.setUiLanguage",
+      { language: "de" },
+      cookie!,
+    );
+    expect(res.statusCode).toBe(400);
+    expect(errorJson(res).data.code).toBe("BAD_REQUEST");
+  });
+
   it("no auth response ever contains passwordHash", async () => {
     await insertUser("frank@example.com", "new-password-123");
     const { res, cookie } = await login(

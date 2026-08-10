@@ -1,16 +1,18 @@
+import { useTranslation } from "react-i18next";
 import { Inbox } from "lucide-react";
 
 import { PlaceholderPage } from "@/shared/components/placeholder-page";
 
 /** Import inbox with live SSE updates lands with breadcrumb-2dn.11. */
 export function ImportInboxPage() {
+  const { t } = useTranslation();
   return (
     <PlaceholderPage
-      title="Import inbox"
-      emptyTitle="Nothing in flight"
+      title={t("inbox:title")}
+      emptyTitle={t("inbox:emptyTitle")}
       glyph={<Inbox size={22} />}
     >
-      Everything you have thrown at the server has landed and been looked at.
+      {t("inbox:empty")}
     </PlaceholderPage>
   );
 }

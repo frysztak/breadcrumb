@@ -1,0 +1,13 @@
+{
+  "addRecipe": "Add recipe",
+  "signOut": "Sign out",
+  "notifications": "Notifications",
+  "notificationsEmptyTitle": "Nothing to report",
+  "notificationsEmpty": "Import results and server news will collect here.",
+  "library": "Library",
+  "nav": {
+    "main": "Main",
+    "instance": "Instance"
+  },
+  "unreadCount": "{count, plural, one {# unread notification} other {# unread notifications}}"
+}

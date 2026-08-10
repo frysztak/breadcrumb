@@ -1,0 +1,15 @@
+{
+  "title": "Skrzynka importu",
+  "emptyTitle": "Nic w trakcie",
+  "empty": "Wszystko, co wysłałeś na serwer, dotarło i zostało sprawdzone.",
+  "error": {
+    "permanent": "Import nie powiódł się.",
+    "modelNotConfigured": "Usługa AI wymagana do tego importu nie jest skonfigurowana.",
+    "exhausted": "Nie udało się dokończyć tego importu po kilku próbach. Możesz ponowić go ze skrzynki.",
+    "transient": "Przetwarzanie napotkało przejściowy problem — spróbuje ponownie automatycznie.",
+    "busy": "Usługa AI jest zajęta — import spróbuje ponownie automatycznie.",
+    "server": "Usługa AI miała problem — import spróbuje ponownie automatycznie.",
+    "rejected": "Usługa AI odrzuciła ten import jako nieprawidłowy.",
+    "unknown": "Nie udało się dokończyć przetwarzania tego importu. Możesz ponowić go ze skrzynki."
+  }
+}

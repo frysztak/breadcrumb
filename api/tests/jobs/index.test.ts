@@ -307,9 +307,14 @@ describe("jobs/ interface over graphile-worker (breadcrumb-raz.12)", () => {
       .from(schema.importJobs)
       .where(sql`${schema.importJobs.id} = ${importJob.id}`);
     expect(failed.status).toBe("failed");
-    // The curated message, not the raw thrown string's stack.
+    // raz.25: last_error is the JSON-serialized UserMessage — the curated
+    // key (not the raw thrown string's stack), with the English fallback
+    // text for logs riding along.
     expect(failed.lastError).toBe(
-      "Unsupported input: the recipe has no ingredients",
+      JSON.stringify({
+        key: "inbox:error.permanent",
+        text: "Unsupported input: the recipe has no ingredients",
+      }),
     );
   }, 30_000);
 
@@ -352,7 +357,7 @@ describe("jobs/ interface over graphile-worker (breadcrumb-raz.12)", () => {
       .where(sql`${schema.importJobs.id} = ${importJob.id}`);
     expect(failed.status).toBe("failed");
     expect(failed.lastError).toBe(
-      "We couldn't finish this import after several tries. You can retry it from the inbox.",
+      JSON.stringify({ key: "inbox:error.exhausted" }),
     );
   }, 30_000);
 

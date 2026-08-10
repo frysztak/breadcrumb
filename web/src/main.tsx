@@ -10,6 +10,10 @@ import "@fontsource-variable/jetbrains-mono/wght.css";
 
 import { routeTree } from "./routeTree.gen";
 import { queryClient } from "@/shared/lib/query-client";
+// Side effect: initialise i18next (ICU, en/pl resources, language
+// detection) before the first render — the shell and features translate
+// through this instance (breadcrumb-raz.25).
+import "./i18n";
 import "./styles/app.css";
 
 const router = createRouter({

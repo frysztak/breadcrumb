@@ -1,16 +1,18 @@
+import { useTranslation } from "react-i18next";
 import { ScanSearch } from "lucide-react";
 
 import { PlaceholderPage } from "@/shared/components/placeholder-page";
 
 /** Review screen (extraction pane) lands with later issues. */
 export function ReviewPage() {
+  const { t } = useTranslation();
   return (
     <PlaceholderPage
-      title="Review"
-      emptyTitle="Nothing to review"
+      title={t("review:title")}
+      emptyTitle={t("review:emptyTitle")}
       glyph={<ScanSearch size={22} />}
     >
-      Check what the extractor got right before it lands in your library.
+      {t("review:empty")}
     </PlaceholderPage>
   );
 }

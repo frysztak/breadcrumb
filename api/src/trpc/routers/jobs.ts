@@ -21,7 +21,9 @@ import { protectedProcedure, t } from "../init.js";
  *
  * The projection every read uses. step is the STABLE identifier from the
  * pipeline union — the UI maps it to a translated label (raz.2dn.11), this
- * router never renders prose from it. last_error IS user-readable prose.
+ * router never renders prose from it. last_error is a JSON-serialized
+ * UserMessage (stable key + params, raz.25) — the client parses it and
+ * translates; this router passes the string through untouched.
  * dismissed_at is a UI-hiding flag (dismiss), not a filter the client sees.
  */
 const jobColumns = {

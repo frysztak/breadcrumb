@@ -1,0 +1,13 @@
+{
+  "addRecipe": "Dodaj przepis",
+  "signOut": "Wyloguj się",
+  "notifications": "Powiadomienia",
+  "notificationsEmptyTitle": "Nic do zgłoszenia",
+  "notificationsEmpty": "Wyniki importów i komunikaty serwera pojawią się tutaj.",
+  "library": "Biblioteka",
+  "nav": {
+    "main": "Główne",
+    "instance": "Instancja"
+  },
+  "unreadCount": "{count, plural, one {# nieprzeczytane powiadomienie} few {# nieprzeczytane powiadomienia} many {# nieprzeczytanych powiadomień} other {# nieprzeczytanych powiadomień}}"
+}

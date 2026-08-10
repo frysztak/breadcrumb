@@ -1,0 +1,15 @@
+{
+  "title": "Import inbox",
+  "emptyTitle": "Nothing in flight",
+  "empty": "Everything you have thrown at the server has landed and been looked at.",
+  "error": {
+    "permanent": "The import failed.",
+    "modelNotConfigured": "The AI service this import needs is not configured.",
+    "exhausted": "We couldn't finish this import after several tries. You can retry it from the inbox.",
+    "transient": "Processing hit a temporary problem and will retry automatically.",
+    "busy": "The AI service is busy — this import will retry automatically.",
+    "server": "The AI service had a problem — this import will retry automatically.",
+    "rejected": "The AI service rejected this import as invalid.",
+    "unknown": "We couldn't finish processing this import. You can retry it from the inbox."
+  }
+}

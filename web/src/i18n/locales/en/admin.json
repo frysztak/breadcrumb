@@ -1,0 +1,5 @@
+{
+  "title": "Admin",
+  "emptyTitle": "Nothing to administer yet",
+  "empty": "Users, API tokens, and the job queue land with later issues."
+}

@@ -3,7 +3,8 @@ import type { JobHelpers } from "graphile-worker";
 
 import { db, type Db, type DbTx } from "../db/client.js";
 import * as schema from "../db/schema/index.js";
-import { AppError } from "../errors.js";
+import { AppError, type UserMessage } from "../errors.js";
+import { logger } from "../logger.js";
 
 /**
  * Job failure policy (TECH_DESIGN T6, breadcrumb-raz.12).
@@ -43,11 +44,30 @@ export class TransientError extends Error {
  * Throw when the failure is deterministic and retrying cannot help. The
  * message IS what the user sees in the import inbox (last_error), so it must
  * be written for a human, never copied from a provider.
+ *
+ * The structured half (raz.25): pass `opts.key`/`opts.params` when the
+ * failure has a dedicated translation (the client renders the key in the
+ * user's language). Without them the message falls back to the generic
+ * permanent-failure key and `message` rides along as the log/fallback text.
  */
 export class PermanentError extends Error {
-  constructor(message: string) {
+  /** Structured user message when the handler supplied one; otherwise
+   * undefined and userReadableMessage synthesises the generic key. */
+  readonly userMessage?: UserMessage;
+
+  constructor(
+    message: string,
+    opts?: { key?: string; params?: Record<string, string | number> },
+  ) {
     super(message);
     this.name = "PermanentError";
+    if (opts !== undefined) {
+      this.userMessage = {
+        key: opts.key ?? IMPORT_ERROR_KEYS.permanent,
+        ...(opts.params !== undefined ? { params: opts.params } : {}),
+        text: message,
+      };
+    }
   }
 }
 
@@ -75,9 +95,54 @@ export function classifyRetry(err: unknown): RetryDecision {
 }
 
 /**
- * The message that may reach import_jobs.last_error. Every branch returns a
- * curated string — a raw provider error message (often a stack trace, key
- * name, or internal URL) never survives this function.
+ * Stable translation keys for import failures (breadcrumb-raz.25). The web
+ * client owns the actual translations (locales/<lng>/inbox.json); last_error
+ * stores key + params, never prose — the API never picks a display language.
+ * Keys are i18next-qualified (namespace:key) so the client resolves them
+ * verbatim.
+ */
+export const IMPORT_ERROR_KEYS = {
+  /** Handler-curated detail (PermanentError without its own key). */
+  permanent: "inbox:error.permanent",
+  modelNotConfigured: "inbox:error.modelNotConfigured",
+  exhausted: "inbox:error.exhausted",
+  transient: "inbox:error.transient",
+  busy: "inbox:error.busy",
+  server: "inbox:error.server",
+  rejected: "inbox:error.rejected",
+  unknown: "inbox:error.unknown",
+} as const;
+
+/** English prose for each catalogue key — logs and non-UI surfaces only.
+ * (The web en/pl locale files duplicate the en side for DISPLAY; this map
+ * is what pino sees and what a client without the key falls back to.) */
+const IMPORT_ERROR_TEXT: Record<
+  (typeof IMPORT_ERROR_KEYS)[keyof typeof IMPORT_ERROR_KEYS],
+  string
+> = {
+  [IMPORT_ERROR_KEYS.permanent]: "The import failed.",
+  [IMPORT_ERROR_KEYS.modelNotConfigured]:
+    "The AI service this import needs is not configured.",
+  [IMPORT_ERROR_KEYS.exhausted]:
+    "We couldn't finish this import after several tries. You can retry it from the inbox.",
+  [IMPORT_ERROR_KEYS.transient]:
+    "Processing hit a temporary problem and will retry automatically.",
+  [IMPORT_ERROR_KEYS.busy]:
+    "The AI service is busy — this import will retry automatically.",
+  [IMPORT_ERROR_KEYS.server]:
+    "The AI service had a problem — this import will retry automatically.",
+  [IMPORT_ERROR_KEYS.rejected]:
+    "The AI service rejected this import as invalid.",
+  [IMPORT_ERROR_KEYS.unknown]:
+    "We couldn't finish processing this import. You can retry it from the inbox.",
+};
+
+/**
+ * The UserMessage that may reach import_jobs.last_error (raz.25). Every
+ * branch returns a stable key + params — a raw provider error message
+ * (often a stack trace, key name, or internal URL) never survives this
+ * function. The client translates the key; `text` is the English fallback
+ * for logs and unknown keys.
  *
  * `exhausted` (transient/unknown failures after the final retry) swaps the
  * "will retry automatically" phrasing for a terminal one — that job is not
@@ -86,28 +151,48 @@ export function classifyRetry(err: unknown): RetryDecision {
 export function userReadableMessage(
   err: unknown,
   opts?: { exhausted?: boolean },
-): string {
-  if (err instanceof PermanentError) return err.message;
+): UserMessage {
+  if (err instanceof PermanentError) {
+    return (
+      err.userMessage ?? {
+        key: IMPORT_ERROR_KEYS.permanent,
+        text: err.message,
+      }
+    );
+  }
   if (err instanceof AppError && err.appCode === "MODEL_NOT_CONFIGURED") {
-    return err.message;
+    return {
+      key: IMPORT_ERROR_KEYS.modelNotConfigured,
+      text: err.message,
+    };
   }
   if (opts?.exhausted) {
-    return "We couldn't finish this import after several tries. You can retry it from the inbox.";
+    return { key: IMPORT_ERROR_KEYS.exhausted };
   }
   if (err instanceof TransientError) {
-    return "Processing hit a temporary problem and will retry automatically.";
+    return { key: IMPORT_ERROR_KEYS.transient };
   }
   const status = httpStatus(err);
   if (status === 429) {
-    return "The AI service is busy — this import will retry automatically.";
+    return { key: IMPORT_ERROR_KEYS.busy };
   }
   if (status !== undefined && status >= 500) {
-    return "The AI service had a problem — this import will retry automatically.";
+    return { key: IMPORT_ERROR_KEYS.server };
   }
   if (status !== undefined) {
-    return "The AI service rejected this import as invalid.";
+    return { key: IMPORT_ERROR_KEYS.rejected };
   }
-  return "We couldn't finish processing this import. You can retry it from the inbox.";
+  return { key: IMPORT_ERROR_KEYS.unknown };
+}
+
+/** English plain-text rendering of a UserMessage — for logs only. The user
+ * display path is the client's translation; this exists so a pino line is
+ * readable without looking up a key. Falls back to the raw key when the
+ * catalogue has no entry (handlers may supply their own keys). */
+export function userMessageText(msg: UserMessage): string {
+  return (
+    IMPORT_ERROR_TEXT[msg.key as keyof typeof IMPORT_ERROR_TEXT] ?? msg.key
+  );
 }
 
 /**
@@ -116,6 +201,9 @@ export function userReadableMessage(
  * WITHOUT rethrowing — a rethrow would make graphile-worker retry (and
  * eventually permanently fail, with a raw error in its tables) a job whose
  * outcome is already recorded in import_jobs.
+ *
+ * last_error stores the JSON-serialized UserMessage (raz.25); the client
+ * parses and translates it. The plain-text rendering is for logs only.
  */
 export async function failImportJob(
   txOrDb: Db | DbTx,
@@ -123,9 +211,14 @@ export async function failImportJob(
   err: unknown,
   opts?: { exhausted?: boolean },
 ): Promise<void> {
+  const message = userReadableMessage(err, opts);
+  logger.warn(
+    { jobId, err, message, text: userMessageText(message) },
+    "import job failed (fail-fast)",
+  );
   await txOrDb
     .update(schema.importJobs)
-    .set({ status: "failed", lastError: userReadableMessage(err, opts) })
+    .set({ status: "failed", lastError: JSON.stringify(message) })
     .where(eq(schema.importJobs.id, jobId));
 }
 

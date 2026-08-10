@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { AlertCircle, LoaderCircle } from "lucide-react";
 
 import { api } from "@/trpc/client";
@@ -24,6 +25,7 @@ import { Input } from "@/shared/components/ui/input";
  * users, T10). On success we seed the auth.me cache and land on the
  * library route. */
 export function LoginPage() {
+  const { t } = useTranslation();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
@@ -55,14 +57,14 @@ export function LoginPage() {
               Breadcrumb<span className="text-primary">.</span>
             </span>
           </div>
-          <CardTitle>Sign in</CardTitle>
-          <CardDescription>Your recipes, your server.</CardDescription>
+          <CardTitle>{t("auth:signIn")}</CardTitle>
+          <CardDescription>{t("auth:tagline")}</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={onSubmit} className="flex flex-col gap-5">
             <FieldGroup className="flex flex-col gap-4">
               <Field>
-                <FieldLabel htmlFor="email">Email</FieldLabel>
+                <FieldLabel htmlFor="email">{t("auth:email")}</FieldLabel>
                 <Input
                   id="email"
                   type="email"
@@ -73,7 +75,7 @@ export function LoginPage() {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="password">Password</FieldLabel>
+                <FieldLabel htmlFor="password">{t("auth:password")}</FieldLabel>
                 <Input
                   id="password"
                   type="password"
@@ -88,7 +90,7 @@ export function LoginPage() {
             {login.error ? (
               <Alert variant="destructive">
                 <AlertCircle data-icon="inline-start" />
-                <AlertTitle>Couldn&apos;t sign you in</AlertTitle>
+                <AlertTitle>{t("auth:errorTitle")}</AlertTitle>
                 <AlertDescription>{login.error.message}</AlertDescription>
               </Alert>
             ) : null}
@@ -100,7 +102,7 @@ export function LoginPage() {
                   className="animate-spin"
                 />
               ) : null}
-              Sign in
+              {t("auth:signIn")}
             </Button>
           </form>
         </CardContent>

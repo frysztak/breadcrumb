@@ -19,6 +19,29 @@ export type AppCode =
   | "UNAUTHORIZED"
   | "FORBIDDEN";
 
+/**
+ * A user-facing message as STABLE KEY + params (breadcrumb-raz.25, DESIGN
+ * §7). Server code never writes prose in one language to a surface the
+ * client renders: import_jobs.last_error and notification payloads store
+ * this shape (JSON-serialized), and the web app translates `key` with the
+ * user's UI language.
+ *
+ * - `key` is fully qualified for i18next, e.g. "inbox:error.exhausted" —
+ *   namespace:key, mirroring the web locale files under
+ *   web/src/i18n/locales/<lng>/<ns>.json.
+ * - `params` interpolate into the ICU template (counts for plurals, names,
+ *   …).
+ * - `text` is the English fallback for LOGS and for clients that don't have
+ *   a translation for the key (unknown key -> defaultValue). It is never
+ *   the display path when the key resolves.
+ */
+export interface UserMessage {
+  key: string;
+  params?: Record<string, string | number>;
+  /** English fallback — logs and unknown keys only, never the display path. */
+  text?: string;
+}
+
 /** The subset of tRPC codes we map domain errors onto. */
 export type AppTRPCode =
   | "BAD_REQUEST"

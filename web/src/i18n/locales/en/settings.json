@@ -1,0 +1,15 @@
+{
+  "title": "Settings",
+  "language": "Language",
+  "languageHint": "The interface language for this device and account.",
+  "account": "Account",
+  "email": "Email",
+  "displayName": "Display name",
+  "joined": "Joined",
+  "unitPref": "Unit preference",
+  "units": {
+    "metric": "Metric",
+    "imperial": "Imperial"
+  },
+  "saved": "Saved"
+}

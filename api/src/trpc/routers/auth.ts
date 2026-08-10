@@ -4,13 +4,17 @@ import { z } from "zod";
 import { db } from "../../db/client.js";
 import { users } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
-import { clearSessionCookie, setSessionCookie } from "../../domain/auth/cookies.js";
+import {
+  clearSessionCookie,
+  setSessionCookie,
+} from "../../domain/auth/cookies.js";
 import {
   hashPassword,
   runDummyVerify,
   verifyPassword,
 } from "../../domain/auth/passwords.js";
 import { toPublicUser } from "../../domain/auth/public-user.js";
+import { UI_LANGUAGES } from "../../domain/i18n.js";
 import { loginRateLimiter } from "../../domain/auth/rate-limit.js";
 import {
   createSession,
@@ -33,52 +37,52 @@ const changePasswordSchema = z.object({
   newPassword: z.string().min(10),
 });
 
+// users.ui_language validation (raz.25): built from the SAME catalogue the
+// web client imports (@breadcrumb/api/i18n), so the settings dropdown can
+// never offer a value this rejects.
+const uiLanguageSchema = z.enum(UI_LANGUAGES);
+
 const invalidCredentials = () =>
   new AppError("UNAUTHORIZED", "invalid email or password");
 
 export const authRouter = t.router({
   /** Signs in, sets the session cookie, returns the current user. */
-  login: publicProcedure
-    .input(loginSchema)
-    .mutation(async ({ ctx, input }) => {
-      // Sliding per-email + per-IP window; blocked attempts are recorded too,
-      // so a sustained attack keeps the window extended instead of re-arming.
-      if (loginRateLimiter.isBlocked(input.email, ctx.req.ip)) {
-        loginRateLimiter.recordFailure(input.email, ctx.req.ip);
-        throw new AppError(
-          "RATE_LIMITED",
-          "too many failed login attempts, try again later",
-        );
-      }
-
-      const [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, input.email))
-        .limit(1);
-
-      if (user === undefined) {
-        // Burn one real argon2 verify so the unknown-email path costs the
-        // same wall time as a wrong password (no account-enumeration timing).
-        await runDummyVerify(input.password);
-        loginRateLimiter.recordFailure(input.email, ctx.req.ip);
-        throw invalidCredentials();
-      }
-
-      const passwordOk = await verifyPassword(
-        user.passwordHash,
-        input.password,
+  login: publicProcedure.input(loginSchema).mutation(async ({ ctx, input }) => {
+    // Sliding per-email + per-IP window; blocked attempts are recorded too,
+    // so a sustained attack keeps the window extended instead of re-arming.
+    if (loginRateLimiter.isBlocked(input.email, ctx.req.ip)) {
+      loginRateLimiter.recordFailure(input.email, ctx.req.ip);
+      throw new AppError(
+        "RATE_LIMITED",
+        "too many failed login attempts, try again later",
       );
-      if (!passwordOk || user.disabledAt !== null) {
-        loginRateLimiter.recordFailure(input.email, ctx.req.ip);
-        throw invalidCredentials();
-      }
+    }
 
-      loginRateLimiter.clear(input.email);
-      const { token } = await createSession(user.id);
-      setSessionCookie(ctx.res, token);
-      return toPublicUser(user);
-    }),
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, input.email))
+      .limit(1);
+
+    if (user === undefined) {
+      // Burn one real argon2 verify so the unknown-email path costs the
+      // same wall time as a wrong password (no account-enumeration timing).
+      await runDummyVerify(input.password);
+      loginRateLimiter.recordFailure(input.email, ctx.req.ip);
+      throw invalidCredentials();
+    }
+
+    const passwordOk = await verifyPassword(user.passwordHash, input.password);
+    if (!passwordOk || user.disabledAt !== null) {
+      loginRateLimiter.recordFailure(input.email, ctx.req.ip);
+      throw invalidCredentials();
+    }
+
+    loginRateLimiter.clear(input.email);
+    const { token } = await createSession(user.id);
+    setSessionCookie(ctx.res, token);
+    return toPublicUser(user);
+  }),
 
   /** Revokes the session and clears the cookie. Safe when signed out. */
   logout: publicProcedure.mutation(async ({ ctx }) => {
@@ -118,5 +122,26 @@ export const authRouter = t.router({
       // stolen cookie dies with the password rotation (raz.9 review finding).
       await revokeAllForUser(ctx.user.id, ctx.session?.tokenHash);
       return { ok: true };
+    }),
+
+  /**
+   * Persists the caller's UI language on the user row (raz.25, DESIGN §7) —
+   * the cross-device source of truth. The client also mirrors it to
+   * localStorage for the signed-out / pre-auth state; the row wins on every
+   * signed-in boot. Returns the updated user so the client can refresh its
+   * auth.me cache from the result.
+   */
+  setUiLanguage: protectedProcedure
+    .input(z.object({ language: uiLanguageSchema }))
+    .mutation(async ({ ctx, input }) => {
+      const [updated] = await db
+        .update(users)
+        .set({ uiLanguage: input.language })
+        .where(eq(users.id, ctx.user.id))
+        .returning();
+      if (updated === undefined) {
+        throw new AppError("NOT_FOUND", "user not found");
+      }
+      return toPublicUser(updated);
     }),
 });

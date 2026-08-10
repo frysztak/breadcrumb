@@ -15,6 +15,11 @@ import { publish } from "../../notifications/bus.js";
  * this union keeps callers honest and gives the event schema a closed set.
  * More kinds land with their features (e.g. 'import_duplicate' payload
  * carries the duplicate job ids the review screen resolves).
+ *
+ * PAYLOAD CONTRACT (raz.25): payloads that the client renders are a
+ * UserMessage ({ key, params?, text? } from errors.ts) — stable key +
+ * params, never prose — plus any kind-specific structured data. The client
+ * translates key; text is the log/fallback field.
  */
 export const notificationKinds = [
   "import_done",

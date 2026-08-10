@@ -31,7 +31,9 @@ import { publish } from "../../notifications/bus.js";
  */
 
 /** The stable step identifiers the UI maps to translated labels (raz.2dn.11).
- * Never store prose in import_jobs.step — last_error is the prose column. */
+ * Never store prose in import_jobs.step — last_error is the user-message
+ * column (raz.25: a JSON-serialized UserMessage of stable key + params, see
+ * jobs/retry.ts; callers serialize, this state machine passes strings). */
 export const PIPELINE_STEPS = [
   "ingest",
   "fetch",
@@ -101,7 +103,8 @@ export interface AdvanceInput {
   /** New step (running -> running step advance, or the step a retry starts).
    * Omitted = keep the current step. */
   step?: PipelineStep | null;
-  /** last_error: string sets it, null clears it, omitted leaves it alone. */
+  /** last_error: string sets it (JSON-serialized UserMessage per raz.25),
+   * null clears it, omitted leaves it alone. */
   error?: string | null;
 }
 
@@ -148,7 +151,13 @@ export async function advance(
 
   const [updated] = await executor
     .update(importJobs)
-    .set({ status: input.status, step, attempts, lastError, updatedAt: new Date() })
+    .set({
+      status: input.status,
+      step,
+      attempts,
+      lastError,
+      updatedAt: new Date(),
+    })
     .where(eq(importJobs.id, jobId))
     .returning();
   if (updated === undefined) {
