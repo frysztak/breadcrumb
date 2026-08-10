@@ -46,3 +46,10 @@ create-admin EMAIL PASSWORD:
     # Operator recipe (breadcrumb-raz.10): create an admin account by hand.
     # Errors (existing email, weak password) exit non-zero.
     bun --env-file="{{justfile_directory()}}/.env" --filter ./api create-admin {{EMAIL}} {{PASSWORD}}
+
+test-docker-clean:
+    # Remove leftover testcontainers containers (exited postgres from runs
+    # that died before Ryuk could reap them). Safe: only touches containers
+    # labeled org.testcontainers=true — never the compose stack. No-op when
+    # nothing is left (docker rm with zero args would error).
+    test -z "$(docker ps -aq --filter label=org.testcontainers=true)" && echo "no testcontainers to clean" || docker rm -f $(docker ps -aq --filter label=org.testcontainers=true)
