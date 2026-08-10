@@ -41,3 +41,8 @@ enqueue-noop:
     # Smoke test (breadcrumb-raz.12): enqueues a noop job for a running
     # `just dev-worker` to pick up.
     bun --env-file="{{justfile_directory()}}/.env" --filter ./api enqueue-noop
+
+create-admin EMAIL PASSWORD:
+    # Operator recipe (breadcrumb-raz.10): create an admin account by hand.
+    # Errors (existing email, weak password) exit non-zero.
+    bun --env-file="{{justfile_directory()}}/.env" --filter ./api create-admin {{EMAIL}} {{PASSWORD}}

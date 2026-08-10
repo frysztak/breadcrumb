@@ -51,6 +51,10 @@ const configSchema = z
     // Prod-only: directory served by @fastify/static, resolved relative to
     // this package's root (api/).
     WEB_DIST: z.string().default("../web/dist"),
+    // First-run bootstrap admin (raz.10): created at API boot ONLY when the
+    // users table is empty. Both must be set together — superRefine below.
+    BOOTSTRAP_ADMIN_EMAIL: z.string().trim().toLowerCase().email().optional(),
+    BOOTSTRAP_ADMIN_PASSWORD: z.string().min(10).optional(),
   })
   .superRefine((val, ctx) => {
     if (val.BLOB_BACKEND !== "s3") return;
@@ -69,6 +73,20 @@ const configSchema = z
           message: "required when BLOB_BACKEND=s3",
         });
       }
+    }
+  })
+  .superRefine((val, ctx) => {
+    // Bootstrap vars are a pair: an email without a password (or vice versa)
+    // is an operator error, not a feature.
+    const hasEmail = val.BOOTSTRAP_ADMIN_EMAIL !== undefined;
+    const hasPassword = val.BOOTSTRAP_ADMIN_PASSWORD !== undefined;
+    if (hasEmail !== hasPassword) {
+      ctx.addIssue({
+        code: "custom",
+        path: [hasEmail ? "BOOTSTRAP_ADMIN_PASSWORD" : "BOOTSTRAP_ADMIN_EMAIL"],
+        message:
+          "BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be set together",
+      });
     }
   });
 
@@ -93,6 +111,8 @@ export const configForLog: Config = {
     config.S3_ACCESS_KEY_ID === undefined ? undefined : "[redacted]",
   S3_SECRET_ACCESS_KEY:
     config.S3_SECRET_ACCESS_KEY === undefined ? undefined : "[redacted]",
+  BOOTSTRAP_ADMIN_PASSWORD:
+    config.BOOTSTRAP_ADMIN_PASSWORD === undefined ? undefined : "[redacted]",
 };
 
 function scrubPassword(url: string): string {

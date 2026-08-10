@@ -15,6 +15,11 @@ import {
 import { resolveSession } from "./sessions.js";
 import { setSessionCookie } from "./cookies.js";
 
+// last_used_at throttling for API-token auth (raz.10): touch at most once
+// per minute so the hot path (every authed request) does not write per
+// request — same discipline as sessions' last_seen_at.
+const LAST_USED_THROTTLE_MS = 60_000;
+
 export interface ResolvedIdentity {
   user: User | null;
   session: Session | null;
@@ -82,6 +87,19 @@ async function lookupApiToken(token: string): Promise<ResolvedIdentity | null> {
     .limit(1);
 
   const row = rows[0];
+  // A disabled user's tokens must not authenticate (acceptance: disabling
+  // invalidates sessions AND tokens immediately — the check lives here, on
+  // the per-request path, so there is nothing to sweep).
   if (!row || row.user.disabledAt !== null) return null;
+
+  // Throttled last_used_at for tokens.list (at most once per 60s).
+  const lastUsed = row.token.lastUsedAt;
+  if (lastUsed === null || Date.now() - lastUsed.getTime() > LAST_USED_THROTTLE_MS) {
+    await db
+      .update(apiTokens)
+      .set({ lastUsedAt: new Date() })
+      .where(eq(apiTokens.tokenHash, row.token.tokenHash));
+  }
+
   return { user: row.user, session: null };
 }

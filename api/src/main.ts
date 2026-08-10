@@ -28,6 +28,12 @@ logger.info({ config: configForLog }, "config loaded");
 
 await runMigrations();
 
+// First-run bootstrap admin (raz.10): creates the instance's first admin
+// from BOOTSTRAP_ADMIN_EMAIL/PASSWORD when the users table is empty, or logs
+// a loud warning telling the operator to run `just create-admin`.
+const { ensureBootstrapAdmin } = await import("./domain/auth/bootstrap.js");
+await ensureBootstrapAdmin();
+
 // Live event receive side (raz.14): one dedicated LISTEN connection (not
 // from the pool) that fans worker-emitted events out to SSE subscribers.
 // Started after migrations so the channel exists once the API serves.
