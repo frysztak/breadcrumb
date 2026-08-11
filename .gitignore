@@ -43,3 +43,7 @@ data/
 *.local
 
 specs/
+
+# sandbox scratch (agent test runs)
+.sbox/
+.sbox-mem/

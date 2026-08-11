@@ -1,5 +1,5 @@
 import type { DbTx } from "../../db/client.js";
-import { importJobs } from "../../db/schema/index.js";
+import { importJobBlobs, importJobs } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
 import { enqueue, importJobKey } from "../../jobs/index.js";
 import { taskNameForStep, type PipelineStep } from "../jobs/state.js";
@@ -28,6 +28,13 @@ export interface CreateCaptureJobInput {
   readerText?: string | null;
   /** Content-addressed blob for image/video captures. */
   blobId?: string | null;
+  /**
+   * Every blob of a multi-photo capture, in page order (2dn.10): the first
+   * entry also lands in import_jobs.blob_id (primary, back-compat); all
+   * entries get an import_job_blobs row in the same transaction. Omit for
+   * single-blob/text/url captures.
+   */
+  blobs?: string[];
   /** The capture translate toggle (DESIGN §3), carried on the job row so
    * every downstream step reads it from one place. */
   translate: boolean;
@@ -66,6 +73,15 @@ export async function createCaptureJob(
     await enqueue(tx, taskNameForStep(input.step), { importJobId: row.id }, {
       jobKey: importJobKey(row.id),
     });
+  }
+  if (input.blobs !== undefined && input.blobs.length > 0) {
+    await tx.insert(importJobBlobs).values(
+      input.blobs.map((blobId, position) => ({
+        importJobId: row.id,
+        blobId,
+        position,
+      })),
+    );
   }
   return row.id;
 }

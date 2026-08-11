@@ -5,6 +5,7 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
@@ -98,6 +99,31 @@ export const aiUsage = pgTable(
     // Backs the per-job trace (audit rows are append-only; the FK was
     // dropped when job_id became generic text — raz.21).
     index("ai_usage_job_id_idx").on(table.jobId),
+  ],
+);
+
+/**
+ * Multi-blob capture jobs (breadcrumb-2dn.10): an image upload of several
+ * photos is ONE job (a two-page spread, a cookbook opening — 2dn.9).
+ * import_jobs.blob_id stays as the PRIMARY/first blob for back-compat with
+ * the single-blob era; this join row exists for every blob, including the
+ * first, and is the ordering the vision step (2dn.9) consumes.
+ */
+export const importJobBlobs = pgTable(
+  "import_job_blobs",
+  {
+    importJobId: uuid("import_job_id")
+      .notNull()
+      .references(() => importJobs.id, { onDelete: "cascade" }),
+    blobId: uuid("blob_id")
+      .notNull()
+      .references(() => blobs.id),
+    // Page order: 0 is the first/primary blob (matches import_jobs.blob_id).
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.importJobId, table.position] }),
+    index("import_job_blobs_job_idx").on(table.importJobId),
   ],
 );
 

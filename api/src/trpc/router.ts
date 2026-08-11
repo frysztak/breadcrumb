@@ -7,6 +7,7 @@ import { foodsRouter } from "./routers/foods.js";
 import { jobsRouter } from "./routers/jobs.js";
 import { notificationsRouter } from "./routers/notifications.js";
 import { recipesRouter } from "./routers/recipes.js";
+import { settingsRouter } from "./routers/settings.js";
 import { tokensRouter } from "./routers/tokens.js";
 import { unitsRouter } from "./units.js";
 import { version } from "../version.js";
@@ -34,6 +35,7 @@ export const appRouter = t.router({
   collections: collectionsRouter,
   jobs: jobsRouter,
   notifications: notificationsRouter,
+  settings: settingsRouter,
   admin: adminRouter,
   tokens: tokensRouter,
 });

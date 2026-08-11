@@ -17,9 +17,11 @@ import type { BlobRange, BlobStore } from "../storage/blob-store.js";
  * (TECH_DESIGN T5). All three routes authorise with the shared identity
  * resolution (session cookie or capture-scoped API token).
  *
- *   POST /api/upload        multipart (≤25 MB), magic-byte-validated, creates
- *                           an import_jobs row (input_kind image|video) and
- *                           enqueues the first pipeline task atomically;
+ *   POST /api/upload        multipart (≤25 MB per file, up to 5 files),
+ *                           magic-byte-validated, creates ONE import_jobs
+ *                           row (input_kind image|video) carrying every
+ *                           file as a blob (import_job_blobs) and enqueues
+ *                           the first pipeline task atomically;
  *                           returns { importJobId }
  *   GET  /api/blobs/:id     authorised stream, immutable cache headers,
  *                           Range support (video)
@@ -51,6 +53,11 @@ export interface BlobRoutesOptions {
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
+/** How many photos one upload request may carry (2dn.10). The vision step
+ * (2dn.9) sends at most 4 images in one model call, so 5 is the natural
+ * ceiling for a multi-page capture. */
+const MAX_UPLOAD_FILES = 5;
+
 const ALLOWED_MIME = new Set([
   "image/jpeg",
   "image/png",
@@ -70,7 +77,7 @@ export async function blobRoutes(
   const { store } = options;
 
   await app.register(multipart, {
-    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: MAX_UPLOAD_FILES },
   });
 
   app.post("/api/upload", async (req, reply) => {
@@ -78,47 +85,108 @@ export async function blobRoutes(
     if (!user) return unauthorized(reply);
     req.log = req.log.child({ userId: user.id });
 
-    const file = await req.file();
-    if (!file) {
+    // Multi-photo capture (2dn.10): every part is stored as its own blob;
+    // ALL parts must validate before anything is stored or enqueued, so a
+    // bad second photo can never leave a half-created job. `files` caps the
+    // parts per request (the multipart plugin rejects over-limit parts with
+    // 413 before this loop sees them).
+    //
+    // The part's buffer is consumed INSIDE the loop: the multipart iterator
+    // does not advance to the next part until the current file stream is
+    // drained — collecting parts unread would stall the request.
+    const parts: { buf: Buffer; filename: string; mime: string }[] = [];
+    for await (const part of req.files()) {
+      parts.push({
+        buf: await part.toBuffer(),
+        filename: part.filename,
+        mime: part.mimetype.toLowerCase(),
+      });
+    }
+    if (parts.length === 0) {
       return reply
         .code(400)
         .send({ error: "multipart file field 'file' is required" });
     }
 
-    const buf = await file.toBuffer();
-    if (buf.length === 0) {
-      return reply.code(400).send({ error: "empty file" });
+    const validated: { buf: Buffer; filename: string; mime: string }[] = [];
+    let hasVideo = false;
+    let hasImage = false;
+    for (const part of parts) {
+      if (part.buf.length === 0) {
+        return reply.code(400).send({ error: "empty file" });
+      }
+
+      if (!ALLOWED_MIME.has(part.mime)) {
+        return reply
+          .code(400)
+          .send({ error: `unsupported content type: ${part.mime}` });
+      }
+
+      // Sanity: reject a declared type the bytes don't back. Never trust the
+      // client filename — input_ref is display-only.
+      const sniffed = await fileTypeFromBuffer(part.buf);
+      if (sniffed === undefined || sniffed.mime !== part.mime) {
+        return reply
+          .code(400)
+          .send({ error: "file content does not match declared content type" });
+      }
+      validated.push(part);
+      if (part.mime.startsWith("video/")) hasVideo = true;
+      else hasImage = true;
     }
 
-    const declared = file.mimetype.toLowerCase();
-    if (!ALLOWED_MIME.has(declared)) {
+    // A mixed image+video request is refused BEFORE anything is stored: the
+    // whole job would fail fast as video (2dn.1 semantics), stranding every
+    // valid image blob on a permanently-dead row with no cleanup path. An
+    // all-video request keeps the accepted-and-stored fail-fast behaviour
+    // (the blobs survive for when video import lands); only the mix is
+    // destructive, and only the mix is refused.
+    if (hasVideo && hasImage) {
       return reply
         .code(400)
-        .send({ error: `unsupported content type: ${declared}` });
+        .send({ error: "cannot mix video and image files in one upload" });
     }
 
-    // Sanity: reject a declared type the bytes don't back. Never trust the
-    // client filename — input_ref is display-only.
-    const sniffed = await fileTypeFromBuffer(buf);
-    if (sniffed === undefined || sniffed.mime !== declared) {
-      return reply
-        .code(400)
-        .send({ error: "file content does not match declared content type" });
-    }
-
-    const { id: blobId, sha256 } = await store.put(buf, declared);
-    const inputKind = declared.startsWith("video/") ? "video" : "image";
+    // Store all blobs, then create ONE job carrying them all (in order).
+    // The blobs are content-addressed: re-uploads dedupe to the same row
+    // (findOrCreateBlobRow owns the concurrent-identical-bytes race). The
+    // writes are independent, so they run in parallel — Promise.all keeps
+    // the result order aligned with the parts, which is what position 0..N
+    // in import_job_blobs means.
+    const stored: { blobId: string; sha256: string; inputKind: string }[] =
+      await Promise.all(
+        validated.map(async ({ buf, mime }) => {
+          const { id: blobId, sha256 } = await store.put(buf, mime);
+          return {
+            blobId,
+            sha256,
+            inputKind: mime.startsWith("video/") ? "video" : "image",
+          };
+        }),
+      );
 
     const createJob = options.createJob ?? createCaptureJob;
+    // The capture translate toggle (DESIGN §3, 2dn.10) rides the query
+    // string — the multipart body is file parts only, and a mixed
+    // field/file body would stall the files() iterator. Absent => true
+    // (the pre-toggle uploads and the share-target extension keep the
+    // default).
+    const rawTranslate = String((req.query as Record<string, unknown>)["translate"] ?? "1").toLowerCase();
+    const translate = !["0", "false", "no", "off"].includes(rawTranslate);
     let importJobId: string;
     try {
       importJobId = await db.transaction(async (tx) => {
+        const inputKind = stored.some((s) => s.inputKind === "video")
+          ? "video"
+          : "image";
         const id = await createJob(tx, {
           userId: user.id,
           inputKind,
-          inputRef: file.filename,
-          blobId,
-          translate: true,
+          // Display only — the first photo's name stands for the batch.
+          inputRef: validated[0].filename,
+          blobId: stored[0].blobId,
+          blobs: stored.map((s) => s.blobId),
+          translate,
           // image -> the fetch task (vision extraction); video -> no task:
           // the row is failed immediately below instead.
           step: inputKind === "video" ? null : "fetch",
@@ -146,7 +214,17 @@ export async function blobRoutes(
       throw err;
     }
 
-    req.log.info({ importJobId, sha256, inputKind }, "upload stored");
+    req.log.info(
+      {
+        importJobId,
+        count: stored.length,
+        sha256s: stored.map((s) => s.sha256),
+        inputKind: stored.some((s) => s.inputKind === "video")
+          ? "video"
+          : "image",
+      },
+      "upload stored",
+    );
     return reply.code(201).send({ importJobId });
   });
 
