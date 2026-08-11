@@ -1,5 +1,66 @@
 {
   "title": "Dodaj przepis",
-  "emptyTitle": "Dodawanie w przygotowaniu",
-  "empty": "Wklej link, zrób zdjęcie lub wpisz przepis — ekran dodawania pojawi się w jednej z kolejnych faz."
+  "intro": "Cokolwiek wskażesz, Breadcrumb spróbuje. Wynik trafi jako szkic do poprawienia — nic nie jest zapisywane jako pewnik.",
+  "lanes": {
+    "url": {
+      "title": "Wklej adres URL",
+      "hint": "Serwisy z przepisami, blogi, JSON-LD",
+      "placeholder": "https://…",
+      "queue": "Kolejkuj import",
+      "queueing": "Kolejkuję…",
+      "errors": {
+        "invalid": "To nie wygląda na poprawny adres URL.",
+        "protocol": "Można dodać tylko linki http(s).",
+        "private": "Ten adres wskazuje sieć prywatną — Breadcrumb go nie pobierze."
+      }
+    },
+    "photo": {
+      "title": "Zdjęcie lub obraz",
+      "hint": "Strona książki kucharskiej, kartka z notatkami",
+      "drop": "Upuść zdjęcia tutaj",
+      "dropActive": "Puść, aby dodać te zdjęcia",
+      "subtitle": "Rozkładówka na dwóch stronach liczy się jako jeden przepis",
+      "browse": "Wybierz pliki",
+      "addMore": "Dodaj więcej",
+      "queueing": "Kolejkuję…",
+      "queue": "Kolejkuj {count, plural, one {# zdjęcie} few {# zdjęcia} other {# zdjęć}}",
+      "remove": "Usuń {name}",
+      "errors": {
+        "visionUnavailable": "Ta instancja nie ma modelu wizyjnego, więc import zdjęć jest niedostępny. Poproś administratora o skonfigurowanie MODEL_VISION.",
+        "tooMany": "Maksymalnie {max} zdjęć na przepis.",
+        "oversized": "{name} przekracza 25 MB — każde zdjęcie może mieć najwyżej 25 MB.",
+        "unsupported": "{name} to nieobsługiwany format. Użyj JPEG, PNG, WebP lub HEIC.",
+        "uploadFailed": "Przesyłanie nie powiodło się — serwer odrzucił zdjęcia. Spróbuj ponownie z mniejszą liczbą lub mniejszymi plikami."
+      }
+    },
+    "blank": {
+      "title": "Zacznij od zera",
+      "hint": "Wpisz przepis samodzielnie",
+      "text": "Otwiera edytor z pustym przepisem.",
+      "open": "Otwórz edytor",
+      "comingSoon": "Edytor przepisów pojawi się w następnym etapie."
+    }
+  },
+  "translate": {
+    "label": "Tłumacz na język {language}",
+    "hint": "Zapisz ten przepis po {language}."
+  },
+  "languages": {
+    "en": "angielski",
+    "pl": "polski",
+    "locative": {
+      "en": "angielsku",
+      "pl": "polsku"
+    }
+  },
+  "queued": {
+    "title": "Zakolejkowano",
+    "photoTitle": "Zakolejkowano — {count, plural, one {# zdjęcie} few {# zdjęcia} other {# zdjęć}}",
+    "description": "Damy znać, gdy pojawi się coś do przejrzenia.",
+    "viewInbox": "Zobacz skrzynkę"
+  },
+  "submitError": {
+    "validation": "Serwer odrzucił to zgłoszenie — sprawdź link i spróbuj ponownie.",
+    "generic": "Coś poszło nie tak — spróbuj ponownie."
+  }
 }

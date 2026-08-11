@@ -14,7 +14,7 @@
     "cancelled": "Ten import został anulowany.",
     "videoUnavailable": "Import wideo nie jest jeszcze dostępny.",
     "imageUnavailable": "Import zdjęć nie jest jeszcze dostępny.",
-    "pageUnavailable": "Nie udało się otworzyć strony (HTTP {{status}}).",
+    "pageUnavailable": "Nie udało się otworzyć strony (HTTP {status}).",
     "pageNoRecipe": "Strona nie zawiera rozpoznawalnego przepisu.",
     "pageTooLarge": "Strona jest zbyt duża, aby ją zaimportować.",
     "addressNotAllowed": "Ten adres jest niedozwolony."

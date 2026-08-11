@@ -11,5 +11,20 @@
     "metric": "Metric",
     "imperial": "Imperial"
   },
+  "instance": "Instance capabilities",
+  "instanceHint": "What this instance is configured to do — a degraded instance looks the same to you as it does to everyone else.",
+  "vision": "Image import",
+  "embeddings": "Semantic search",
+  "primaryLanguage": "Primary language",
+  "enabled": "On",
+  "disabled": "Off",
+  "visionEnabledHint": "A vision model is configured — photos can be captured.",
+  "visionDisabledHint": "No vision model is configured — the photo lane in Add recipe is disabled.",
+  "embeddingsEnabledHint": "Embeddings are configured — hybrid search is available.",
+  "embeddingsDisabledHint": "No embedding model — search falls back to lexical only.",
+  "languageNames": {
+    "en": "English",
+    "pl": "Polish"
+  },
   "saved": "Saved"
 }

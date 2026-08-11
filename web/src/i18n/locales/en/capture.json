@@ -1,5 +1,66 @@
 {
   "title": "Add recipe",
-  "emptyTitle": "Capture is coming",
-  "empty": "Paste a link, snap a photo, or write it out — the capture screen lands with its Phase 1 issue."
+  "intro": "Anything you can point at, Breadcrumb will try. Whatever it makes of it lands as a draft for you to correct — nothing is saved as gospel.",
+  "lanes": {
+    "url": {
+      "title": "Paste a URL",
+      "hint": "Recipe sites, blogs, JSON-LD",
+      "placeholder": "https://…",
+      "queue": "Queue import",
+      "queueing": "Queueing…",
+      "errors": {
+        "invalid": "That doesn't look like a valid URL.",
+        "protocol": "Only http(s) links can be captured.",
+        "private": "This address points at a private network — Breadcrumb won't fetch it."
+      }
+    },
+    "photo": {
+      "title": "Photo or image",
+      "hint": "A cookbook page, a scribbled card",
+      "drop": "Drop images here",
+      "dropActive": "Release to add these photos",
+      "subtitle": "A two-page spread counts as one recipe",
+      "browse": "Browse files",
+      "addMore": "Add more",
+      "queueing": "Queueing…",
+      "queue": "Queue {count, plural, one {# photo} other {# photos}}",
+      "remove": "Remove {name}",
+      "errors": {
+        "visionUnavailable": "This instance has no vision model, so image import isn't available. Ask your admin to configure MODEL_VISION.",
+        "tooMany": "Up to {max} photos per recipe.",
+        "oversized": "{name} is over 25 MB — each photo is limited to 25 MB.",
+        "unsupported": "{name} isn't a supported image. Use JPEG, PNG, WebP or HEIC.",
+        "uploadFailed": "Upload failed — the server rejected the photos. Try again with fewer or smaller files."
+      }
+    },
+    "blank": {
+      "title": "Start blank",
+      "hint": "Type it out yourself",
+      "text": "Opens the editor with an empty recipe.",
+      "open": "Open the editor",
+      "comingSoon": "The recipe editor arrives with the next milestone."
+    }
+  },
+  "translate": {
+    "label": "Translate to {language}",
+    "hint": "Save this recipe in {language}."
+  },
+  "languages": {
+    "en": "English",
+    "pl": "Polish",
+    "locative": {
+      "en": "English",
+      "pl": "Polish"
+    }
+  },
+  "queued": {
+    "title": "Queued",
+    "photoTitle": "Queued — {count, plural, one {# photo} other {# photos}}",
+    "description": "We'll ping you when there's something to review.",
+    "viewInbox": "View inbox"
+  },
+  "submitError": {
+    "validation": "The server rejected that — check the link and try again.",
+    "generic": "Something went wrong — try again."
+  }
 }

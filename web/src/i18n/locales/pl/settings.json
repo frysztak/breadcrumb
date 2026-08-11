@@ -11,5 +11,20 @@
     "metric": "metryczne",
     "imperial": "imperialne"
   },
+  "instance": "Możliwości instancji",
+  "instanceHint": "Do czego skonfigurowana jest ta instancja — zdegradowana instancja wygląda dla Ciebie tak samo jak dla każdego innego.",
+  "vision": "Import zdjęć",
+  "embeddings": "Wyszukiwanie semantyczne",
+  "primaryLanguage": "Język główny",
+  "enabled": "Włączone",
+  "disabled": "Wyłączone",
+  "visionEnabledHint": "Skonfigurowano model wizyjny — zdjęcia można dodawać.",
+  "visionDisabledHint": "Brak modelu wizyjnego — ścieżka ze zdjęciami w „Dodaj przepis” jest wyłączona.",
+  "embeddingsEnabledHint": "Skonfigurowano embeddingi — dostępne jest wyszukiwanie hybrydowe.",
+  "embeddingsDisabledHint": "Brak modelu embeddingów — wyszukiwanie działa tylko leksykalnie.",
+  "languageNames": {
+    "en": "Angielski",
+    "pl": "Polski"
+  },
   "saved": "Zapisano"
 }

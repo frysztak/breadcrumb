@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronsUpDown } from "lucide-react";
 import type { UiLanguage } from "@breadcrumb/api";
 
@@ -51,6 +51,20 @@ export function SettingsPage() {
   );
 
   const language = normalizeLanguage(user?.uiLanguage);
+
+  // Instance mode (breadcrumb-2dn.10, TECH_DESIGN T7.2): what this
+  // deployment is configured to do. Shared with the capture screen — a
+  // silently degraded instance reads as "the app is bad", so the state is
+  // stated, not hidden.
+  const { data: capabilities } = useQuery(
+    api.settings.capabilities.queryOptions(),
+  );
+  const primaryLanguageName =
+    capabilities === undefined
+      ? null
+      : t(`settings:languageNames.${capabilities.primaryLanguage}`, {
+          defaultValue: capabilities.primaryLanguage,
+        });
 
   return (
     <div className="mx-auto max-w-(--content-max) px-6 pt-8">
@@ -131,6 +145,74 @@ export function SettingsPage() {
           </Card>
         </>
       ) : null}
+
+      <Separator className="my-6" />
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings:instance")}</CardTitle>
+          <CardDescription>{t("settings:instanceHint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
+          <div className="flex flex-col gap-0.5 py-1">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-muted-foreground">{t("settings:vision")}</span>
+              <span
+                className={
+                  capabilities?.hasVision
+                    ? "font-medium text-emerald-500"
+                    : "font-medium text-muted-foreground"
+                }
+              >
+                {capabilities === undefined
+                  ? "…"
+                  : capabilities.hasVision
+                    ? t("settings:enabled")
+                    : t("settings:disabled")}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                capabilities?.hasVision
+                  ? "settings:visionEnabledHint"
+                  : "settings:visionDisabledHint",
+              )}
+            </p>
+          </div>
+          <div className="flex flex-col gap-0.5 py-1">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-muted-foreground">
+                {t("settings:embeddings")}
+              </span>
+              <span
+                className={
+                  capabilities?.hasEmbeddings
+                    ? "font-medium text-emerald-500"
+                    : "font-medium text-muted-foreground"
+                }
+              >
+                {capabilities === undefined
+                  ? "…"
+                  : capabilities.hasEmbeddings
+                    ? t("settings:enabled")
+                    : t("settings:disabled")}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                capabilities?.hasEmbeddings
+                  ? "settings:embeddingsEnabledHint"
+                  : "settings:embeddingsDisabledHint",
+              )}
+            </p>
+          </div>
+          <div className="flex justify-between gap-4 py-1">
+            <span className="text-muted-foreground">
+              {t("settings:primaryLanguage")}
+            </span>
+            <span className="font-medium">{primaryLanguageName ?? "…"}</span>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
