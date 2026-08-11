@@ -3,6 +3,10 @@ import { eq, sql } from "drizzle-orm";
 
 import * as schema from "../../src/db/schema/index.js";
 import { useRollback, useTestDb, type Db } from "../harness/db.js";
+import {
+  installGraphileWorkerSchema,
+  registerImportTasks,
+} from "../harness/queue.js";
 
 /**
  * breadcrumb-raz.13 acceptance, router side (trpc/routers/jobs.ts). All jobs
@@ -71,22 +75,14 @@ async function enqueuedCount(task: string): Promise<number> {
 
 beforeAll(async () => {
   ({ db } = await useTestDb());
-  // graphile_worker schema for the retry enqueue (see file header).
-  const { Pool } = await import("pg");
-  const { runMigrations: graphileWorkerMigrate } = await import("graphile-worker");
-  const migratorPool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    max: 2,
-  });
-  await graphileWorkerMigrate({ pgPool: migratorPool });
-  await migratorPool.end();
+  // graphile_worker schema + task registry for the retry enqueue (shared
+  // helper — see harness/queue.ts for the deadlock note).
+  await installGraphileWorkerSchema();
+  await registerImportTasks();
 
   const { callAs } = await import("../harness/caller.js");
   const factories = await import("../harness/factories.js");
   ({ makeUser } = factories);
-  // Register the import pipeline tasks (imports.<step>) so jobs.retry's
-  // re-enqueue finds its task name in the registry.
-  await import("../../src/jobs/tasks/index.js");
   user = await makeUser(db, { email: "jobs-user@example.com" });
   otherUser = await makeUser(db, { email: "jobs-other@example.com" });
   admin = await makeUser(db, { email: "jobs-admin@example.com", role: "admin" });

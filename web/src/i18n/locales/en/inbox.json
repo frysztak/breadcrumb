@@ -10,6 +10,8 @@
     "busy": "The AI service is busy — this import will retry automatically.",
     "server": "The AI service had a problem — this import will retry automatically.",
     "rejected": "The AI service rejected this import as invalid.",
-    "unknown": "We couldn't finish processing this import. You can retry it from the inbox."
+    "unknown": "We couldn't finish processing this import. You can retry it from the inbox.",
+    "cancelled": "This import was cancelled.",
+    "videoUnavailable": "Video import is not available yet."
   }
 }

@@ -4,8 +4,12 @@ import { fileTypeFromBuffer } from "file-type";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { db } from "../db/client.js";
-import { blobs, importJobs } from "../db/schema/index.js";
+import { blobs } from "../db/schema/index.js";
+import { createCaptureJob } from "../domain/capture/ingest.js";
+import { advance } from "../domain/jobs/state.js";
 import { resolveIdentity } from "../domain/auth/identity.js";
+import { AppError } from "../errors.js";
+import { IMPORT_ERROR_KEYS } from "../jobs/retry.js";
 import type { BlobRange, BlobStore } from "../storage/blob-store.js";
 
 /**
@@ -14,10 +18,20 @@ import type { BlobRange, BlobStore } from "../storage/blob-store.js";
  * resolution (session cookie or capture-scoped API token).
  *
  *   POST /api/upload        multipart (≤25 MB), magic-byte-validated, creates
- *                           an import_jobs row, returns { importJobId }
+ *                           an import_jobs row (input_kind image|video) and
+ *                           enqueues the first pipeline task atomically;
+ *                           returns { importJobId }
  *   GET  /api/blobs/:id     authorised stream, immutable cache headers,
  *                           Range support (video)
  *   GET  /api/blobs/:id/thumb  serves thumb_key when present; 404 when absent
+ *
+ * Image uploads queue the fetch task (imports.fetch — the fetch step runs
+ * vision extraction for image inputs, TECH_DESIGN T6). Video uploads are
+ * ACCEPTED and stored (the blob is kept) but the pipeline cannot process
+ * them yet, so the job row is failed immediately in the same transaction
+ * with a "video import is not available yet" message — no task is ever
+ * scheduled. The row survives for history; jobs.retry refuses it (no
+ * retryable step), which is exactly right for an unavailable feature.
  *
  * The route paths carry the /api prefix (consistently with the blobs routes
  * and the dev proxy's /api short-circuit); the issue sketch wrote "/upload"
@@ -31,6 +45,8 @@ import type { BlobRange, BlobStore } from "../storage/blob-store.js";
 
 export interface BlobRoutesOptions {
   store: BlobStore;
+  /** Override the ingest write (test seam; defaults to createCaptureJob). */
+  createJob?: typeof createCaptureJob;
 }
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -89,21 +105,45 @@ export async function blobRoutes(
     const { id: blobId, sha256 } = await store.put(buf, declared);
     const inputKind = declared.startsWith("video/") ? "video" : "image";
 
-    const [job] = await db
-      .insert(importJobs)
-      .values({
-        createdByUserId: user.id,
-        inputKind,
-        inputRef: file.filename,
-        blobId,
-      })
-      .returning({ id: importJobs.id });
-    if (job === undefined) {
-      return reply.code(500).send({ error: "failed to create import job" });
+    const createJob = options.createJob ?? createCaptureJob;
+    let importJobId: string;
+    try {
+      importJobId = await db.transaction(async (tx) => {
+        const id = await createJob(tx, {
+          userId: user.id,
+          inputKind,
+          inputRef: file.filename,
+          blobId,
+          translate: true,
+          // image -> the fetch task (vision extraction); video -> no task:
+          // the row is failed immediately below instead.
+          step: inputKind === "video" ? null : "fetch",
+        });
+        if (inputKind === "video") {
+          // Fail fast IN the same transaction: the row is created and marked
+          // failed together, so the inbox can never show a queued video job.
+          await advance(tx, id, {
+            status: "failed",
+            error: JSON.stringify({
+              key: IMPORT_ERROR_KEYS.videoUnavailable,
+              text: "Video import is not available yet.",
+            }),
+          });
+        }
+        return id;
+      });
+    } catch (err) {
+      // The defensive "insert returned no row" guard in the ingest write:
+      // keep the curated 500 body (as the pre-refactor upload route sent)
+      // instead of letting an AppError hit Fastify's default error handler.
+      if (err instanceof AppError && err.appCode === "INTERNAL") {
+        return reply.code(500).send({ error: "failed to create import job" });
+      }
+      throw err;
     }
 
-    req.log.info({ importJobId: job.id, sha256 }, "upload stored");
-    return reply.code(201).send({ importJobId: job.id });
+    req.log.info({ importJobId, sha256, inputKind }, "upload stored");
+    return reply.code(201).send({ importJobId });
   });
 
   app.get<{ Params: { id: string } }>(

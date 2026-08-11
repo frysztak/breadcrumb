@@ -17,7 +17,8 @@ export type AppCode =
   | "DUPLICATE_SOURCE"
   | "MODEL_NOT_CONFIGURED"
   | "UNAUTHORIZED"
-  | "FORBIDDEN";
+  | "FORBIDDEN"
+  | "INTERNAL";
 
 /**
  * A user-facing message as STABLE KEY + params (breadcrumb-raz.25, DESIGN
@@ -50,7 +51,8 @@ export type AppTRPCode =
   | "NOT_FOUND"
   | "CONFLICT"
   | "PRECONDITION_FAILED"
-  | "TOO_MANY_REQUESTS";
+  | "TOO_MANY_REQUESTS"
+  | "INTERNAL_SERVER_ERROR";
 
 const CODE_BY_APP: Record<AppCode, AppTRPCode> = {
   NOT_FOUND: "NOT_FOUND",
@@ -66,6 +68,10 @@ const CODE_BY_APP: Record<AppCode, AppTRPCode> = {
   MODEL_NOT_CONFIGURED: "PRECONDITION_FAILED",
   UNAUTHORIZED: "UNAUTHORIZED",
   FORBIDDEN: "FORBIDDEN",
+  // Server-side surprise that is not the client's fault (e.g. the defensive
+  // "insert returned no row" branch in the ingest write). The message is
+  // still user-safe — internal implementation strings never ride along.
+  INTERNAL: "INTERNAL_SERVER_ERROR",
 };
 
 export class AppError extends Error {

@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db, DbTx } from "../../db/client.js";
 import { importJobs, type ImportJob } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
-import { enqueue } from "../../jobs/index.js";
+import { enqueue, importJobKey, removePendingImport } from "../../jobs/index.js";
 import { publish } from "../../notifications/bus.js";
 
 /**
@@ -18,7 +18,7 @@ import { publish } from "../../notifications/bus.js";
  * (pipeline tasks, the jobs tRPC router, the retry helper) calls advance or
  * the pure assertTransition below.
  *
- *   queued       -> running
+ *   queued       -> running, failed (cancel / video fail-fast)
  *   running      -> running (step advance), needs_review, failed, done
  *   failed       -> queued (retry)
  *   needs_review -> done (user accepted in the review screen), failed
@@ -64,7 +64,14 @@ export type JobStatus = (typeof JOB_STATUSES)[number];
 
 /** The legal transition table. Every rejected transition is rejected HERE. */
 const TRANSITIONS: Record<JobStatus, readonly JobStatus[]> = {
-  queued: ["running"],
+  // queued -> failed is the CANCEL path (capture.cancel, 2dn.1) and the
+  // video fail-fast in the upload route: a job that never started can be
+  // killed before it runs. This transition is NOT the race backstop for
+  // cancel — running -> failed is also legal (ordinary pipeline failures),
+  // so the table alone cannot tell a user cancellation from a step
+  // failure. cancelJob() re-reads the row under the row lock and rejects
+  // anything that is no longer 'queued' before advancing.
+  queued: ["running", "failed"],
   running: ["running", "needs_review", "failed", "done"],
   failed: ["queued"],
   needs_review: ["done", "failed"],
@@ -191,5 +198,48 @@ export async function chain(
   payload: unknown,
 ): Promise<void> {
   await advance(tx, jobId, { status: "running", step: nextStep });
-  await enqueue(tx, taskNameForStep(nextStep), payload);
+  // The queue key ties the pending task to the job: a still-pending task
+  // re-enqueued under the same key is deduped, not duplicated, and
+  // capture.cancel's removePendingImport() can drop it by that same key.
+  await enqueue(tx, taskNameForStep(nextStep), payload, {
+    jobKey: importJobKey(jobId),
+  });
+}
+
+/**
+ * Cancels a QUEUED import (capture.cancel, 2dn.1) — the user-stopped-it
+ * path, deliberately distinct from a pipeline failure. The caller has
+ * already resolved ownership (ownJob); this function is the authoritative
+ * state check and does three things in ONE transaction:
+ *
+ *  - re-reads the row UNDER THE ROW LOCK and rejects anything that is no
+ *    longer 'queued' with CONFLICT. The transition table alone cannot be
+ *    the race backstop: running -> failed is legal for ordinary task
+ *    failures, so a job that WENT running between the caller's read and
+ *    this transaction must be rejected here, not force-failed;
+ *  - advances queued -> failed with the caller's message and CLEARS step —
+ *    a cancelled job has no step to retry (jobs.retry refuses step-less
+ *    failures, same rule as the video fail-fast path), so it can never be
+ *    confused with a real failure;
+ *  - removes the job's still-pending queue task, so the stale task never
+ *    runs later against a failed row (retry storm / message clobbering).
+ */
+export async function cancelJob(
+  tx: DbTx,
+  jobId: string,
+  error: string,
+): Promise<ImportJob> {
+  const [job] = await tx
+    .select()
+    .from(importJobs)
+    .where(eq(importJobs.id, jobId))
+    .for("update");
+  if (job === undefined) {
+    throw new AppError("NOT_FOUND", "import job not found");
+  }
+  if (job.status !== "queued") {
+    throw new AppError("CONFLICT", "only queued imports can be cancelled");
+  }
+  await removePendingImport(tx, jobId);
+  return advance(tx, jobId, { status: "failed", step: null, error });
 }

@@ -10,6 +10,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import * as schema from "../../src/db/schema/index.js";
 import { useRollback, useTestDb, type Db } from "../harness/db.js";
+import {
+  enqueuedForJob,
+  installGraphileWorkerSchema,
+  registerImportTasks,
+} from "../harness/queue.js";
 
 /**
  * Blob HTTP routes end-to-end (raz.11): POST /api/upload (multipart,
@@ -27,6 +32,7 @@ useRollback();
 
 let db: Db;
 let app: FastifyInstance;
+let store: import("../../src/storage/blob-store.js").BlobStore;
 let root: string;
 let createSession: (userId: string) => Promise<{ token: string }>;
 
@@ -60,15 +66,25 @@ function sha256Hex(buf: Buffer): string {
   return createHash("sha256").update(buf).digest("hex");
 }
 
+/** Queued graphile jobs for a task whose payload names this import job
+ * (shared helper — payload lives in _private_jobs, task name in
+ * _private_tasks; the public jobs view is a join of the two). */
+
 beforeAll(async () => {
   ({ db } = await useTestDb({ env: { SESSION_COOKIE_NAME: COOKIE_NAME } }));
   root = mkdtempSync(path.join(tmpdir(), "breadcrumb-http-blobs-"));
   const sessions = await import("../../src/domain/auth/sessions.js");
   createSession = sessions.createSession;
 
+  // The upload route now enqueues the fetch task through graphile-worker
+  // (2dn.1) — install its schema and register the import pipeline tasks so
+  // the enqueue-by-name finds its task in the registry (shared helper).
+  await installGraphileWorkerSchema();
+  await registerImportTasks();
+
   const { blobRoutes } = await import("../../src/http/blobs.js");
   const { createBlobStore } = await import("../../src/storage/index.js");
-  const store = await createBlobStore(db, { backend: "fs", fsRoot: root });
+  store = await createBlobStore(db, { backend: "fs", fsRoot: root });
 
   app = Fastify();
   await app.register(cookie);
@@ -172,6 +188,7 @@ describe("POST /api/upload (raz.11)", () => {
       inputKind: "image",
       inputRef: "photo.png", // display only — never trusted for content
       status: "queued",
+      step: "fetch", // the task queued below (vision extraction)
     });
 
     const [blob] = await db
@@ -183,6 +200,24 @@ describe("POST /api/upload (raz.11)", () => {
       size: PNG.length,
       mime: "image/png",
     });
+  });
+
+  it("queues the fetch task for an image import (acceptance: blob_id + vision_extract enqueued)", async () => {
+    const userId = await insertUser("queue@example.com");
+    const { token } = await createSession(userId);
+
+    const res = await upload(PNG, "vision.png", "image/png", `${COOKIE_NAME}=${token}`);
+    expect(res.statusCode).toBe(201);
+    const { importJobId } = res.json() as { importJobId: string };
+
+    const [job] = await db
+      .select()
+      .from(schema.importJobs)
+      .where(eq(schema.importJobs.id, importJobId));
+    expect(job.blobId).not.toBeNull();
+    // The fetch step IS the vision-extraction step for image inputs
+    // (TECH_DESIGN T6) — same task name the job row's step holds.
+    expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(1);
   });
 
   it("accepts a capture-scoped API token instead of a session", async () => {
@@ -250,7 +285,7 @@ describe("POST /api/upload (raz.11)", () => {
     expect(res.statusCode).toBe(413);
   });
 
-  it("records video uploads with inputKind video", async () => {
+  it("records video uploads with inputKind video, fails them fast, and enqueues nothing", async () => {
     const userId = await insertUser("video@example.com");
     const { token } = await createSession(userId);
 
@@ -262,6 +297,46 @@ describe("POST /api/upload (raz.11)", () => {
       .from(schema.importJobs)
       .where(eq(schema.importJobs.id, importJobId));
     expect(job.inputKind).toBe("video");
+    // Accepted and stored, but the pipeline cannot process video yet: the
+    // row is failed immediately with a clear message, and no task is ever
+    // queued for it (2dn.1).
+    expect(job.status).toBe("failed");
+    expect(JSON.parse(job.lastError!)).toMatchObject({
+      key: "inbox:error.videoUnavailable",
+    });
+    expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(0);
+  });
+
+  it("500s with a curated body when the job-row insert surprises (no internal leak)", async () => {
+    // The pre-refactor upload guard replied 500 with a curated JSON body;
+    // the shared ingest write must keep that shape instead of leaking an
+    // internal message through Fastify's default error handler.
+    const { AppError } = await import("../../src/errors.js");
+    const { blobRoutes } = await import("../../src/http/blobs.js");
+    const stubApp = Fastify();
+    await stubApp.register(cookie);
+    await stubApp.register(blobRoutes, {
+      store,
+      createJob: async () => {
+        throw new AppError("INTERNAL", "failed to create import job");
+      },
+    });
+
+    const userId = await insertUser("surprise@example.com");
+    const { token } = await createSession(userId);
+    const res = await stubApp.inject({
+      method: "POST",
+      url: "/api/upload",
+      payload: multipartBody(PNG, "photo.png", "image/png"),
+      headers: {
+        "content-type": `multipart/form-data; boundary=${BOUNDARY}`,
+        cookie: `${COOKIE_NAME}=${token}`,
+      },
+    });
+
+    expect(res.statusCode, `body: ${res.body}`).toBe(500);
+    expect(res.json()).toEqual({ error: "failed to create import job" });
+    await stubApp.close();
   });
 });
 

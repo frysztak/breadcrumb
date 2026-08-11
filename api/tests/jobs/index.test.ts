@@ -347,8 +347,17 @@ describe("jobs/ interface over graphile-worker (breadcrumb-raz.12)", () => {
 
     // Attempt 1 fails ~immediately, retry fires ~2.7s later, attempt 2 fails:
     // that final failure must write the terminal state (no queue retry left).
-    await waitFor("both exhausted attempts to run", async () => {
-      return (await eventCount("tired")) === 2;
+    // The task's event fires BEFORE its catch writes the row, so polling the
+    // event count alone races the failImportJob commit (flake under parallel
+    // load). Wait on the DB state itself: status 'failed' with the exhausted
+    // key is only reachable from the FINAL attempt's exhausted branch, so
+    // this also implies both attempts ran.
+    await waitFor("job marked failed after exhausted retries", async () => {
+      const [row] = await db
+        .select()
+        .from(schema.importJobs)
+        .where(sql`${schema.importJobs.id} = ${importJob.id}`);
+      return row?.status === "failed";
     });
 
     const [failed] = await db

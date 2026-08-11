@@ -64,6 +64,13 @@
       "when": 1786342199051,
       "tag": "0008_same_rattler",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1786375408111,
+      "tag": "0009_ancient_puma",
+      "breakpoints": true
     }
   ]
 }

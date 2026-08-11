@@ -108,7 +108,9 @@ describe("transition table (pure, every pair)", () => {
   ] as const;
   // The one source of truth for legality, mirroring state.ts's table.
   const LEGAL: Record<(typeof STATUSES)[number], readonly string[]> = {
-    queued: ["running"],
+    // queued -> failed is the CANCEL path (capture.cancel, 2dn.1) and the
+    // upload route's video fail-fast.
+    queued: ["running", "failed"],
     running: ["running", "needs_review", "failed", "done"],
     failed: ["queued"],
     needs_review: ["done", "failed"],

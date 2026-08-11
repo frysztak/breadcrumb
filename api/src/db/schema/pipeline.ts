@@ -26,6 +26,11 @@ export const importJobs = pgTable(
     inputKind: importInputKind("input_kind").notNull(),
     // The URL, or the original filename.
     inputRef: text("input_ref"),
+    // The pasted body for input_kind='text' captures (capture.fromText,
+    // breadcrumb-2dn.1): the input IS the text, so ingest persists it here
+    // and the structure step reads it from the row. NULL for url/image/video
+    // — those carry their input in input_ref / blob_id.
+    readerText: text("reader_text"),
     blobId: uuid("blob_id").references(() => blobs.id),
     status: importStatus("status").notNull().default("queued"),
     // Current/last pipeline step name, rendered verbatim in the inbox.

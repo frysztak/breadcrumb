@@ -111,6 +111,10 @@ export const IMPORT_ERROR_KEYS = {
   server: "inbox:error.server",
   rejected: "inbox:error.rejected",
   unknown: "inbox:error.unknown",
+  /** The user cancelled the capture before it ran (capture.cancel, 2dn.1). */
+  cancelled: "inbox:error.cancelled",
+  /** Video uploads are stored but the pipeline cannot process them yet. */
+  videoUnavailable: "inbox:error.videoUnavailable",
 } as const;
 
 /** English prose for each catalogue key — logs and non-UI surfaces only.
@@ -135,6 +139,9 @@ const IMPORT_ERROR_TEXT: Record<
     "The AI service rejected this import as invalid.",
   [IMPORT_ERROR_KEYS.unknown]:
     "We couldn't finish processing this import. You can retry it from the inbox.",
+  [IMPORT_ERROR_KEYS.cancelled]: "This import was cancelled.",
+  [IMPORT_ERROR_KEYS.videoUnavailable]:
+    "Video import is not available yet.",
 };
 
 /**
@@ -262,6 +269,18 @@ export async function runImportStep(opts: {
   try {
     await run();
   } catch (err) {
+    // An illegal transition (CONFLICT from advance/chain) means the job row
+    // has already moved past this task's step — a concurrent cancel marked
+    // it failed, or a retry/acceptance changed its state. The row is the
+    // source of truth (T6): this task's work is moot, retrying cannot help
+    // (the transition will be illegal forever, so classifyRetry's default
+    // 'retry' would just burn attempts and clobber last_error), and writing
+    // a new last_error would overwrite the user-facing message (e.g. the
+    // cancel text). Swallow — the queue completes this task and moves on.
+    if (err instanceof AppError && err.appCode === "CONFLICT") {
+      logger.warn({ jobId, err }, "import step skipped: job state moved on");
+      return;
+    }
     const decision = classifyRetry(err);
     if (decision === "fail-fast") {
       await failImportJob(db, jobId, err);

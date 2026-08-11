@@ -126,6 +126,36 @@ export function taskList(): TaskList {
   return Object.fromEntries(handlers) as TaskList;
 }
 
+/**
+ * The graphile-worker job key for an import job's pending task. At most one
+ * import task is ever pending for a job (the row's `step` IS the queued
+ * task), so the key is just the job id: re-enqueueing with the same key
+ * (e.g. jobs.retry racing a still-pending task) dedupes instead of
+ * duplicating, and removePendingImport() can drop the whole pending task in
+ * one call. graphile-worker clears a LOCKED job's key when the same key is
+ * re-added (its world state is stale), so chaining step->step under one key
+ * is safe.
+ */
+export function importJobKey(importJobId: string): string {
+  return `import:${importJobId}`;
+}
+
+/**
+ * Removes a job's still-PENDING import task from the queue (capture.cancel).
+ * Uses graphile-worker's own remove_job: deletes the job when a worker has
+ * not claimed it yet; if a worker already claimed it, marks it non-retrying
+ * (a cancel that raced a claim must not let the stale task run — or retry —
+ * against the now-failed row). No-op when nothing is pending.
+ */
+export async function removePendingImport(
+  tx: DbTx,
+  importJobId: string,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT graphile_worker.remove_job(${importJobKey(importJobId)})`,
+  );
+}
+
 async function enqueueCore(
   tx: DbTx,
   name: string,

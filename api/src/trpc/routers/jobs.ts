@@ -13,7 +13,7 @@ import {
   taskNameForStep,
 } from "../../domain/jobs/state.js";
 import { AppError } from "../../errors.js";
-import { enqueue } from "../../jobs/index.js";
+import { enqueue, importJobKey } from "../../jobs/index.js";
 import { protectedProcedure, t } from "../init.js";
 
 /**
@@ -68,9 +68,10 @@ function decodeCursor(cursor: string): { createdAtText: string; id: string } {
  * Resolves a job row for the caller, enforcing the ownership rule: a user
  * sees only their own jobs; admins see all. Cross-user access reports
  * NOT_FOUND (not FORBIDDEN) so a job's existence is not leaked by probing
- * ids (acceptance: "a user cannot read another user's job by id").
+ * ids (acceptance: "a user cannot read another user's job by id"). Shared
+ * with the capture router (cancel).
  */
-async function ownJob(
+export async function ownJob(
   ctx: Context & { user: NonNullable<Context["user"]> },
   jobId: string,
 ): Promise<ImportJob> {
@@ -212,9 +213,14 @@ export const jobsRouter = t.router({
           .update(importJobs)
           .set({ dismissedAt: null })
           .where(eq(importJobs.id, job.id));
-        await enqueue(tx, taskNameForStep(failedStep), {
-          importJobId: job.id,
-        });
+        // Same key the original capture enqueued under: a retry racing a
+        // still-pending task dedupes instead of scheduling a duplicate.
+        await enqueue(
+          tx,
+          taskNameForStep(failedStep),
+          { importJobId: job.id },
+          { jobKey: importJobKey(job.id) },
+        );
       });
 
       return { ok: true };
