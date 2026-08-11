@@ -188,19 +188,21 @@ describe("import pipeline chaining (breadcrumb-raz.13)", () => {
     "chains ingest .. dedupe -> needs_review as separate tasks, attempts == 1, events on the wire",
     async () => {
       // What the capture procedure (raz.2dn.1) will do: job row + first task
-      // enqueued in ONE transaction.
+      // enqueued in ONE transaction. TEXT input so the chain never touches
+      // the real imports.fetch task (2dn.2) — this test is about chaining,
+      // not fetching, and a url input would hit the network.
       const user = await insertUser();
       const job = await db.transaction(async (tx) => {
         const [row] = await tx
           .insert(schema.importJobs)
           .values({
             createdByUserId: user.id,
-            inputKind: "url",
-            inputRef: "https://example.com/chain",
-            step: "ingest",
+            inputKind: "text",
+            readerText: "bigos\n2 kg kapusty\nkiełbasa\nposzatkuj, podsmaż, duś",
+            step: "structure",
           })
           .returning();
-        await jobs.enqueue(tx, "imports.ingest", { importJobId: row!.id });
+        await jobs.enqueue(tx, "imports.structure", { importJobId: row!.id });
         return row!;
       });
 

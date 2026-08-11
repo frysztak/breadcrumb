@@ -25,6 +25,10 @@ import { users } from "./auth.js";
 import { blobs } from "./blobs.js";
 import { matchState, recipeState, sourceKind } from "./enums.js";
 import { foods, units } from "./foods.js";
+// Circular reference (import_jobs -> recipes): the column reference below is
+// lazy ((): AnyPgColumn => importJobs.id), so the ESM cycle is safe — the
+// callback runs at SQL-generation time, long after both modules evaluated.
+import { importJobs } from "./pipeline.js";
 
 export const recipes = pgTable(
   "recipes",
@@ -177,12 +181,28 @@ export const sources = pgTable(
       onDelete: "cascade",
     }),
     kind: sourceKind("kind").notNull(),
+    // The import job whose fetch step created this row (2dn.2). SET NULL,
+    // never cascade: once the structure step links the row to a recipe, the
+    // source is provenance and must survive its import job's deletion
+    // (import_jobs cascade-delete with the user; user deletion itself is
+    // unsupported today — admin disables instead — but the linkage must be
+    // safe when it lands). Same rule as import_jobs.recipe_id's set null.
+    importJobId: uuid("import_job_id").references(
+      (): AnyPgColumn => importJobs.id,
+      { onDelete: "set null" },
+    ),
     url: text("url"),
     normalisedUrl: text("normalised_url"),
     // FK to blobs(id), ADDed as a follow-up ALTER in migration 0004.
     blobId: uuid("blob_id").references(() => blobs.id),
     readerText: text("reader_text"),
+    // The RAW recipe node as found on the page (JSON-LD or microdata) — kept
+    // so re-extraction after a prompt change needs no re-fetch, and it is
+    // the eval corpus's input (T4 note, T13).
     structuredData: jsonb("structured_data"),
+    // The deterministically mapped draft for the jsonld_clean path (2dn.2):
+    // the structure step is SKIPPED entirely when this is present (T6).
+    mappedData: jsonb("mapped_data"),
     contentSha256: text("content_sha256"),
     capturedAt: timestamp("captured_at", { withTimezone: true })
       .notNull()
@@ -194,6 +214,35 @@ export const sources = pgTable(
     uniqueIndex("sources_normalised_url_unique")
       .on(table.normalisedUrl)
       .where(sql`${table.normalisedUrl} IS NOT NULL`),
+  ],
+);
+
+/**
+ * Image URLs found on a recipe page and downloaded into the blob store by
+ * the fetch step (2dn.2 step 5). Kept separate from sources.blob_id (which
+ * is the page's OWN media for image/video captures): a web source can carry
+ * several images, and they are attached as recipe_images once the recipe
+ * row exists (the structure step owns that, 2dn.4).
+ */
+export const sourceImages = pgTable(
+  "source_images",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => sources.id, { onDelete: "cascade" }),
+    blobId: uuid("blob_id")
+      .notNull()
+      .references(() => blobs.id),
+    // The page URL the image came from (provenance/debug only).
+    url: text("url"),
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    unique("source_images_source_id_position_unique").on(
+      table.sourceId,
+      table.position,
+    ),
   ],
 );
 
@@ -226,5 +275,7 @@ export type RecipeTag = typeof recipeTags.$inferSelect;
 export type NewRecipeTag = typeof recipeTags.$inferInsert;
 export type Source = typeof sources.$inferSelect;
 export type NewSource = typeof sources.$inferInsert;
+export type SourceImage = typeof sourceImages.$inferSelect;
+export type NewSourceImage = typeof sourceImages.$inferInsert;
 export type Comment = typeof comments.$inferSelect;
 export type NewComment = typeof comments.$inferInsert;

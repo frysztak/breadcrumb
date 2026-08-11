@@ -3,6 +3,7 @@ import type { JobHelpers } from "graphile-worker";
 
 import { db, type Db, type DbTx } from "../db/client.js";
 import * as schema from "../db/schema/index.js";
+import { advance } from "../domain/jobs/state.js";
 import { AppError, type UserMessage } from "../errors.js";
 import { logger } from "../logger.js";
 
@@ -115,6 +116,16 @@ export const IMPORT_ERROR_KEYS = {
   cancelled: "inbox:error.cancelled",
   /** Video uploads are stored but the pipeline cannot process them yet. */
   videoUnavailable: "inbox:error.videoUnavailable",
+  /** Image uploads reach the fetch step but vision import is 2dn.9's work. */
+  imageUnavailable: "inbox:error.imageUnavailable",
+  /** The fetch step (2dn.2): the page answered non-successfully (404/403). */
+  pageUnavailable: "inbox:error.pageUnavailable",
+  /** The fetch step: nothing on the page was recognisably a recipe. */
+  pageNoRecipe: "inbox:error.pageNoRecipe",
+  /** The fetch step: response exceeded the size cap. */
+  pageTooLarge: "inbox:error.pageTooLarge",
+  /** The fetch step: SSRF guard refused the address. */
+  addressNotAllowed: "inbox:error.addressNotAllowed",
 } as const;
 
 /** English prose for each catalogue key — logs and non-UI surfaces only.
@@ -142,6 +153,16 @@ const IMPORT_ERROR_TEXT: Record<
   [IMPORT_ERROR_KEYS.cancelled]: "This import was cancelled.",
   [IMPORT_ERROR_KEYS.videoUnavailable]:
     "Video import is not available yet.",
+  [IMPORT_ERROR_KEYS.imageUnavailable]:
+    "Image import is not available yet.",
+  [IMPORT_ERROR_KEYS.pageUnavailable]:
+    "The page could not be opened (HTTP {status}).",
+  [IMPORT_ERROR_KEYS.pageNoRecipe]:
+    "The page does not contain a recognisable recipe.",
+  [IMPORT_ERROR_KEYS.pageTooLarge]:
+    "The page is too large to import.",
+  [IMPORT_ERROR_KEYS.addressNotAllowed]:
+    "This address is not allowed.",
 };
 
 /**
@@ -237,6 +258,14 @@ export async function failImportJob(
  * decided failure. Everything else (TransientError, unknown, 429/5xx)
  * rethrows for graphile-worker to retry with backoff.
  *
+ * ENTRY ADVANCE: the step advances the job into running BEFORE its body
+ * runs (queued -> running for a fresh job and for a retried one — attempts
+ * +1, the documented run-entry count; no-op for the running -> running
+ * step advances in between). Without it, a job that fails at its FIRST
+ * step would never enter running and would report attempts 0 after one
+ * real try (the fetch step, 2dn.2, was the first step that could fail).
+ * The advance also publishes the job_status event the inbox renders.
+ *
  * RETRY EXHAUSTION: transient failures eventually hit maxAttempts, after
  * which the queue stops retrying and the import_job would sit forever in its
  * old status with a NULL last_error. The hook here catches that on the final
@@ -267,6 +296,10 @@ export async function runImportStep(opts: {
 }): Promise<void> {
   const { jobId, helpers, run } = opts;
   try {
+    // See ENTRY ADVANCE above. A CONFLICT here (the job was cancelled or
+    // otherwise moved on while this task was queued) is caught by the same
+    // swallow branch below as any other illegal transition.
+    await advance(db, jobId, { status: "running" });
     await run();
   } catch (err) {
     // An illegal transition (CONFLICT from advance/chain) means the job row

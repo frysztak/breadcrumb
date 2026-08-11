@@ -1,0 +1,66 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Config parsing regression tests (breadcrumb-2dn.2 review): the SSRF
+ * escape hatch must parse booleans EXPLICITLY. z.coerce.boolean() coerces
+ * via JS truthiness — "false" and "0" would become true and silently
+ * disable the SSRF guard in a deployment the operator believes is
+ * protected. Anything unrecognized must fail config validation loudly.
+ *
+ * config.ts snapshots process.env at module load, so each case re-imports
+ * it fresh with vi.resetModules() (vitest isolates module registries per
+ * test file, so this never leaks into other files).
+ */
+
+const BASE_ENV: Record<string, string> = {
+  DATABASE_URL: "postgres://test:test@localhost:5432/test",
+};
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+async function loadConfig() {
+  const mod = await import("../../src/config.js");
+  return mod.config as { FETCH_ALLOW_PRIVATE_NETWORK: boolean };
+}
+
+describe("FETCH_ALLOW_PRIVATE_NETWORK parsing", () => {
+  it.each([
+    ["true", true],
+    ["1", true],
+    ["yes", true],
+    ["on", true],
+    ["TRUE", true],
+    ["false", false],
+    ["0", false],
+    ["no", false],
+    ["off", false],
+    ["FALSE", false],
+    ["", false], // explicitly empty -> default-ish false
+  ] as const)("parses %s -> %s", async (value, expected) => {
+    vi.stubEnv("FETCH_ALLOW_PRIVATE_NETWORK", value);
+    const config = await loadConfig();
+    expect(config.FETCH_ALLOW_PRIVATE_NETWORK).toBe(expected);
+  });
+
+  it("defaults to false when the variable is absent (guard stays ON)", async () => {
+    for (const [key, value] of Object.entries(BASE_ENV)) {
+      vi.stubEnv(key, value);
+    }
+    const config = await loadConfig();
+    expect(config.FETCH_ALLOW_PRIVATE_NETWORK).toBe(false);
+  });
+
+  it("rejects an unrecognized value instead of guessing (fail loud)", async () => {
+    vi.stubEnv("FETCH_ALLOW_PRIVATE_NETWORK", "maybe");
+    await expect(loadConfig()).rejects.toThrow();
+  });
+
+  it("never treats a whitespace-padded value as truthy", async () => {
+    vi.stubEnv("FETCH_ALLOW_PRIVATE_NETWORK", "  false  ");
+    const config = await loadConfig();
+    expect(config.FETCH_ALLOW_PRIVATE_NETWORK).toBe(false);
+  });
+});

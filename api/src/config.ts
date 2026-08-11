@@ -55,6 +55,24 @@ const configSchema = z
     // users table is empty. Both must be set together — superRefine below.
     BOOTSTRAP_ADMIN_EMAIL: z.string().trim().toLowerCase().email().optional(),
     BOOTSTRAP_ADMIN_PASSWORD: z.string().min(10).optional(),
+    // Dev/test only: lets the fetch task (2dn.2) fetch private-network URLs
+    // (localhost test servers). The SSRF guard (private-IP rejection at both
+    // DNS-lookup and connect time) is bypassed entirely when true — never
+    // set this in production.
+    //
+    // Parsed EXPLICITLY, not z.coerce.boolean(): JS Boolean("false") is
+    // true, so an operator writing =false would silently disable the SSRF
+    // guard. Anything other than a recognized truthy/falsy token fails
+    // config validation loudly instead.
+    FETCH_ALLOW_PRIVATE_NETWORK: z
+      .string()
+      .default("false")
+      .transform((raw) => {
+        const v = raw.trim().toLowerCase();
+        if (["true", "1", "yes", "on"].includes(v)) return true;
+        if (["false", "0", "no", "off", ""].includes(v)) return false;
+        throw new Error('must be "true" or "false"');
+      }),
   })
   .superRefine((val, ctx) => {
     if (val.BLOB_BACKEND !== "s3") return;

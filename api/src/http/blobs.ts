@@ -59,6 +59,10 @@ const ALLOWED_MIME = new Set([
   "video/mp4",
 ]);
 
+// Shared with the fetch step's image download (2dn.2 step 5): the worker
+// path must honour the same size/mime limits as the upload route.
+export { MAX_UPLOAD_BYTES, ALLOWED_MIME };
+
 export async function blobRoutes(
   app: FastifyInstance,
   options: BlobRoutesOptions,

@@ -1,0 +1,423 @@
+/**
+ * Structured-data extraction and the deterministic recipe mapper
+ * (breadcrumb-2dn.2, TECH_DESIGN T6 "fetch (web)").
+ *
+ * STRUCTURED DATA FIRST — the decision that replaced recipe-scrapers. Two
+ * extraction paths, both duck-typed into the SAME node shape so the mapper
+ * below is origin-agnostic:
+ *
+ *  - JSON-LD: every <script type="application/ld+json">, parsed LENIENTLY
+ *    (some sites emit invalid JSON — trailing commas, HTML-comment-wrapped
+ *    blocks; repair, never crash), walking @graph arrays to the first node
+ *    whose @type is Recipe (or includes it).
+ *  - microdata fallback: [itemtype*="schema.org/Recipe"] walked into an
+ *    equivalent object via [itemprop] attributes.
+ *
+ * The RAW node is what the fetch step persists to sources.structured_data —
+ * kept so re-extraction after a prompt change needs no re-fetch, and it is
+ * the eval corpus's input (T4 note, T13).
+ *
+ * The mapper (mapRecipeNode) handles the shapes the JSON-LD Recipe type
+ * actually emits in the wild (string / HowToStep-object / HowToSection
+ * instructions, string or range yields, inLanguage, image as string/array/
+ * ImageObject). Anything it cannot map is "ragged" — the fetch step chains
+ * the raw blob to the LLM structure step instead of crashing.
+ */
+
+// linkedom's Document/Element implement the DOM lib types (the default lib
+// for ES2023 targets includes DOM), so the mapper is typed against the
+// standard interfaces and accepts linkedom's parseHTML output directly.
+
+/** The mapped draft for the jsonld_clean path. JSON-safe (persisted as
+ * jsonb on sources.mapped_data). */
+export interface MappedRecipeDraft {
+  title: string;
+  /** Servings as a number; null when the yield did not parse. */
+  servings: number | null;
+  /** ISO 639-1 (or the raw inLanguage value when it is not 2-letter). */
+  language: string | null;
+  notes: string | null;
+  /** Raw ingredient lines, verbatim. */
+  ingredients: string[];
+  /** Instruction steps in source order, sections flattened. */
+  steps: string[];
+  /** Image URLs to download (string / ImageObject forms accepted). */
+  imageUrls: string[];
+}
+
+export type StructuredDataKind = "jsonld" | "microdata";
+
+/** What the extraction found: the raw node + where it came from. */
+export interface StructuredData {
+  kind: StructuredDataKind;
+  /** The raw recipe node — persisted to sources.structured_data as-is. */
+  node: unknown;
+}
+
+/** The extraction outcome classes the eval harness attributes on the job
+ * (2dn.2 step 3): clean (deterministic map, NO LLM), ragged (raw blob is
+ * the LLM input), reader_text (readability text is the LLM input). */
+export type FetchClassification =
+  "jsonld_clean" | "jsonld_ragged" | "reader_text";
+
+// ---------------------------------------------------------------------------
+// Extraction
+// ---------------------------------------------------------------------------
+
+/**
+ * Finds the first schema.org/Recipe node on the page: JSON-LD first, then
+ * microdata. Returns null when the page carries no structured recipe.
+ *
+ * JSON-LD scripts are parsed LENIENTLY: a straight JSON.parse first, then a
+ * repair pass (HTML-comment unwrap, trailing-comma removal) — a site that
+ * emits broken JSON must degrade to ragged/reader_text, never crash the
+ * step. Unknown values inside the node are tolerated; the MAPPER decides
+ * clean vs ragged afterwards.
+ */
+export function extractRecipeNode(document: Document): StructuredData | null {
+  for (const script of document.querySelectorAll(
+    'script[type="application/ld+json"]',
+  )) {
+    const parsed = parseLenientJson(script.textContent ?? "");
+    if (parsed === undefined) continue;
+    const node = findRecipeNode(parsed);
+    if (node !== undefined) return { kind: "jsonld", node };
+  }
+
+  const microdata = findMicrodataRecipe(document);
+  if (microdata !== undefined) return { kind: "microdata", node: microdata };
+  return null;
+}
+
+/** Walks an arbitrary JSON-LD document to the first node whose @type is
+ * Recipe (or an array including it). Handles bare objects, arrays, and
+ * @graph containers. */
+export function findRecipeNode(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findRecipeNode(item);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+
+  const node = value as Record<string, unknown>;
+  if (isRecipeType(node["@type"])) return node;
+
+  // @graph can hold a list of nodes (some of which may be @id references).
+  const graph = node["@graph"];
+  if (Array.isArray(graph)) {
+    const found = findRecipeNode(graph);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function isRecipeType(type: unknown): boolean {
+  if (type === "Recipe") return true;
+  return Array.isArray(type) && type.includes("Recipe");
+}
+
+/**
+ * Microdata fallback: the first [itemtype*="schema.org/Recipe"] element,
+ * walked into an object equivalent to the JSON-LD shape — every
+ * [itemprop] descendant contributes its key; nested itemscope elements
+ * (HowToStep / HowToSection instructions, ImageObject) recurse into their
+ * own objects; repeated keys collect into arrays. meta/link elements read
+ * their content/href attributes, everything else its trimmed text.
+ */
+export function findMicrodataRecipe(document: Document): unknown {
+  const root = document.querySelector('[itemtype*="schema.org/Recipe"]');
+  // linkedom's querySelector yields Element | null (the DOM contract).
+  if (root === undefined || root === null) return undefined;
+  return microdataElementToNode(root);
+}
+
+function microdataElementToNode(element: Element): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  // linkedom's NodeList iteration yields Element | null — skip empties.
+  for (const childRaw of element.querySelectorAll("[itemprop]")) {
+    if (childRaw === null) continue;
+    const child = childRaw as Element;
+    // Skip descendants of nested itemscope elements — they belong to the
+    // nested object, not this one (querySelectorAll descends through them).
+    if (hasItemScopeAncestor(child, element)) continue;
+    const names = (child.getAttribute("itemprop") ?? "")
+      .split(/\s+/)
+      .filter(Boolean);
+    const value: unknown = child.hasAttribute("itemscope")
+      ? microdataElementToNode(child)
+      : microdataLeafValue(child);
+    for (const name of names) {
+      if (name in out) {
+        out[name] = Array.isArray(out[name])
+          ? [...(out[name] as unknown[]), value]
+          : [out[name], value];
+      } else {
+        out[name] = value;
+      }
+    }
+  }
+  return out;
+}
+
+function hasItemScopeAncestor(child: Element, root: Element): boolean {
+  let cur: Element | null = child.parentElement;
+  while (cur !== null && cur !== root) {
+    if (cur.hasAttribute("itemscope")) return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function microdataLeafValue(el: Element): unknown {
+  const tag = el.localName;
+  if (tag === "meta") return el.getAttribute("content") ?? "";
+  if (tag === "link") return el.getAttribute("href") ?? "";
+  if (tag === "img") return el.getAttribute("src") ?? "";
+  return (el.textContent ?? "").trim();
+}
+
+/**
+ * Lenient JSON parse for JSON-LD script blocks: BOM and surrounding
+ * whitespace, HTML-comment wrappers (<!-- ... -->), and trailing commas
+ * before } or ] — the two real-world breakages. Returns undefined when the
+ * block still does not parse; never throws.
+ */
+export function parseLenientJson(raw: string): unknown {
+  const text = raw.replace(/^\uFEFF/, "").trim();
+  if (text === "") return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    // fall through to the repair pass
+  }
+  // Unwrap HTML comments (some CMSes emit <script> content as an HTML
+  // comment to hide it from legacy parsers).
+  const unwrapped = text
+    .replace(/^\s*<!--/, "")
+    .replace(/-->\s*$/, "")
+    .trim();
+  if (unwrapped === "") return undefined;
+  try {
+    return JSON.parse(unwrapped);
+  } catch {
+    // fall through to trailing-comma repair
+  }
+  // Trailing commas: ",}" and ",]" are the only syntactically invalid
+  // spot a repair can fix without a real parser.
+  const repaired = unwrapped.replace(/,\s*([}\]])/g, "$1");
+  try {
+    return JSON.parse(repaired);
+  } catch {
+    return undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic mapper
+// ---------------------------------------------------------------------------
+
+/**
+ * Maps a raw recipe node to the draft — the jsonld_clean path (zero LLM).
+ * Returns null when the node is "ragged" in a way the mapper cannot handle
+ * (missing name, <2 ingredients, no steps, or instructions in an
+ * unrecognised shape). The fetch step then chains the RAW blob to the LLM
+ * structure step instead.
+ */
+export function mapRecipeNode(node: unknown): MappedRecipeDraft | null {
+  if (typeof node !== "object" || node === null) return null;
+  const rec = node as Record<string, unknown>;
+
+  const title = asString(rec.name) ?? asString(rec.headline);
+  if (title === null) return null;
+
+  const ingredients = ingredientLines(rec.recipeIngredient);
+  if (ingredients === null || ingredients.length < 2) return null;
+
+  const steps = instructionSteps(rec.recipeInstructions);
+  if (steps === null || steps.length < 1) return null;
+
+  return {
+    title,
+    servings: parseServings(rec.recipeYield),
+    language: languageOf(rec.inLanguage),
+    notes: asString(rec.description),
+    ingredients,
+    steps,
+    imageUrls: imageUrlsOf(rec.image),
+  };
+}
+
+/** recipeIngredient must be an array of STRINGS — object entries (e.g.
+ * {name}) are the T6 ragged case and route to the LLM. */
+function ingredientLines(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const lines: string[] = [];
+  for (const item of value) {
+    const line = asString(item);
+    if (line === null) return null;
+    lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * recipeInstructions in the shapes the mapper handles:
+ *
+ *   - a plain string ("Mix and bake.")
+ *   - an array of strings
+ *   - HowToStep objects ({ text } or name-only { name })
+ *   - HowToSection objects ({ itemListElement: [...] }) — flattened IN
+ *     ORDER, section steps inline (no section headings in the draft; the
+ *     LLM steps are plain text too)
+ *
+ * Anything else (nested arrays, objects with an @type that is not a step
+ * shape — e.g. HowToTip notes, objects without text/name/itemListElement)
+ * is ragged -> null.
+ */
+function instructionSteps(value: unknown): string[] | null {
+  const steps: string[] = [];
+  const visit = (item: unknown): boolean => {
+    if (typeof item === "string") {
+      const text = item.trim();
+      if (text !== "") steps.push(text);
+      return true;
+    }
+    if (typeof item !== "object" || item === null) return false;
+    const obj = item as Record<string, unknown>;
+    // An explicit non-step @type (HowToTip, HowToDirection, …) is not a
+    // step — mapping it as one would pollute the draft, so it is ragged.
+    const type = obj["@type"];
+    if (
+      typeof type === "string" &&
+      type !== "HowToStep" &&
+      type !== "HowToSection"
+    ) {
+      return false;
+    }
+    const list = obj.itemListElement;
+    if (Array.isArray(list)) {
+      for (const sub of list) if (!visit(sub)) return false;
+      return true;
+    }
+    // HowToStep: text is the standard field; name-only steps exist too.
+    const text = asString(obj.text) ?? asString(obj.name);
+    if (text !== null) {
+      steps.push(text);
+      return true;
+    }
+    return false;
+  };
+
+  if (typeof value === "string") {
+    const text = value.trim();
+    return text === "" ? null : [text];
+  }
+  if (!Array.isArray(value)) return null;
+  for (const item of value) if (!visit(item)) return null;
+  return steps;
+}
+
+/**
+ * recipeYield -> servings. Accepts a number, a numeric string, or a phrase
+ * with a leading number ("4 servings", "4-6", "4 to 6", "4 porcje", "Serves
+ * 4"). Ranges take their FIRST number — deterministic, and the review
+ * screen can correct. Returns null when nothing parses.
+ */
+export function parseServings(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0 ? Math.round(value) : null;
+  }
+  if (typeof value !== "string") return null;
+  // The FIRST number anywhere in the phrase: "4 servings", "Serves 8",
+  // "4-6" (range -> its first bound, deterministic; the review screen can
+  // correct), "4 to 6 servings", "4 porcje".
+  const match = /(\d+(?:[.,]\d+)?)/.exec(value);
+  if (match === null) return null;
+  const n = Number(match[1].replace(",", "."));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  // Fractions like "4½" or "4 1/2" — take the integer part only.
+  return Math.floor(n);
+}
+
+/** inLanguage -> language. Takes the leading 2-letter code when the value
+ * is a language tag ("en-US" -> "en"); keeps other strings verbatim. */
+function languageOf(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const tag = value.trim();
+  if (tag === "") return null;
+  const match = /^([a-zA-Z]{2})(?:-|_)/.exec(tag);
+  return match ? match[1].toLowerCase() : tag;
+}
+
+/**
+ * image -> URL(s). Accepts a URL string, an ImageObject ({url}), or arrays
+ * of either. Only http(s) URLs are kept (data: URIs and junk are dropped —
+ * a broken image must not make a clean recipe ragged, and the fetch step
+ * refuses non-http(s) downloads anyway).
+ */
+function imageUrlsOf(value: unknown): string[] {
+  const urls: string[] = [];
+  const visit = (item: unknown): void => {
+    const candidate =
+      typeof item === "string"
+        ? item
+        : (item as Record<string, unknown> | null)?.url;
+    if (typeof candidate === "string" && isHttpUrl(candidate)) {
+      urls.push(candidate);
+    }
+  };
+  if (Array.isArray(value)) {
+    for (const item of value) visit(item);
+  } else {
+    visit(value);
+  }
+  return urls;
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * ISO-8601 durations ("PT30M", "PT1H30M", "P1DT2H") — parse, don't store:
+ * there is no duration field on the recipe yet, but the parser is the
+ * tested capability the mapper will use when one lands. Malformed input
+ * returns null rather than throwing.
+ */
+export function parseIsoDuration(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const match =
+    /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(
+      value.trim(),
+    );
+  if (match === null) return null;
+  const [, days, hours, minutes, seconds] = match;
+  if (
+    days === undefined &&
+    hours === undefined &&
+    minutes === undefined &&
+    seconds === undefined
+  ) {
+    return null;
+  }
+  const totalMinutes =
+    Number(days ?? 0) * 24 * 60 +
+    Number(hours ?? 0) * 60 +
+    Number(minutes ?? 0) +
+    Number(seconds ?? 0) / 60;
+  return totalMinutes;
+}
+
+function asString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  return text === "" ? null : text;
+}

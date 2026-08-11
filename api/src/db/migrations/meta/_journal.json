@@ -71,6 +71,13 @@
       "when": 1786375408111,
       "tag": "0009_ancient_puma",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1786431554442,
+      "tag": "0010_ordinary_imperial_guard",
+      "breakpoints": true
     }
   ]
 }

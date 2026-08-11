@@ -12,6 +12,11 @@
     "rejected": "The AI service rejected this import as invalid.",
     "unknown": "We couldn't finish processing this import. You can retry it from the inbox.",
     "cancelled": "This import was cancelled.",
-    "videoUnavailable": "Video import is not available yet."
+    "videoUnavailable": "Video import is not available yet.",
+    "imageUnavailable": "Image import is not available yet.",
+    "pageUnavailable": "The page could not be opened (HTTP {{status}}).",
+    "pageNoRecipe": "The page does not contain a recognisable recipe.",
+    "pageTooLarge": "The page is too large to import.",
+    "addressNotAllowed": "This address is not allowed."
   }
 }

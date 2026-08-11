@@ -49,4 +49,13 @@ export const importStatus = pgEnum("import_status", [
   "done",
 ]);
 
+// The fetch step's extraction outcome (2dn.2 step 3), recorded on the job
+// for the eval harness's attribution (2dn.17, T13). NULL for non-url
+// captures (text/image/video never run the web fetch path).
+export const extractionPath = pgEnum("extraction_path", [
+  "jsonld_clean",
+  "jsonld_ragged",
+  "reader_text",
+]);
+
 export const collectionKind = pgEnum("collection_kind", ["manual", "smart"]);

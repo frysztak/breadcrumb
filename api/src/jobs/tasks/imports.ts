@@ -59,6 +59,9 @@ const NEXT_STEP: Record<PipelineStep, PipelineStep | null> = {
 };
 
 for (const step of PIPELINE_STEPS) {
+  // fetch is the ONE real step body (jobs/tasks/fetch.ts, 2dn.2) — register
+  // it there, not as a stub, or defineTask would throw on the duplicate.
+  if (step === "fetch") continue;
   defineTask({
     name: taskNameForStep(step),
     schema: importJobPayloadSchema,

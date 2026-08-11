@@ -12,7 +12,7 @@ import {
 
 import { users } from "./auth.js";
 import { blobs } from "./blobs.js";
-import { importInputKind, importStatus } from "./enums.js";
+import { importInputKind, importStatus, extractionPath } from "./enums.js";
 import { recipes } from "./recipes.js";
 
 export const importJobs = pgTable(
@@ -44,6 +44,9 @@ export const importJobs = pgTable(
     }),
     // The capture toggle (DESIGN §3).
     translate: boolean("translate").notNull().default(true),
+    // The fetch step's extraction outcome for eval attribution (2dn.2 step
+    // 3, 2dn.17). NULL for non-url captures.
+    extractionPath: extractionPath("extraction_path"),
     // Set by jobs.dismiss (raz.13): hides a failed/done job from the inbox.
     // NULL means still visible; there is no un-dismiss (the row is kept for
     // history, just filtered out of list()).
