@@ -1,7 +1,55 @@
 {
   "title": "Skrzynka importu",
   "emptyTitle": "Nic w trakcie",
-  "empty": "Wszystko, co wysłałeś na serwer, dotarło i zostało sprawdzone.",
+  "empty": "Wszystko, co wysłałeś, dotarło i zostało sprawdzone.",
+  "emptyAction": "Dodaj przepis",
+  "loading": "Wczytywanie importów",
+  "actionError": "Nie udało się zaktualizować importu. Spróbuj ponownie.",
+  "summary": "{count, plural, one {# import} few {# importy} many {# importów} other {# importu}}",
+  "adminToggle": "Pokaż importy wszystkich użytkowników",
+  "badge": "{count, plural, one {# element wymaga Twojej uwagi} few {# elementy wymagają Twojej uwagi} many {# elementów wymaga Twojej uwagi} other {# elementu wymaga Twojej uwagi}}",
+  "status": {
+    "queued": "W kolejce",
+    "running": "Przetwarzanie",
+    "needsReview": "Do sprawdzenia",
+    "failed": "Nieudane",
+    "done": "Gotowe",
+    "duplicate": "Duplikat"
+  },
+  "step": {
+    "waiting": "Czeka na rozpoczęcie",
+    "ingest": "Przygotowywanie importu",
+    "fetch": "Czytanie strony",
+    "structure": "Rozumienie przepisu",
+    "translate": "Tłumaczenie przepisu",
+    "parseIngredients": "Odczytywanie składników",
+    "matchFoods": "Dopasowywanie składników",
+    "suggestTags": "Proponowanie tagów",
+    "embed": "Przygotowywanie wyszukiwania",
+    "dedupe": "Sprawdzanie istniejącego przepisu"
+  },
+  "source": {
+    "url": "Strona internetowa",
+    "image": "Zdjęcie",
+    "text": "Wklejony tekst",
+    "video": "Wideo",
+    "unknown": "Źródło importu",
+    "photoAlt": "Zaimportowane zdjęcie"
+  },
+  "actions": {
+    "review": "Sprawdź",
+    "retry": "Ponów",
+    "dismiss": "Odrzuć",
+    "openRecipe": "Otwórz przepis",
+    "openLibraryCopy": "Otwórz kopię z biblioteki",
+    "loadMore": "Wczytaj więcej"
+  },
+  "dismissDialog": {
+    "title": "Odrzucić ten import?",
+    "description": "{source} zniknie ze skrzynki. Nie można go przywrócić.",
+    "cancel": "Zostaw",
+    "confirm": "Odrzuć import"
+  },
   "error": {
     "permanent": "Import nie powiódł się.",
     "modelNotConfigured": "Usługa AI wymagana do tego importu nie jest skonfigurowana.",

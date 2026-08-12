@@ -2,10 +2,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Context } from "../../context.js";
-import {
-  importJobs,
-  type ImportJob,
-} from "../../db/schema/index.js";
+import { importJobs, type ImportJob } from "../../db/schema/index.js";
 import {
   JOB_STATUSES,
   advance,
@@ -14,6 +11,7 @@ import {
 } from "../../domain/jobs/state.js";
 import { AppError } from "../../errors.js";
 import { enqueue, importJobKey } from "../../jobs/index.js";
+import { publish } from "../../notifications/bus.js";
 import { protectedProcedure, t } from "../init.js";
 
 /**
@@ -30,6 +28,7 @@ const jobColumns = {
   id: importJobs.id,
   inputKind: importJobs.inputKind,
   inputRef: importJobs.inputRef,
+  blobId: importJobs.blobId,
   status: importJobs.status,
   step: importJobs.step,
   lastError: importJobs.lastError,
@@ -80,7 +79,10 @@ export async function ownJob(
     .from(importJobs)
     .where(eq(importJobs.id, jobId))
     .limit(1);
-  if (job === undefined || (job.createdByUserId !== ctx.user.id && ctx.user.role !== "admin")) {
+  if (
+    job === undefined ||
+    (job.createdByUserId !== ctx.user.id && ctx.user.role !== "admin")
+  ) {
     throw new AppError("NOT_FOUND", "import job not found");
   }
   return job;
@@ -145,6 +147,7 @@ export const jobsRouter = t.router({
           id: row.id,
           inputKind: row.inputKind,
           inputRef: row.inputRef,
+          blobId: row.blobId,
           status: row.status,
           step: row.step,
           lastError: row.lastError,
@@ -159,6 +162,23 @@ export const jobsRouter = t.router({
       };
     }),
 
+  /** Exact per-user contribution to the inbox nav badge. Admins still see
+   * their own pending work here; the all-users inbox toggle is a view mode,
+   * not a reason to turn the rail into a global work counter. */
+  needsReviewCount: protectedProcedure.query(async ({ ctx }) => {
+    const [row] = await ctx.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(importJobs)
+      .where(
+        and(
+          isNull(importJobs.dismissedAt),
+          eq(importJobs.createdByUserId, ctx.user.id),
+          eq(importJobs.status, "needs_review"),
+        ),
+      );
+    return row?.count ?? 0;
+  }),
+
   /** One job, ownership-enforced (admins see any id). */
   byId: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
@@ -168,6 +188,7 @@ export const jobsRouter = t.router({
         id: job.id,
         inputKind: job.inputKind,
         inputRef: job.inputRef,
+        blobId: job.blobId,
         status: job.status,
         step: job.step,
         lastError: job.lastError,
@@ -189,10 +210,7 @@ export const jobsRouter = t.router({
     .mutation(async ({ ctx, input }) => {
       const job = await ownJob(ctx, input.id);
       if (job.status !== "failed") {
-        throw new AppError(
-          "CONFLICT",
-          "only failed imports can be retried",
-        );
+        throw new AppError("CONFLICT", "only failed imports can be retried");
       }
       // The failed step is stored on the row (the task that was running when
       // it failed). A step-less failure cannot be retried — there is no task
@@ -242,10 +260,18 @@ export const jobsRouter = t.router({
           "only failed or done imports can be dismissed",
         );
       }
-      await ctx.db
-        .update(importJobs)
-        .set({ dismissedAt: new Date() })
-        .where(eq(importJobs.id, job.id));
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .update(importJobs)
+          .set({ dismissedAt: new Date() })
+          .where(eq(importJobs.id, job.id));
+        await publish(tx, job.createdByUserId, {
+          type: "job_status",
+          jobId: job.id,
+          status: job.status,
+          step: job.step,
+        });
+      });
       return { ok: true };
     }),
 });

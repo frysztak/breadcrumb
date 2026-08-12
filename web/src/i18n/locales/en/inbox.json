@@ -1,7 +1,55 @@
 {
   "title": "Import inbox",
   "emptyTitle": "Nothing in flight",
-  "empty": "Everything you have thrown at the server has landed and been looked at.",
+  "empty": "Everything you have sent has landed and been looked at.",
+  "emptyAction": "Capture a recipe",
+  "loading": "Loading imports",
+  "actionError": "That import could not be updated. Try again.",
+  "summary": "{count, plural, one {# import} other {# imports}}",
+  "adminToggle": "Show all users' imports",
+  "badge": "{count, plural, one {# item needs your attention} other {# items need your attention}}",
+  "status": {
+    "queued": "Queued",
+    "running": "Running",
+    "needsReview": "Needs review",
+    "failed": "Failed",
+    "done": "Done",
+    "duplicate": "Duplicate"
+  },
+  "step": {
+    "waiting": "Waiting to start",
+    "ingest": "Getting the import ready",
+    "fetch": "Reading the page",
+    "structure": "Understanding the recipe",
+    "translate": "Translating the recipe",
+    "parseIngredients": "Parsing ingredients",
+    "matchFoods": "Matching ingredients",
+    "suggestTags": "Suggesting tags",
+    "embed": "Preparing search",
+    "dedupe": "Checking for an existing recipe"
+  },
+  "source": {
+    "url": "Web page",
+    "image": "Photo",
+    "text": "Pasted text",
+    "video": "Video",
+    "unknown": "Import source",
+    "photoAlt": "Imported photo"
+  },
+  "actions": {
+    "review": "Review",
+    "retry": "Retry",
+    "dismiss": "Dismiss",
+    "openRecipe": "Open recipe",
+    "openLibraryCopy": "Open library copy",
+    "loadMore": "Load more"
+  },
+  "dismissDialog": {
+    "title": "Dismiss this import?",
+    "description": "{source} will be removed from your inbox. It cannot be restored.",
+    "cancel": "Keep it",
+    "confirm": "Dismiss import"
+  },
   "error": {
     "permanent": "The import failed.",
     "modelNotConfigured": "The AI service this import needs is not configured.",

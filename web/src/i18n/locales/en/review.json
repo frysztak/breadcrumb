@@ -1,5 +1,110 @@
 {
   "title": "Review",
   "emptyTitle": "Nothing to review",
-  "empty": "Check what the extractor got right before it lands in your library."
+  "empty": "Check what the extractor got right before it lands in your library.",
+  "loading": "Loading review",
+  "notReadyTitle": "This import is no longer ready for review",
+  "notReady": "Return to the inbox to see its current status.",
+  "backToInbox": "Back to inbox",
+  "source": {
+    "title": "Source",
+    "peek": "Peek at source",
+    "hint": "Opens over the extraction and closes with Escape.",
+    "readerText": "Reader text",
+    "structuredData": "Structured source",
+    "photo": "Source photo",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "unavailable": "No source content is available for this import."
+  },
+  "tabs": {
+    "extraction": "Extraction",
+    "source": "Source"
+  },
+  "summary": {
+    "title": "Needs a look",
+    "noQuantity": "{count, plural, one {# ingredient has no quantity} other {# ingredients have no quantity}}",
+    "unmatched": "{count, plural, one {# ingredient is not matched to a food} other {# ingredients are not matched to a food}}",
+    "missingServings": "Add servings before saving",
+    "noSteps": "Add at least one step"
+  },
+  "fields": {
+    "title": "Title",
+    "servings": "Servings",
+    "language": "Recipe language",
+    "notes": "Notes",
+    "languageEn": "English",
+    "languagePl": "Polish"
+  },
+  "validation": {
+    "servings": "Servings are required before this can be saved.",
+    "title": "Add a title before saving.",
+    "ingredientText": "Each ingredient needs its original text.",
+    "stepText": "Each step needs text before saving."
+  },
+  "ingredients": {
+    "title": "Ingredients · {count}",
+    "add": "Add ingredient",
+    "remove": "Remove ingredient",
+    "quantityMin": "Quantity from",
+    "quantityMax": "Quantity to",
+    "unit": "Unit",
+    "noUnit": "No unit",
+    "food": "Food",
+    "prepNote": "Preparation note",
+    "rawText": "Original ingredient text",
+    "rawTextHint": "Parsed from source",
+    "noQuantity": "No quantity",
+    "unmatched": "Unmatched food",
+    "ambiguous": "Ambiguous food"
+  },
+  "foodPicker": {
+    "placeholder": "Search foods",
+    "used": "used {count}×",
+    "create": "Create food “{name}”",
+    "noMatches": "No matching foods",
+    "createFailed": "Couldn't create that food. Try again."
+  },
+  "steps": {
+    "title": "Steps · {count}",
+    "add": "Add step",
+    "remove": "Remove step",
+    "move": "Drag to reorder",
+    "placeholder": "Describe this step"
+  },
+  "tags": {
+    "title": "Suggested tags",
+    "add": "Add tag",
+    "placeholder": "Find or add a tag",
+    "remove": "Remove tag “{name}”",
+    "create": "Add “{name}”",
+    "noMatches": "No matching tags"
+  },
+  "actions": {
+    "saveReviewed": "Save as reviewed",
+    "saveDraft": "Save as draft",
+    "discard": "Discard import",
+    "cancel": "Keep editing"
+  },
+  "save": {
+    "draftSaved": "Draft saved",
+    "reviewedSaved": "Recipe saved as reviewed",
+    "viewRecipe": "View recipe",
+    "failed": "Couldn't save this recipe. Try again."
+  },
+  "discard": {
+    "failed": "Couldn't discard this import. Try again."
+  },
+  "stale": "This recipe changed elsewhere while you were editing. Your save succeeded and is now the latest version.",
+  "discardDialog": {
+    "title": "Discard this import?",
+    "description": "This deletes the draft recipe and removes this import from your inbox. It cannot be undone.",
+    "confirm": "Discard import"
+  },
+  "unsavedDialog": {
+    "title": "Leave without saving?",
+    "description": "Your edits have not been saved.",
+    "leave": "Leave without saving",
+    "stay": "Keep editing"
+  }
 }

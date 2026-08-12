@@ -59,8 +59,7 @@ export function CapturePage() {
   // Server-side rejections (validation, rate limits, outages) are rare after
   // the client-side checks — surface them inline with a translated message.
   const inlineSubmitError = (err: unknown) => {
-    const data = (err as { data?: { code?: string; appCode?: string } })
-      ?.data;
+    const data = (err as { data?: { code?: string; appCode?: string } })?.data;
     if (
       data?.appCode === "VALIDATION" ||
       data?.code === "BAD_REQUEST" ||
@@ -103,10 +102,7 @@ export function CapturePage() {
           throw new Error(t("capture:lanes.photo.errors.uploadFailed"));
         }
       }}
-      onOpenEditor={() => {
-        // Recipe editor navigation lands with breadcrumb-2dn.13; the lane
-        // button is disabled until then.
-      }}
+      onOpenEditor={() => void router.navigate({ to: "/recipes/new" })}
     />
   );
 }

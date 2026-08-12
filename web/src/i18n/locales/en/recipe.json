@@ -1,5 +1,131 @@
 {
   "title": "Recipe",
-  "emptyTitle": "Nothing here yet",
-  "empty": "Detail view, full editor, and print layout are coming."
+  "notFoundTitle": "Recipe unavailable",
+  "notFound": "This recipe may have been deleted or you may no longer have access to it.",
+  "backToLibrary": "Back to library",
+  "fields": {
+    "title": "Title",
+    "servings": "Servings",
+    "language": "Recipe language",
+    "notes": "Notes",
+    "languageEn": "English",
+    "languagePl": "Polish"
+  },
+  "validation": {
+    "servings": "Servings are required before this can be saved.",
+    "title": "Add a title before saving.",
+    "ingredientText": "Each ingredient needs its original text.",
+    "stepText": "Each step needs text before saving."
+  },
+  "ingredients": {
+    "title": "Ingredients · {count}",
+    "add": "Add ingredient",
+    "remove": "Remove ingredient",
+    "quantityMin": "Quantity from",
+    "quantityMax": "Quantity to",
+    "unit": "Unit",
+    "noUnit": "No unit",
+    "food": "Food",
+    "prepNote": "Preparation note",
+    "rawText": "Original ingredient text",
+    "rawTextHint": "Keep the original wording",
+    "noQuantity": "No quantity",
+    "unmatched": "Unmatched food",
+    "ambiguous": "Ambiguous food"
+  },
+  "foodPicker": {
+    "placeholder": "Search foods",
+    "used": "used {count}×",
+    "create": "Create food “{name}”",
+    "noMatches": "No matching foods",
+    "createFailed": "Couldn't create that food. Try again."
+  },
+  "steps": {
+    "title": "Steps · {count}",
+    "add": "Add step",
+    "remove": "Remove step",
+    "move": "Drag to reorder",
+    "placeholder": "Describe this step"
+  },
+  "tags": {
+    "title": "Tags",
+    "add": "Add tag",
+    "placeholder": "Find or add a tag",
+    "remove": "Remove tag “{name}”",
+    "create": "Add “{name}”",
+    "noMatches": "No matching tags"
+  },
+  "detail": {
+    "edit": "Edit",
+    "archive": "Archive",
+    "unarchive": "Unarchive",
+    "print": "Print",
+    "delete": "Delete",
+    "actionFailed": "Couldn't update this recipe. Try again.",
+    "galleryImage": "Gallery image {count}",
+    "noImage": "No recipe image",
+    "draft": "Draft",
+    "archived": "Archived",
+    "servings": "Serves {count}",
+    "ingredientCount": "{count, plural, one {# ingredient} other {# ingredients}}",
+    "added": "Added {time}",
+    "addedBy": "Added {time} by {name}",
+    "today": "today",
+    "ingredients": "Ingredients",
+    "steps": "Method",
+    "notes": "Notes",
+    "source": "Original",
+    "quantitiesAsWritten": "Quantities are stored as written. No scaling in Phase 1.",
+    "none": "None yet.",
+    "checkIngredient": "Check {name}",
+    "checkStep": "Check step {count}",
+    "unmatched": "Unmatched",
+    "noSource": "No source is available for this recipe.",
+    "openSource": "Open original page",
+    "readerText": "Reader text",
+    "fromPhoto": "From a photo",
+    "sourcePhoto": "Original source photo",
+    "keepAwake": "Keep screen awake",
+    "deleteDialog": {
+      "title": "Delete this recipe?",
+      "description": "This permanently deletes “{title}”. There is no undo.",
+      "cancel": "Keep it",
+      "confirm": "Delete recipe"
+    }
+  },
+  "editor": {
+    "title": "Edit recipe",
+    "newTitle": "New recipe",
+    "hint": "Changes are saved only when you choose Save recipe.",
+    "save": {
+      "label": "Save recipe",
+      "success": "Recipe saved",
+      "failed": "Couldn't save this recipe. Try again."
+    },
+    "stale": "This recipe changed elsewhere while you were editing. Your save succeeded and is now the latest version.",
+    "unsavedDialog": {
+      "title": "Leave without saving?",
+      "description": "Your edits have not been saved.",
+      "leave": "Leave without saving",
+      "stay": "Keep editing"
+    },
+    "source": {
+      "title": "Original source",
+      "open": "Open original page",
+      "photo": "Original source photo",
+      "none": "No source is available for this recipe."
+    },
+    "images": {
+      "title": "Images",
+      "hint": "Choose a main image and keep any extra photos in the gallery.",
+      "add": "Add images",
+      "afterSave": "Save the recipe first to add images.",
+      "empty": "No images yet.",
+      "image": "Recipe image",
+      "main": "Main image",
+      "setMain": "Set main",
+      "remove": "Remove image",
+      "failed": "Couldn't update recipe images. Try again."
+    }
+  }
 }

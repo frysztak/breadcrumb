@@ -1,5 +1,110 @@
 {
   "title": "Przegląd",
   "emptyTitle": "Nic do przeglądu",
-  "empty": "Sprawdź, co wyodrębniarka zrobiła dobrze, zanim trafi do Twojej biblioteki."
+  "empty": "Sprawdź, co wyodrębnianie zrobiło dobrze, zanim przepis trafi do Twojej biblioteki.",
+  "loading": "Wczytywanie przeglądu",
+  "notReadyTitle": "Ten import nie jest już gotowy do przeglądu",
+  "notReady": "Wróć do skrzynki, aby sprawdzić jego obecny stan.",
+  "backToInbox": "Wróć do skrzynki",
+  "source": {
+    "title": "Źródło",
+    "peek": "Podejrzyj źródło",
+    "hint": "Otwiera się nad ekstrakcją i zamyka klawiszem Escape.",
+    "readerText": "Tekst czytnika",
+    "structuredData": "Dane strukturalne źródła",
+    "photo": "Zdjęcie źródłowe",
+    "zoomIn": "Powiększ",
+    "zoomOut": "Pomniejsz",
+    "unavailable": "Dla tego importu nie ma treści źródłowej."
+  },
+  "tabs": {
+    "extraction": "Ekstrakcja",
+    "source": "Źródło"
+  },
+  "summary": {
+    "title": "Wymaga uwagi",
+    "noQuantity": "{count, plural, one {# składnik nie ma ilości} few {# składniki nie mają ilości} many {# składników nie ma ilości} other {# składnika nie ma ilości}}",
+    "unmatched": "{count, plural, one {# składnik nie jest dopasowany do produktu} few {# składniki nie są dopasowane do produktu} many {# składników nie jest dopasowanych do produktu} other {# składnika nie jest dopasowany do produktu}}",
+    "missingServings": "Dodaj liczbę porcji przed zapisem",
+    "noSteps": "Dodaj co najmniej jeden krok"
+  },
+  "fields": {
+    "title": "Tytuł",
+    "servings": "Porcje",
+    "language": "Język przepisu",
+    "notes": "Notatki",
+    "languageEn": "Angielski",
+    "languagePl": "Polski"
+  },
+  "validation": {
+    "servings": "Liczba porcji jest wymagana przed zapisem.",
+    "title": "Dodaj tytuł przed zapisem.",
+    "ingredientText": "Każdy składnik potrzebuje oryginalnego tekstu.",
+    "stepText": "Każdy krok potrzebuje tekstu przed zapisem."
+  },
+  "ingredients": {
+    "title": "Składniki · {count}",
+    "add": "Dodaj składnik",
+    "remove": "Usuń składnik",
+    "quantityMin": "Ilość od",
+    "quantityMax": "Ilość do",
+    "unit": "Jednostka",
+    "noUnit": "Bez jednostki",
+    "food": "Produkt",
+    "prepNote": "Uwagi o przygotowaniu",
+    "rawText": "Oryginalny tekst składnika",
+    "rawTextHint": "Odczytany ze źródła",
+    "noQuantity": "Brak ilości",
+    "unmatched": "Niedopasowany produkt",
+    "ambiguous": "Niejednoznaczny produkt"
+  },
+  "foodPicker": {
+    "placeholder": "Szukaj produktów",
+    "used": "użyto {count}×",
+    "create": "Utwórz produkt „{name}”",
+    "noMatches": "Brak pasujących produktów",
+    "createFailed": "Nie udało się utworzyć produktu. Spróbuj ponownie."
+  },
+  "steps": {
+    "title": "Kroki · {count}",
+    "add": "Dodaj krok",
+    "remove": "Usuń krok",
+    "move": "Przeciągnij, aby zmienić kolejność",
+    "placeholder": "Opisz ten krok"
+  },
+  "tags": {
+    "title": "Sugerowane tagi",
+    "add": "Dodaj tag",
+    "placeholder": "Znajdź lub dodaj tag",
+    "remove": "Usuń tag „{name}”",
+    "create": "Dodaj „{name}”",
+    "noMatches": "Brak pasujących tagów"
+  },
+  "actions": {
+    "saveReviewed": "Zapisz jako sprawdzony",
+    "saveDraft": "Zapisz szkic",
+    "discard": "Odrzuć import",
+    "cancel": "Kontynuuj edycję"
+  },
+  "save": {
+    "draftSaved": "Szkic zapisany",
+    "reviewedSaved": "Przepis zapisany jako sprawdzony",
+    "viewRecipe": "Zobacz przepis",
+    "failed": "Nie udało się zapisać przepisu. Spróbuj ponownie."
+  },
+  "discard": {
+    "failed": "Nie udało się odrzucić importu. Spróbuj ponownie."
+  },
+  "stale": "Ten przepis zmienił się gdzie indziej podczas edycji. Zapis się powiódł i jest teraz najnowszą wersją.",
+  "discardDialog": {
+    "title": "Odrzucić ten import?",
+    "description": "To usunie szkic przepisu i zdejmie import ze skrzynki. Tej czynności nie można cofnąć.",
+    "confirm": "Odrzuć import"
+  },
+  "unsavedDialog": {
+    "title": "Opuścić bez zapisywania?",
+    "description": "Twoje zmiany nie zostały zapisane.",
+    "leave": "Opuść bez zapisywania",
+    "stay": "Kontynuuj edycję"
+  }
 }

@@ -1,10 +1,21 @@
-import { and, desc, eq, exists, ilike, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 
 import type { Context } from "../../context.js";
 import type { DbTx } from "../../db/client.js";
 import {
   blobs,
+  importJobs,
   ingredientLines,
   recipeImages,
   recipes,
@@ -12,14 +23,17 @@ import {
   steps,
   tags,
 } from "../../db/schema/index.js";
+import { advance } from "../../domain/jobs/state.js";
 import { loadRecipe } from "../../domain/recipes/load.js";
 import {
   recipeInputSchema,
   type RecipeInput,
 } from "../../domain/recipes/schemas.js";
 import { resolveTags } from "../../domain/recipes/tags.js";
+import { publish } from "../../notifications/bus.js";
 import { AppError } from "../../errors.js";
 import { protectedProcedure, t } from "../init.js";
+import { ownJob } from "./jobs.js";
 
 /** The context after protectedProcedure: a signed-in user. */
 type AuthedContext = Context & { user: NonNullable<Context["user"]> };
@@ -113,29 +127,35 @@ async function requireRecipe(
  * .values([]) throws "at least one value", so every insert is guarded —
  * the tags insert below already was; steps/ingredients must be too.
  */
-async function writeDocument(tx: DbTx, recipeId: string, input: RecipeInput): Promise<void> {
+async function writeDocument(
+  tx: DbTx,
+  recipeId: string,
+  input: RecipeInput,
+): Promise<void> {
   if (input.steps.length > 0) {
-    await tx
-      .insert(steps)
-      .values(input.steps.map((s) => ({ recipeId, position: s.position, text: s.text })));
+    await tx.insert(steps).values(
+      input.steps.map((s) => ({
+        recipeId,
+        position: s.position,
+        text: s.text,
+      })),
+    );
   }
   if (input.ingredients.length > 0) {
-    await tx
-      .insert(ingredientLines)
-      .values(
-        input.ingredients.map((l) => ({
-          recipeId,
-          position: l.position,
-          quantityMin: l.quantityMin ?? null,
-          quantityMax: l.quantityMax ?? null,
-          quantityRaw: l.quantityRaw ?? null,
-          unit: l.unit ?? null,
-          foodId: l.foodId ?? null,
-          prepNote: l.prepNote ?? null,
-          rawText: l.rawText,
-          matchState: l.matchState,
-        })),
-      );
+    await tx.insert(ingredientLines).values(
+      input.ingredients.map((l) => ({
+        recipeId,
+        position: l.position,
+        quantityMin: l.quantityMin ?? null,
+        quantityMax: l.quantityMax ?? null,
+        quantityRaw: l.quantityRaw ?? null,
+        unit: l.unit ?? null,
+        foodId: l.foodId ?? null,
+        prepNote: l.prepNote ?? null,
+        rawText: l.rawText,
+        matchState: l.matchState,
+      })),
+    );
   }
   const tagRows = await resolveTags(tx, input.tags);
   if (tagRows.length > 0) {
@@ -143,6 +163,136 @@ async function writeDocument(tx: DbTx, recipeId: string, input: RecipeInput): Pr
       .insert(recipeTags)
       .values(tagRows.map((tag) => ({ recipeId, tagId: tag.id })));
   }
+}
+
+/** Replaces a recipe document in one locked transaction. Both the normal
+ * editor and the review surface use this path so their stale/version semantics
+ * cannot drift. */
+async function updateRecipeDocument(
+  tx: DbTx,
+  input: { id: string; version: number; patch: RecipeInput },
+): Promise<{ stale: boolean }> {
+  const [stored] = await tx
+    .select({ version: recipes.version })
+    .from(recipes)
+    .where(eq(recipes.id, input.id))
+    .for("update")
+    .limit(1);
+  if (stored === undefined) {
+    throw new AppError("NOT_FOUND", "recipe not found");
+  }
+
+  const stale = input.version !== stored.version;
+  const [row] = await tx
+    .update(recipes)
+    .set({
+      title: input.patch.title,
+      language: input.patch.language ?? null,
+      servings: input.patch.servings ?? null,
+      notes: input.patch.notes ?? null,
+      state: input.patch.state,
+      version: stored.version + 1,
+      updatedAt: new Date(),
+    })
+    .where(eq(recipes.id, input.id))
+    .returning({ id: recipes.id });
+  if (row === undefined) throw new Error("recipes.update: no row");
+
+  await tx.delete(steps).where(eq(steps.recipeId, input.id));
+  await tx
+    .delete(ingredientLines)
+    .where(eq(ingredientLines.recipeId, input.id));
+  await tx.delete(recipeTags).where(eq(recipeTags.recipeId, input.id));
+  await writeDocument(tx, input.id, input.patch);
+  return { stale };
+}
+
+/** Locks and validates a reviewable job after the ownership check. The lock
+ * means a save cannot update a recipe after someone else accepted/discarded
+ * the same import. */
+async function lockReviewJob(tx: DbTx, ctx: AuthedContext, jobId: string) {
+  await ownJob(ctx, jobId);
+  const [job] = await tx
+    .select()
+    .from(importJobs)
+    .where(eq(importJobs.id, jobId))
+    .for("update")
+    .limit(1);
+  if (job === undefined)
+    throw new AppError("NOT_FOUND", "import job not found");
+  const recipeId = job.recipeId;
+  if (job.status !== "needs_review" || recipeId === null) {
+    throw new AppError("CONFLICT", "import is no longer ready for review");
+  }
+  return { ...job, recipeId };
+}
+
+/** Appends one batch under a single recipe-row lock. Validation runs before
+ * inserting anything, so a deleted or non-image blob cannot leave a partial
+ * gallery attached to the recipe. */
+async function appendRecipeImages(
+  ctx: AuthedContext,
+  input: { id: string; blobIds: string[]; setFirstAsMain: boolean },
+) {
+  return ctx.db.transaction(async (tx) => {
+    const [recipe] = await tx
+      .select()
+      .from(recipes)
+      .where(eq(recipes.id, input.id))
+      .for("update")
+      .limit(1);
+    if (recipe === undefined) {
+      throw new AppError("NOT_FOUND", "recipe not found");
+    }
+
+    // Content-addressed storage can return the same blob id for duplicate
+    // files in one request. One gallery entry is enough in that case.
+    const blobIds = [...new Set(input.blobIds)];
+    const blobRows = await tx
+      .select({ id: blobs.id, mime: blobs.mime })
+      .from(blobs)
+      .where(inArray(blobs.id, blobIds));
+    if (
+      blobRows.length !== blobIds.length ||
+      blobRows.some((blob) => !blob.mime.startsWith("image/"))
+    ) {
+      throw new AppError("VALIDATION", "recipe images must be image blobs");
+    }
+
+    const [positionRow] = await tx
+      .select({
+        max: sql<number>`coalesce(max(${recipeImages.position}), -1)`,
+      })
+      .from(recipeImages)
+      .where(eq(recipeImages.recipeId, input.id));
+    const nextPosition = (positionRow?.max ?? -1) + 1;
+    const images = await tx
+      .insert(recipeImages)
+      .values(
+        blobIds.map((blobId, index) => ({
+          recipeId: input.id,
+          blobId,
+          position: nextPosition + index,
+        })),
+      )
+      .returning();
+    const firstImage = images[0];
+    if (firstImage === undefined) {
+      throw new Error("recipes.addImages: no rows");
+    }
+
+    await tx
+      .update(recipes)
+      .set({
+        ...(input.setFirstAsMain && recipe.mainImageId === null
+          ? { mainImageId: firstImage.id }
+          : {}),
+        version: recipe.version + 1,
+        updatedAt: new Date(),
+      })
+      .where(eq(recipes.id, input.id));
+    return images;
+  });
 }
 
 export const recipesRouter = t.router({
@@ -263,7 +413,9 @@ export const recipesRouter = t.router({
       const recipe = await loadRecipe(ctx.db, recipeId);
       // The transaction just created it — a null load is a programming error.
       if (recipe === null) {
-        throw new Error("recipes.create: loadRecipe returned null after insert");
+        throw new Error(
+          "recipes.create: loadRecipe returned null after insert",
+        );
       }
       return recipe;
     }),
@@ -277,38 +429,86 @@ export const recipesRouter = t.router({
    */
   update: protectedProcedure
     .input(
-      z.object({ id: z.string().uuid(), version: z.number().int().min(1), patch: recipeInputSchema }),
+      z.object({
+        id: z.string().uuid(),
+        version: z.number().int().min(1),
+        patch: recipeInputSchema,
+      }),
     )
     .mutation(async ({ ctx, input }) => {
-      const stored = await requireRecipe(ctx, input.id);
-      const stale = input.version !== stored.version;
-      const nextVersion = stored.version + 1;
-
-      await ctx.db.transaction(async (tx) => {
-        const [row] = await tx
-          .update(recipes)
-          .set({
-            title: input.patch.title,
-            language: input.patch.language ?? null,
-            servings: input.patch.servings ?? null,
-            notes: input.patch.notes ?? null,
-            state: input.patch.state,
-            version: nextVersion,
-            updatedAt: new Date(),
-          })
-          .where(eq(recipes.id, input.id))
-          .returning({ id: recipes.id });
-        if (row === undefined) throw new Error("recipes.update: no row");
-
-        await tx.delete(steps).where(eq(steps.recipeId, input.id));
-        await tx.delete(ingredientLines).where(eq(ingredientLines.recipeId, input.id));
-        await tx.delete(recipeTags).where(eq(recipeTags.recipeId, input.id));
-        await writeDocument(tx, input.id, input.patch);
-      });
-
+      const { stale } = await ctx.db.transaction((tx) =>
+        updateRecipeDocument(tx, input),
+      );
       const recipe = await loadRecipe(ctx.db, input.id);
       if (recipe === null) throw new AppError("NOT_FOUND", "recipe not found");
       return { recipe, stale };
+    }),
+
+  /** Explicit review save. A reviewed save changes the recipe and moves the
+   * import needs_review -> done in the SAME transaction; draft saves retain
+   * the job in the inbox. */
+  saveReview: protectedProcedure
+    .input(
+      z.object({
+        jobId: z.string().uuid(),
+        version: z.number().int().min(1),
+        action: z.enum(["draft", "reviewed"]),
+        patch: recipeInputSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { recipeId, stale } = await ctx.db.transaction(async (tx) => {
+        const job = await lockReviewJob(tx, ctx, input.jobId);
+        const patch = { ...input.patch, state: input.action };
+        const result = await updateRecipeDocument(tx, {
+          id: job.recipeId,
+          version: input.version,
+          patch,
+        });
+        if (input.action === "reviewed") {
+          await advance(tx, job.id, { status: "done" });
+        }
+        return { recipeId: job.recipeId, stale: result.stale };
+      });
+      const recipe = await loadRecipe(ctx.db, recipeId);
+      if (recipe === null) throw new AppError("NOT_FOUND", "recipe not found");
+      return { recipe, stale };
+    }),
+
+  /** Discarding a review deletes only its still-draft recipe and hides the
+   * job. Dismissal is deliberately a timestamp flag (the established inbox
+   * model), not a sixth pipeline status. */
+  discardReview: protectedProcedure
+    .input(z.object({ jobId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.db.transaction(async (tx) => {
+        const job = await lockReviewJob(tx, ctx, input.jobId);
+        const [recipe] = await tx
+          .select({ state: recipes.state })
+          .from(recipes)
+          .where(eq(recipes.id, job.recipeId))
+          .for("update")
+          .limit(1);
+        if (recipe === undefined) {
+          throw new AppError("NOT_FOUND", "recipe not found");
+        }
+        if (recipe.state !== "draft") {
+          throw new AppError("CONFLICT", "only draft imports can be discarded");
+        }
+
+        await tx.delete(recipes).where(eq(recipes.id, job.recipeId));
+        await tx
+          .update(importJobs)
+          .set({ dismissedAt: new Date() })
+          .where(eq(importJobs.id, job.id));
+        await publish(tx, job.createdByUserId, {
+          type: "job_status",
+          jobId: job.id,
+          status: job.status,
+          step: job.step,
+        });
+      });
+      return { ok: true };
     }),
 
   archive: protectedProcedure
@@ -317,7 +517,11 @@ export const recipesRouter = t.router({
       const stored = await requireRecipe(ctx, input.id);
       await ctx.db
         .update(recipes)
-        .set({ archivedAt: new Date(), version: stored.version + 1, updatedAt: new Date() })
+        .set({
+          archivedAt: new Date(),
+          version: stored.version + 1,
+          updatedAt: new Date(),
+        })
         .where(eq(recipes.id, input.id));
       return { ok: true };
     }),
@@ -328,7 +532,11 @@ export const recipesRouter = t.router({
       const stored = await requireRecipe(ctx, input.id);
       await ctx.db
         .update(recipes)
-        .set({ archivedAt: null, version: stored.version + 1, updatedAt: new Date() })
+        .set({
+          archivedAt: null,
+          version: stored.version + 1,
+          updatedAt: new Date(),
+        })
         .where(eq(recipes.id, input.id));
       return { ok: true };
     }),
@@ -351,7 +559,9 @@ export const recipesRouter = t.router({
     }),
 
   setMainImage: protectedProcedure
-    .input(z.object({ id: z.string().uuid(), recipeImageId: z.string().uuid() }))
+    .input(
+      z.object({ id: z.string().uuid(), recipeImageId: z.string().uuid() }),
+    )
     .mutation(async ({ ctx, input }) => {
       const stored = await requireRecipe(ctx, input.id);
       const [image] = await ctx.db
@@ -381,44 +591,32 @@ export const recipesRouter = t.router({
   addImage: protectedProcedure
     .input(z.object({ id: z.string().uuid(), blobId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      // One transaction ties the position computation to the insert and the
-      // version bump. The recipe row is locked (FOR UPDATE) first, so two
-      // concurrent addImage calls serialize per recipe: both would otherwise
-      // read the same MAX(position) and insert duplicate positions (there is
-      // no unique constraint on recipe_images (recipe_id, position)), and the
-      // version bumps would collapse into one.
-      const image = await ctx.db.transaction(async (tx) => {
-        const [recipe] = await tx
-          .select()
-          .from(recipes)
-          .where(eq(recipes.id, input.id))
-          .for("update")
-          .limit(1);
-        if (recipe === undefined) {
-          throw new AppError("NOT_FOUND", "recipe not found");
-        }
-
-        const [positionRow] = await tx
-          .select({ max: sql<number>`coalesce(max(${recipeImages.position}), -1)` })
-          .from(recipeImages)
-          .where(eq(recipeImages.recipeId, input.id));
-        const nextPosition = (positionRow?.max ?? -1) + 1;
-
-        const [image] = await tx
-          .insert(recipeImages)
-          .values({ recipeId: input.id, blobId: input.blobId, position: nextPosition })
-          .returning();
-        if (image === undefined) throw new Error("recipes.addImage: no row");
-
-        // Content changed: the editor's stale detection must see it. The
-        // lock guarantees this bump is the next one in sequence.
-        await tx
-          .update(recipes)
-          .set({ version: recipe.version + 1, updatedAt: new Date() })
-          .where(eq(recipes.id, input.id));
-        return image;
+      const [image] = await appendRecipeImages(ctx, {
+        id: input.id,
+        blobIds: [input.blobId],
+        setFirstAsMain: false,
       });
+      if (image === undefined) throw new Error("recipes.addImage: no row");
       return { ok: true, image };
+    }),
+
+  /** The editor uploads a batch before attaching it. This one transaction
+   * makes the attachment all-or-nothing even if a blob disappears between
+   * upload and save. A new gallery gets its first image as main. */
+  addImages: protectedProcedure
+    .input(
+      z.object({
+        id: z.string().uuid(),
+        blobIds: z.array(z.string().uuid()).min(1).max(5),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const images = await appendRecipeImages(ctx, {
+        id: input.id,
+        blobIds: input.blobIds,
+        setFirstAsMain: true,
+      });
+      return { ok: true, images };
     }),
 
   removeImage: protectedProcedure

@@ -22,10 +22,19 @@ export function TopBar() {
   // Deliberately-broken fallback: an unmapped route must be OBVIOUS (the
   // key renders raw — "common:breadcrumb" — instead of a plausible label
   // that masks a missing PATH_CRUMBS entry during review).
-  const crumbs = PATH_CRUMBS[pathname] ?? { labelKey: "common:breadcrumb" };
+  const crumbs =
+    PATH_CRUMBS[pathname] ??
+    (pathname.startsWith("/review/")
+      ? { labelKey: "review:title", parentKey: "inbox:title" }
+      : pathname.startsWith("/recipes/")
+        ? { labelKey: "recipe:title", parentKey: "common:library" }
+        : { labelKey: "common:breadcrumb" });
 
   return (
-    <header className="flex h-(--topbar-height) flex-none items-center justify-between gap-4 border-b border-(--crumb-750) bg-background/80 px-6">
+    <header
+      data-print-chrome
+      className="flex h-(--topbar-height) flex-none items-center justify-between gap-4 border-b border-(--crumb-750) bg-background/80 px-6"
+    >
       <Breadcrumb>
         <BreadcrumbList>
           {crumbs.parentKey ? (

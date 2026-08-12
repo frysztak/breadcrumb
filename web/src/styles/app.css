@@ -182,3 +182,42 @@
     color-scheme: dark;
   }
 }
+
+@media print {
+  @page {
+    margin: 18mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #111 !important;
+  }
+
+  [data-print-chrome] {
+    display: none !important;
+  }
+
+  .recipe-print-root {
+    max-width: none !important;
+    padding: 0 !important;
+    color: #111 !important;
+  }
+
+  .recipe-print-root * {
+    box-shadow: none !important;
+  }
+
+  .recipe-print-hero {
+    max-height: 72mm !important;
+    border-color: #ddd !important;
+  }
+
+  .recipe-print-grid {
+    display: block !important;
+  }
+
+  .recipe-print-root section + section {
+    margin-top: 10mm;
+  }
+}

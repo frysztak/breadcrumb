@@ -1,0 +1,540 @@
+import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useBlocker } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+import {
+  AlertTriangle,
+  GripVertical,
+  LoaderCircle,
+  Minus,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
+
+import { api } from "@/trpc/client";
+import { Alert, AlertDescription } from "@/shared/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/components/ui/alert-dialog";
+import { Badge } from "@/shared/components/ui/badge";
+import { Button } from "@/shared/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/shared/components/ui/field";
+import { Input } from "@/shared/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/shared/components/ui/select";
+import { Textarea } from "@/shared/components/ui/textarea";
+import {
+  IngredientRowEditor,
+  type EditableIngredient,
+  type UnitOption,
+} from "./ingredient-row-editor";
+
+export type EditorNamespace = "recipe" | "review";
+export type RecipeValidationError =
+  "title" | "servings" | "ingredientText" | "stepText";
+
+export interface RecipeDocumentDraft {
+  title: string;
+  servings: string;
+  language: string;
+  notes: string;
+  tags: string[];
+  steps: Array<{ key: string; text: string }>;
+  ingredients: EditableIngredient[];
+}
+
+interface RecipeDocumentEditorProps {
+  draft: RecipeDocumentDraft;
+  units: UnitOption[];
+  namespace: EditorNamespace;
+  idPrefix: string;
+  validationError: RecipeValidationError | null;
+  beforeFields?: React.ReactNode;
+  onDraftChange: (patch: Partial<RecipeDocumentDraft>) => void;
+  onIngredientChange: (key: string, patch: Partial<EditableIngredient>) => void;
+  onIngredientRemove: (key: string) => void;
+  onAddIngredient: () => void;
+}
+
+/**
+ * The editable document fields shared by review and the regular recipe
+ * editor. Review adds a source peek, missing-data summary, and its own save
+ * actions around this component; the ordinary editor adds image controls.
+ */
+export function RecipeDocumentEditor({
+  draft,
+  units,
+  namespace,
+  idPrefix,
+  validationError,
+  beforeFields,
+  onDraftChange,
+  onIngredientChange,
+  onIngredientRemove,
+  onAddIngredient,
+}: RecipeDocumentEditorProps) {
+  const { t } = useTranslation();
+  const updateSteps = (steps: RecipeDocumentDraft["steps"]) =>
+    onDraftChange({ steps });
+
+  return (
+    <div className="flex flex-col gap-5">
+      {validationError !== null ? (
+        <Alert variant="destructive">
+          <AlertTriangle />
+          <AlertDescription>
+            {t(`${namespace}:validation.${validationError}`)}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {beforeFields}
+
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor={`${idPrefix}-title`}>
+            {t(`${namespace}:fields.title`)}
+          </FieldLabel>
+          <Input
+            id={`${idPrefix}-title`}
+            value={draft.title}
+            aria-invalid={validationError === "title"}
+            onChange={(event) => onDraftChange({ title: event.target.value })}
+          />
+        </Field>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field data-invalid={validationError === "servings"}>
+            <FieldLabel htmlFor={`${idPrefix}-servings`}>
+              {t(`${namespace}:fields.servings`)}
+            </FieldLabel>
+            <Input
+              id={`${idPrefix}-servings`}
+              value={draft.servings}
+              aria-invalid={validationError === "servings"}
+              onChange={(event) =>
+                onDraftChange({ servings: event.target.value })
+              }
+            />
+          </Field>
+          <Field>
+            <FieldLabel>{t(`${namespace}:fields.language`)}</FieldLabel>
+            <Select
+              value={draft.language}
+              onValueChange={(value) =>
+                onDraftChange({ language: String(value ?? "") })
+              }
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="en">
+                    {t(`${namespace}:fields.languageEn`)}
+                  </SelectItem>
+                  <SelectItem value="pl">
+                    {t(`${namespace}:fields.languagePl`)}
+                  </SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+      </FieldGroup>
+
+      <section>
+        <h2 className="text-sm font-semibold text-foreground">
+          {t(`${namespace}:ingredients.title`, {
+            count: draft.ingredients.length,
+          })}
+        </h2>
+        <div className="mt-3 flex flex-col gap-3">
+          {draft.ingredients.map((ingredient) => (
+            <IngredientRowEditor
+              key={ingredient.key}
+              id={`${idPrefix}-ingredient-${ingredient.key}`}
+              ingredient={ingredient}
+              units={units}
+              language={draft.language}
+              translationNamespace={namespace}
+              onChange={(patch) => onIngredientChange(ingredient.key, patch)}
+              onRemove={() => onIngredientRemove(ingredient.key)}
+            />
+          ))}
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="mt-3"
+          onClick={onAddIngredient}
+        >
+          <Plus data-icon="inline-start" />
+          {t(`${namespace}:ingredients.add`)}
+        </Button>
+      </section>
+
+      <StepsEditor
+        id={`${idPrefix}-steps`}
+        namespace={namespace}
+        steps={draft.steps}
+        onChange={updateSteps}
+      />
+
+      <TagEditor
+        namespace={namespace}
+        tags={draft.tags}
+        onChange={(tags) => onDraftChange({ tags })}
+      />
+
+      <Field>
+        <FieldLabel htmlFor={`${idPrefix}-notes`}>
+          {t(`${namespace}:fields.notes`)}
+        </FieldLabel>
+        <Textarea
+          id={`${idPrefix}-notes`}
+          value={draft.notes}
+          onChange={(event) => onDraftChange({ notes: event.target.value })}
+        />
+      </Field>
+    </div>
+  );
+}
+
+function StepsEditor({
+  id,
+  namespace,
+  steps,
+  onChange,
+}: {
+  id: string;
+  namespace: EditorNamespace;
+  steps: RecipeDocumentDraft["steps"];
+  onChange: (steps: RecipeDocumentDraft["steps"]) => void;
+}) {
+  const { t } = useTranslation();
+  const [draggedKey, setDraggedKey] = React.useState<string | null>(null);
+  const move = (fromKey: string, toKey: string) => {
+    const from = steps.findIndex((step) => step.key === fromKey);
+    const to = steps.findIndex((step) => step.key === toKey);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = [...steps];
+    const [moved] = next.splice(from, 1);
+    if (moved !== undefined) next.splice(to, 0, moved);
+    onChange(next);
+  };
+
+  return (
+    <section id={id}>
+      <h2 className="text-sm font-semibold text-foreground">
+        {t(`${namespace}:steps.title`, { count: steps.length })}
+      </h2>
+      <div className="mt-3 flex flex-col gap-3">
+        {steps.map((step, index) => (
+          <div
+            key={step.key}
+            draggable
+            className="flex items-start gap-2 rounded-xl border bg-card p-3"
+            onDragStart={() => setDraggedKey(step.key)}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={() => {
+              if (draggedKey !== null) move(draggedKey, step.key);
+              setDraggedKey(null);
+            }}
+          >
+            <GripVertical
+              aria-label={t(`${namespace}:steps.move`)}
+              className="mt-2 size-4 shrink-0 text-muted-foreground"
+            />
+            <span className="mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs text-muted-foreground">
+              {index + 1}
+            </span>
+            <Textarea
+              value={step.text}
+              placeholder={t(`${namespace}:steps.placeholder`)}
+              onChange={(event) =>
+                onChange(
+                  steps.map((candidate) =>
+                    candidate.key === step.key
+                      ? { ...candidate, text: event.target.value }
+                      : candidate,
+                  ),
+                )
+              }
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t(`${namespace}:steps.remove`)}
+              title={t(`${namespace}:steps.remove`)}
+              onClick={() =>
+                onChange(
+                  steps.filter((candidate) => candidate.key !== step.key),
+                )
+              }
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        ))}
+      </div>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="mt-3"
+        onClick={() =>
+          onChange([...steps, { key: `new-${crypto.randomUUID()}`, text: "" }])
+        }
+      >
+        <Plus data-icon="inline-start" />
+        {t(`${namespace}:steps.add`)}
+      </Button>
+    </section>
+  );
+}
+
+function TagEditor({
+  namespace,
+  tags,
+  onChange,
+}: {
+  namespace: EditorNamespace;
+  tags: string[];
+  onChange: (tags: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const [query, setQuery] = React.useState("");
+  const [open, setOpen] = React.useState(false);
+  const listId = React.useId();
+  const debouncedQuery = useDebouncedValue(query, 150);
+  const queryIsDebouncing = query.trim() !== debouncedQuery.trim();
+  const tagQuery = useQuery({
+    ...api.tags.list.queryOptions({ q: debouncedQuery.trim() || undefined }),
+    enabled: open && !queryIsDebouncing,
+  });
+  const suggestions = (
+    queryIsDebouncing ? [] : (tagQuery.data?.items ?? [])
+  ).filter(
+    (tag) =>
+      !tags.some(
+        (name) =>
+          name.localeCompare(tag.name, undefined, { sensitivity: "accent" }) ===
+          0,
+      ),
+  );
+  const add = (name: string) => {
+    const trimmed = name.trim();
+    if (
+      trimmed === "" ||
+      tags.some(
+        (tag) =>
+          tag.localeCompare(trimmed, undefined, { sensitivity: "accent" }) ===
+          0,
+      )
+    ) {
+      setQuery("");
+      return;
+    }
+    onChange([...tags, trimmed]);
+    setQuery("");
+    setOpen(false);
+  };
+
+  return (
+    <section>
+      <h2 className="text-sm font-semibold text-foreground">
+        {t(`${namespace}:tags.title`)}
+      </h2>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {tags.map((tag) => (
+          <Badge key={tag} variant="outline" className="gap-1 pr-1">
+            {tag}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t(`${namespace}:tags.remove`, { name: tag })}
+              title={t(`${namespace}:tags.remove`, { name: tag })}
+              onClick={() =>
+                onChange(tags.filter((candidate) => candidate !== tag))
+              }
+            >
+              <Minus />
+            </Button>
+          </Badge>
+        ))}
+      </div>
+      <div className="relative mt-3 max-w-md">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          value={query}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-controls={listId}
+          aria-expanded={open}
+          placeholder={t(`${namespace}:tags.placeholder`)}
+          className="pl-8"
+          onFocus={() => setOpen(true)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setOpen(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add(suggestions[0]?.name ?? query);
+            }
+            if (event.key === "Escape") setOpen(false);
+          }}
+        />
+        {open ? (
+          <div
+            id={listId}
+            role="listbox"
+            className="absolute z-20 mt-1 w-full rounded-lg border bg-popover p-1 shadow-md"
+          >
+            {queryIsDebouncing || tagQuery.isFetching ? (
+              <div className="flex items-center gap-2 px-2 py-2 text-sm text-muted-foreground">
+                <LoaderCircle className="size-4 animate-spin" />
+                {t(`${namespace}:tags.add`)}
+              </div>
+            ) : null}
+            {!queryIsDebouncing &&
+            !tagQuery.isFetching &&
+            suggestions.length === 0 ? (
+              <p className="px-2 py-2 text-sm text-muted-foreground">
+                {t(`${namespace}:tags.noMatches`)}
+              </p>
+            ) : null}
+            {suggestions.map((tag) => (
+              <Button
+                key={tag.id}
+                type="button"
+                role="option"
+                variant="ghost"
+                className="h-auto w-full justify-start px-2 py-2 text-left"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => add(tag.name)}
+              >
+                {tag.name}
+              </Button>
+            ))}
+            {query.trim() !== "" ? (
+              <Button
+                type="button"
+                role="option"
+                variant="ghost"
+                className="h-auto w-full justify-start px-2 py-2 text-left text-primary"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => add(query)}
+              >
+                <Plus data-icon="inline-start" />
+                {t(`${namespace}:tags.create`, { name: query.trim() })}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function useDebouncedValue(value: string, delay: number): string {
+  const [debounced, setDebounced] = React.useState(value);
+  React.useEffect(() => {
+    const timeout = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(timeout);
+  }, [delay, value]);
+  return debounced;
+}
+
+export function UnsavedNavigationGuard({
+  isDirty,
+  title,
+  description,
+  stayLabel,
+  leaveLabel,
+}: {
+  isDirty: boolean;
+  title: string;
+  description: string;
+  stayLabel: string;
+  leaveLabel: string;
+}) {
+  const shouldBlock = React.useCallback(() => isDirty, [isDirty]);
+  const blocker = useBlocker({
+    shouldBlockFn: shouldBlock,
+    enableBeforeUnload: isDirty,
+    withResolver: true,
+  });
+  return (
+    <UnsavedChangesDialog
+      open={blocker.status === "blocked"}
+      onStay={() => blocker.reset?.()}
+      onLeave={() => blocker.proceed?.()}
+      onOpenChange={(open) => {
+        if (!open && blocker.status === "blocked") blocker.reset();
+      }}
+      title={title}
+      description={description}
+      stayLabel={stayLabel}
+      leaveLabel={leaveLabel}
+    />
+  );
+}
+
+export function UnsavedChangesDialog({
+  open,
+  onStay,
+  onLeave,
+  onOpenChange,
+  title,
+  description,
+  stayLabel,
+  leaveLabel,
+}: {
+  open: boolean;
+  onStay: () => void;
+  onLeave: () => void;
+  onOpenChange?: (open: boolean) => void;
+  title: string;
+  description: string;
+  stayLabel: string;
+  leaveLabel: string;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={onStay}>{stayLabel}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onLeave}>
+            {leaveLabel}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

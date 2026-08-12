@@ -18,11 +18,9 @@ import type { BlobRange, BlobStore } from "../storage/blob-store.js";
  * resolution (session cookie or capture-scoped API token).
  *
  *   POST /api/upload        multipart (≤25 MB per file, up to 5 files),
- *                           magic-byte-validated, creates ONE import_jobs
- *                           row (input_kind image|video) carrying every
- *                           file as a blob (import_job_blobs) and enqueues
- *                           the first pipeline task atomically;
- *                           returns { importJobId }
+ *                           magic-byte-validated. Default uploads create ONE
+ *                           import_jobs row; `?purpose=recipe-image` stores
+ *                           image blobs only and returns { blobIds }.
  *   GET  /api/blobs/:id     authorised stream, immutable cache headers,
  *                           Range support (video)
  *   GET  /api/blobs/:id/thumb  serves thumb_key when present; 404 when absent
@@ -85,6 +83,10 @@ export async function blobRoutes(
     if (!user) return unauthorized(reply);
     req.log = req.log.child({ userId: user.id });
 
+    const isRecipeImageUpload =
+      String((req.query as Record<string, unknown>).purpose ?? "") ===
+      "recipe-image";
+
     // Multi-photo capture (2dn.10): every part is stored as its own blob;
     // ALL parts must validate before anything is stored or enqueued, so a
     // bad second photo can never leave a half-created job. `files` caps the
@@ -146,6 +148,11 @@ export async function blobRoutes(
         .code(400)
         .send({ error: "cannot mix video and image files in one upload" });
     }
+    if (isRecipeImageUpload && hasVideo) {
+      return reply
+        .code(400)
+        .send({ error: "recipe image uploads must contain images only" });
+    }
 
     // Store all blobs, then create ONE job carrying them all (in order).
     // The blobs are content-addressed: re-uploads dedupe to the same row
@@ -165,13 +172,21 @@ export async function blobRoutes(
         }),
       );
 
+    if (isRecipeImageUpload) {
+      return reply
+        .code(201)
+        .send({ blobIds: stored.map(({ blobId }) => blobId) });
+    }
+
     const createJob = options.createJob ?? createCaptureJob;
     // The capture translate toggle (DESIGN §3, 2dn.10) rides the query
     // string — the multipart body is file parts only, and a mixed
     // field/file body would stall the files() iterator. Absent => true
     // (the pre-toggle uploads and the share-target extension keep the
     // default).
-    const rawTranslate = String((req.query as Record<string, unknown>)["translate"] ?? "1").toLowerCase();
+    const rawTranslate = String(
+      (req.query as Record<string, unknown>)["translate"] ?? "1",
+    ).toLowerCase();
     const translate = !["0", "false", "no", "off"].includes(rawTranslate);
     let importJobId: string;
     try {
@@ -228,21 +243,18 @@ export async function blobRoutes(
     return reply.code(201).send({ importJobId });
   });
 
-  app.get<{ Params: { id: string } }>(
-    "/api/blobs/:id",
-    async (req, reply) => {
-      const { user } = await resolveIdentity(req, reply);
-      if (!user) return unauthorized(reply);
+  app.get<{ Params: { id: string } }>("/api/blobs/:id", async (req, reply) => {
+    const { user } = await resolveIdentity(req, reply);
+    if (!user) return unauthorized(reply);
 
-      const [row] = await db
-        .select()
-        .from(blobs)
-        .where(eq(blobs.id, req.params.id))
-        .limit(1);
-      if (!row) return notFound(reply);
-      return sendBlob(reply, store, row.backendKey, row.size, row.mime, req);
-    },
-  );
+    const [row] = await db
+      .select()
+      .from(blobs)
+      .where(eq(blobs.id, req.params.id))
+      .limit(1);
+    if (!row) return notFound(reply);
+    return sendBlob(reply, store, row.backendKey, row.size, row.mime, req);
+  });
 
   app.get<{ Params: { id: string } }>(
     "/api/blobs/:id/thumb",
@@ -332,10 +344,7 @@ export function parseRange(
 
   const start = Number(startRaw);
   if (!Number.isSafeInteger(start) || start < 0 || start >= size) return null;
-  const end =
-    endRaw === ""
-      ? size - 1
-      : Math.min(Number(endRaw), size - 1);
+  const end = endRaw === "" ? size - 1 : Math.min(Number(endRaw), size - 1);
   if (end < start) return null;
   return { start, end };
 }

@@ -20,6 +20,10 @@ import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppLibraryRouteImport } from './routes/_app/library'
 import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppRecipesRecipeIdRouteImport } from './routes/_app/recipes.$recipeId'
+import { Route as AppRecipesNewRouteImport } from './routes/_app/recipes.new'
+import { Route as AppReviewJobIdRouteImport } from './routes/_app/review.$jobId'
+import { Route as AppRecipesRecipeIdEditRouteImport } from './routes/_app/recipes.$recipeId.edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -75,6 +79,26 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
+const AppRecipesRecipeIdRoute = AppRecipesRecipeIdRouteImport.update({
+  id: '/recipes/$recipeId',
+  path: '/recipes/$recipeId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRecipesNewRoute = AppRecipesNewRouteImport.update({
+  id: '/recipes/new',
+  path: '/recipes/new',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReviewJobIdRoute = AppReviewJobIdRouteImport.update({
+  id: '/review/$jobId',
+  path: '/review/$jobId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRecipesRecipeIdEditRoute = AppRecipesRecipeIdEditRouteImport.update({
+  id: '/edit',
+  path: '/edit',
+  getParentRoute: () => AppRecipesRecipeIdRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -87,6 +111,10 @@ export interface FileRoutesByFullPath {
   '/library': typeof AppLibraryRoute
   '/notifications': typeof AppNotificationsRoute
   '/settings': typeof AppSettingsRoute
+  '/recipes/$recipeId': typeof AppRecipesRecipeIdRouteWithChildren
+  '/recipes/new': typeof AppRecipesNewRoute
+  '/review/$jobId': typeof AppReviewJobIdRoute
+  '/recipes/$recipeId/edit': typeof AppRecipesRecipeIdEditRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -99,6 +127,10 @@ export interface FileRoutesByTo {
   '/library': typeof AppLibraryRoute
   '/notifications': typeof AppNotificationsRoute
   '/settings': typeof AppSettingsRoute
+  '/recipes/$recipeId': typeof AppRecipesRecipeIdRouteWithChildren
+  '/recipes/new': typeof AppRecipesNewRoute
+  '/review/$jobId': typeof AppReviewJobIdRoute
+  '/recipes/$recipeId/edit': typeof AppRecipesRecipeIdEditRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -113,6 +145,10 @@ export interface FileRoutesById {
   '/_app/library': typeof AppLibraryRoute
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/_app/recipes/$recipeId': typeof AppRecipesRecipeIdRouteWithChildren
+  '/_app/recipes/new': typeof AppRecipesNewRoute
+  '/_app/review/$jobId': typeof AppReviewJobIdRoute
+  '/_app/recipes/$recipeId/edit': typeof AppRecipesRecipeIdEditRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -127,6 +163,10 @@ export interface FileRouteTypes {
     | '/library'
     | '/notifications'
     | '/settings'
+    | '/recipes/$recipeId'
+    | '/recipes/new'
+    | '/review/$jobId'
+    | '/recipes/$recipeId/edit'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -139,6 +179,10 @@ export interface FileRouteTypes {
     | '/library'
     | '/notifications'
     | '/settings'
+    | '/recipes/$recipeId'
+    | '/recipes/new'
+    | '/review/$jobId'
+    | '/recipes/$recipeId/edit'
   id:
     | '__root__'
     | '/'
@@ -152,6 +196,10 @@ export interface FileRouteTypes {
     | '/_app/library'
     | '/_app/notifications'
     | '/_app/settings'
+    | '/_app/recipes/$recipeId'
+    | '/_app/recipes/new'
+    | '/_app/review/$jobId'
+    | '/_app/recipes/$recipeId/edit'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -239,8 +287,47 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/recipes/$recipeId': {
+      id: '/_app/recipes/$recipeId'
+      path: '/recipes/$recipeId'
+      fullPath: '/recipes/$recipeId'
+      preLoaderRoute: typeof AppRecipesRecipeIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/recipes/new': {
+      id: '/_app/recipes/new'
+      path: '/recipes/new'
+      fullPath: '/recipes/new'
+      preLoaderRoute: typeof AppRecipesNewRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/review/$jobId': {
+      id: '/_app/review/$jobId'
+      path: '/review/$jobId'
+      fullPath: '/review/$jobId'
+      preLoaderRoute: typeof AppReviewJobIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/recipes/$recipeId/edit': {
+      id: '/_app/recipes/$recipeId/edit'
+      path: '/edit'
+      fullPath: '/recipes/$recipeId/edit'
+      preLoaderRoute: typeof AppRecipesRecipeIdEditRouteImport
+      parentRoute: typeof AppRecipesRecipeIdRoute
+    }
   }
 }
+
+interface AppRecipesRecipeIdRouteChildren {
+  AppRecipesRecipeIdEditRoute: typeof AppRecipesRecipeIdEditRoute
+}
+
+const AppRecipesRecipeIdRouteChildren: AppRecipesRecipeIdRouteChildren = {
+  AppRecipesRecipeIdEditRoute: AppRecipesRecipeIdEditRoute,
+}
+
+const AppRecipesRecipeIdRouteWithChildren =
+  AppRecipesRecipeIdRoute._addFileChildren(AppRecipesRecipeIdRouteChildren)
 
 interface AppRouteChildren {
   AppAdminRoute: typeof AppAdminRoute
@@ -251,6 +338,9 @@ interface AppRouteChildren {
   AppLibraryRoute: typeof AppLibraryRoute
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppRecipesRecipeIdRoute: typeof AppRecipesRecipeIdRouteWithChildren
+  AppRecipesNewRoute: typeof AppRecipesNewRoute
+  AppReviewJobIdRoute: typeof AppReviewJobIdRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -262,6 +352,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppLibraryRoute: AppLibraryRoute,
   AppNotificationsRoute: AppNotificationsRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppRecipesRecipeIdRoute: AppRecipesRecipeIdRouteWithChildren,
+  AppRecipesNewRoute: AppRecipesNewRoute,
+  AppReviewJobIdRoute: AppReviewJobIdRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

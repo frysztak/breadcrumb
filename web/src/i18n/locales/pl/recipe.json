@@ -1,5 +1,131 @@
 {
   "title": "Przepis",
-  "emptyTitle": "Nic tu jeszcze nie ma",
-  "empty": "Widok szczegółów, pełny edytor i układ do druku są w drodze."
+  "notFoundTitle": "Przepis jest niedostępny",
+  "notFound": "Przepis mógł zostać usunięty lub nie masz już do niego dostępu.",
+  "backToLibrary": "Wróć do biblioteki",
+  "fields": {
+    "title": "Tytuł",
+    "servings": "Porcje",
+    "language": "Język przepisu",
+    "notes": "Notatki",
+    "languageEn": "Angielski",
+    "languagePl": "Polski"
+  },
+  "validation": {
+    "servings": "Liczba porcji jest wymagana przed zapisem.",
+    "title": "Dodaj tytuł przed zapisem.",
+    "ingredientText": "Każdy składnik potrzebuje oryginalnego tekstu.",
+    "stepText": "Każdy krok potrzebuje tekstu przed zapisem."
+  },
+  "ingredients": {
+    "title": "Składniki · {count}",
+    "add": "Dodaj składnik",
+    "remove": "Usuń składnik",
+    "quantityMin": "Ilość od",
+    "quantityMax": "Ilość do",
+    "unit": "Jednostka",
+    "noUnit": "Bez jednostki",
+    "food": "Produkt",
+    "prepNote": "Uwagi o przygotowaniu",
+    "rawText": "Oryginalny tekst składnika",
+    "rawTextHint": "Zachowaj oryginalne brzmienie",
+    "noQuantity": "Brak ilości",
+    "unmatched": "Niedopasowany produkt",
+    "ambiguous": "Niejednoznaczny produkt"
+  },
+  "foodPicker": {
+    "placeholder": "Szukaj produktów",
+    "used": "użyto {count}×",
+    "create": "Utwórz produkt „{name}”",
+    "noMatches": "Brak pasujących produktów",
+    "createFailed": "Nie udało się utworzyć produktu. Spróbuj ponownie."
+  },
+  "steps": {
+    "title": "Kroki · {count}",
+    "add": "Dodaj krok",
+    "remove": "Usuń krok",
+    "move": "Przeciągnij, aby zmienić kolejność",
+    "placeholder": "Opisz ten krok"
+  },
+  "tags": {
+    "title": "Tagi",
+    "add": "Dodaj tag",
+    "placeholder": "Znajdź lub dodaj tag",
+    "remove": "Usuń tag „{name}”",
+    "create": "Dodaj „{name}”",
+    "noMatches": "Brak pasujących tagów"
+  },
+  "detail": {
+    "edit": "Edytuj",
+    "archive": "Archiwizuj",
+    "unarchive": "Przywróć z archiwum",
+    "print": "Drukuj",
+    "delete": "Usuń",
+    "actionFailed": "Nie udało się zaktualizować przepisu. Spróbuj ponownie.",
+    "galleryImage": "Zdjęcie galerii {count}",
+    "noImage": "Brak zdjęcia przepisu",
+    "draft": "Szkic",
+    "archived": "Zarchiwizowany",
+    "servings": "Porcje: {count}",
+    "ingredientCount": "{count, plural, one {# składnik} few {# składniki} many {# składników} other {# składnika}}",
+    "added": "Dodano {time}",
+    "addedBy": "Dodano {time} przez {name}",
+    "today": "dzisiaj",
+    "ingredients": "Składniki",
+    "steps": "Przygotowanie",
+    "notes": "Notatki",
+    "source": "Oryginał",
+    "quantitiesAsWritten": "Ilości są zapisane tak, jak podano. W Fazie 1 nie ma skalowania.",
+    "none": "Jeszcze brak.",
+    "checkIngredient": "Odhacz {name}",
+    "checkStep": "Odhacz krok {count}",
+    "unmatched": "Niedopasowany",
+    "noSource": "Dla tego przepisu nie ma dostępnego źródła.",
+    "openSource": "Otwórz oryginalną stronę",
+    "readerText": "Tekst czytnika",
+    "fromPhoto": "Ze zdjęcia",
+    "sourcePhoto": "Oryginalne zdjęcie źródłowe",
+    "keepAwake": "Nie wygaszaj ekranu",
+    "deleteDialog": {
+      "title": "Usunąć ten przepis?",
+      "description": "To trwale usunie „{title}”. Tej czynności nie można cofnąć.",
+      "cancel": "Zachowaj",
+      "confirm": "Usuń przepis"
+    }
+  },
+  "editor": {
+    "title": "Edytuj przepis",
+    "newTitle": "Nowy przepis",
+    "hint": "Zmiany zostaną zapisane dopiero po wybraniu opcji Zapisz przepis.",
+    "save": {
+      "label": "Zapisz przepis",
+      "success": "Przepis zapisany",
+      "failed": "Nie udało się zapisać przepisu. Spróbuj ponownie."
+    },
+    "stale": "Ten przepis zmienił się gdzie indziej podczas edycji. Zapis się powiódł i jest teraz najnowszą wersją.",
+    "unsavedDialog": {
+      "title": "Opuścić bez zapisywania?",
+      "description": "Twoje zmiany nie zostały zapisane.",
+      "leave": "Opuść bez zapisywania",
+      "stay": "Kontynuuj edycję"
+    },
+    "source": {
+      "title": "Oryginalne źródło",
+      "open": "Otwórz oryginalną stronę",
+      "photo": "Oryginalne zdjęcie źródłowe",
+      "none": "Dla tego przepisu nie ma dostępnego źródła."
+    },
+    "images": {
+      "title": "Zdjęcia",
+      "hint": "Wybierz zdjęcie główne i zachowaj dodatkowe zdjęcia w galerii.",
+      "add": "Dodaj zdjęcia",
+      "afterSave": "Najpierw zapisz przepis, aby dodać zdjęcia.",
+      "empty": "Brak zdjęć.",
+      "image": "Zdjęcie przepisu",
+      "main": "Zdjęcie główne",
+      "setMain": "Ustaw główne",
+      "remove": "Usuń zdjęcie",
+      "failed": "Nie udało się zaktualizować zdjęć przepisu. Spróbuj ponownie."
+    }
+  }
 }

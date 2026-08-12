@@ -85,7 +85,10 @@ beforeAll(async () => {
   ({ makeUser } = factories);
   user = await makeUser(db, { email: "jobs-user@example.com" });
   otherUser = await makeUser(db, { email: "jobs-other@example.com" });
-  admin = await makeUser(db, { email: "jobs-admin@example.com", role: "admin" });
+  admin = await makeUser(db, {
+    email: "jobs-admin@example.com",
+    role: "admin",
+  });
   caller = callAs(user, db);
   adminCaller = callAs(admin, db);
 }, 180_000);
@@ -122,6 +125,7 @@ describe("jobs.list (import inbox)", () => {
       id: expect.any(String),
       inputKind: "url",
       inputRef: expect.stringMatching(/^https:\/\/example\.com\/recipe-/),
+      blobId: null,
       status: "failed",
       step: "match_foods",
       lastError: "could not match foods",
@@ -140,6 +144,17 @@ describe("jobs.list (import inbox)", () => {
     expect(items[0]!.step).toBe("match_foods");
   });
 
+  it("counts only the caller's visible jobs needing review", async () => {
+    await insertJob(user.id, { status: "needs_review" });
+    await insertJob(user.id, {
+      status: "needs_review",
+      dismissedAt: new Date(),
+    });
+    await insertJob(otherUser.id, { status: "needs_review" });
+
+    await expect(caller.jobs.needsReviewCount()).resolves.toBe(1);
+  });
+
   it("paginates with a stable cursor (newest first, gapless)", async () => {
     const page1 = await caller.jobs.list({ limit: 2 });
     expect(page1.items).toHaveLength(2);
@@ -150,7 +165,10 @@ describe("jobs.list (import inbox)", () => {
 
     // Page 2 resumes AFTER the cursor row (the last item of page 1), so
     // only the oldest job remains.
-    const page2 = await caller.jobs.list({ cursor: page1.nextCursor!, limit: 2 });
+    const page2 = await caller.jobs.list({
+      cursor: page1.nextCursor!,
+      limit: 2,
+    });
     expect(page2.items.map((i) => i.createdAt.toISOString())).toEqual([
       BASE.toISOString(),
     ]);
@@ -242,7 +260,12 @@ describe("jobs.retry", () => {
   });
 
   it("refuses to retry a job that is not failed", async () => {
-    for (const status of ["queued", "running", "needs_review", "done"] as const) {
+    for (const status of [
+      "queued",
+      "running",
+      "needs_review",
+      "done",
+    ] as const) {
       const job = await insertJob(user.id, { status });
       await expect(caller.jobs.retry({ id: job.id })).rejects.toMatchObject({
         code: "CONFLICT",
@@ -325,8 +348,10 @@ describe("jobs.dismiss", () => {
 
   it("cannot dismiss another user's job", async () => {
     const foreign = await insertJob(otherUser.id, { status: "failed" });
-    await expect(caller.jobs.dismiss({ id: foreign.id })).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
+    await expect(caller.jobs.dismiss({ id: foreign.id })).rejects.toMatchObject(
+      {
+        code: "NOT_FOUND",
+      },
+    );
   });
 });

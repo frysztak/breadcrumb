@@ -55,7 +55,10 @@ const JPEG = Buffer.from(
     "3f00d2cf20ffd9",
   "hex",
 );
-const EXE = Buffer.from("4d5a90000300000004000000ffff0000b8000000000000004000000000000000", "hex");
+const EXE = Buffer.from(
+  "4d5a90000300000004000000ffff0000b8000000000000004000000000000000",
+  "hex",
+);
 const MP4 = Buffer.from(
   "000000186674797069736f6d0000020069736f6d69736f32617663316d7064",
   "hex",
@@ -105,7 +108,11 @@ afterAll(async () => {
 
 const BOUNDARY = "----breadcrumb-test-boundary";
 
-function multipartBody(data: Buffer, filename: string, contentType: string): Buffer {
+function multipartBody(
+  data: Buffer,
+  filename: string,
+  contentType: string,
+): Buffer {
   return Buffer.concat([
     Buffer.from(
       `--${BOUNDARY}\r\n` +
@@ -118,7 +125,9 @@ function multipartBody(data: Buffer, filename: string, contentType: string): Buf
 }
 
 /** Multipart body with several file parts (multi-photo capture, 2dn.10). */
-function multipartBodyMany(parts: { data: Buffer; filename: string; contentType: string }[]): Buffer {
+function multipartBodyMany(
+  parts: { data: Buffer; filename: string; contentType: string }[],
+): Buffer {
   const chunks: Buffer[] = [];
   for (const part of parts) {
     chunks.push(
@@ -200,7 +209,12 @@ describe("POST /api/upload (raz.11)", () => {
     const userId = await insertUser("uploader@example.com");
     const { token } = await createSession(userId);
 
-    const res = await upload(PNG, "photo.png", "image/png", `${COOKIE_NAME}=${token}`);
+    const res = await upload(
+      PNG,
+      "photo.png",
+      "image/png",
+      `${COOKIE_NAME}=${token}`,
+    );
     expect(res.statusCode).toBe(201);
     const { importJobId } = res.json() as { importJobId: string };
 
@@ -227,11 +241,48 @@ describe("POST /api/upload (raz.11)", () => {
     });
   });
 
+  it("stores recipe image blobs without creating an import job", async () => {
+    const userId = await insertUser("recipe-image@example.com");
+    const { token } = await createSession(userId);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/upload?purpose=recipe-image",
+      payload: multipartBodyMany([
+        { data: PNG, filename: "hero.png", contentType: "image/png" },
+        { data: JPEG, filename: "gallery.jpg", contentType: "image/jpeg" },
+      ]),
+      headers: {
+        "content-type": `multipart/form-data; boundary=${BOUNDARY}`,
+        cookie: `${COOKIE_NAME}=${token}`,
+      },
+    });
+
+    expect(res.statusCode, `body: ${res.body}`).toBe(201);
+    const { blobIds } = res.json() as { blobIds: string[] };
+    expect(blobIds).toHaveLength(2);
+    const jobs = await db
+      .select({ id: schema.importJobs.id })
+      .from(schema.importJobs)
+      .where(eq(schema.importJobs.createdByUserId, userId));
+    expect(jobs).toHaveLength(0);
+    const stored = await db
+      .select({ id: schema.blobs.id })
+      .from(schema.blobs)
+      .where(eq(schema.blobs.id, blobIds[0]!));
+    expect(stored).toHaveLength(1);
+  });
+
   it("queues the fetch task for an image import (acceptance: blob_id + vision_extract enqueued)", async () => {
     const userId = await insertUser("queue@example.com");
     const { token } = await createSession(userId);
 
-    const res = await upload(PNG, "vision.png", "image/png", `${COOKIE_NAME}=${token}`);
+    const res = await upload(
+      PNG,
+      "vision.png",
+      "image/png",
+      `${COOKIE_NAME}=${token}`,
+    );
     expect(res.statusCode).toBe(201);
     const { importJobId } = res.json() as { importJobId: string };
 
@@ -248,7 +299,8 @@ describe("POST /api/upload (raz.11)", () => {
   it("accepts a capture-scoped API token instead of a session", async () => {
     const userId = await insertUser("token-user@example.com");
     const apiToken = randomBytes(32).toString("base64url");
-    const { sha256Hex: hash } = await import("../../src/domain/auth/sessions.js");
+    const { sha256Hex: hash } =
+      await import("../../src/domain/auth/sessions.js");
     await db.insert(schema.apiTokens).values({
       userId,
       tokenHash: hash(apiToken),
@@ -256,7 +308,13 @@ describe("POST /api/upload (raz.11)", () => {
       scope: "capture",
     });
 
-    const res = await upload(PNG, "token.png", "image/png", undefined, apiToken);
+    const res = await upload(
+      PNG,
+      "token.png",
+      "image/png",
+      undefined,
+      apiToken,
+    );
     expect(res.statusCode).toBe(201);
   });
 
@@ -280,7 +338,12 @@ describe("POST /api/upload (raz.11)", () => {
     const userId = await insertUser("evil@example.com");
     const { token } = await createSession(userId);
 
-    const res = await upload(EXE, "innocent.jpg", "image/jpeg", `${COOKIE_NAME}=${token}`);
+    const res = await upload(
+      EXE,
+      "innocent.jpg",
+      "image/jpeg",
+      `${COOKIE_NAME}=${token}`,
+    );
     expect(res.statusCode).toBe(400);
     expect(String(res.body)).toContain("content type");
   });
@@ -468,7 +531,12 @@ describe("POST /api/upload (raz.11)", () => {
     // magic-byte stage, so start from a real png and pad it — the size limit
     // fires before the sniff check.
     const oversized = Buffer.concat([PNG, randomBytes(25 * 1024 * 1024)]);
-    const res = await upload(oversized, "huge.png", "image/png", `${COOKIE_NAME}=${token}`);
+    const res = await upload(
+      oversized,
+      "huge.png",
+      "image/png",
+      `${COOKIE_NAME}=${token}`,
+    );
     expect(res.statusCode).toBe(413);
   });
 
@@ -476,7 +544,12 @@ describe("POST /api/upload (raz.11)", () => {
     const userId = await insertUser("video@example.com");
     const { token } = await createSession(userId);
 
-    const res = await upload(MP4, "clip.mp4", "video/mp4", `${COOKIE_NAME}=${token}`);
+    const res = await upload(
+      MP4,
+      "clip.mp4",
+      "video/mp4",
+      `${COOKIE_NAME}=${token}`,
+    );
     expect(res.statusCode).toBe(201);
     const { importJobId } = res.json() as { importJobId: string };
     const [job] = await db
@@ -537,7 +610,12 @@ describe("GET /api/blobs/:id (raz.11)", () => {
     const userId = await insertUser("reader@example.com");
     const { token } = await createSession(userId);
     const cookieHeader = `${COOKIE_NAME}=${token}`;
-    const { blobId, sha256 } = await uploadPng(cookieHeader, JPEG, "photo.jpg", "image/jpeg");
+    const { blobId, sha256 } = await uploadPng(
+      cookieHeader,
+      JPEG,
+      "photo.jpg",
+      "image/jpeg",
+    );
 
     const res = await app.inject({
       method: "GET",
@@ -547,7 +625,9 @@ describe("GET /api/blobs/:id (raz.11)", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toBe("image/jpeg");
-    expect(res.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+    expect(res.headers["cache-control"]).toBe(
+      "private, max-age=31536000, immutable",
+    );
     expect(res.headers["accept-ranges"]).toBe("bytes");
     expect(sha256Hex(res.rawPayload)).toBe(sha256);
   });
@@ -556,7 +636,12 @@ describe("GET /api/blobs/:id (raz.11)", () => {
     const userId = await insertUser("range@example.com");
     const { token } = await createSession(userId);
     const cookieHeader = `${COOKIE_NAME}=${token}`;
-    const { blobId } = await uploadPng(cookieHeader, JPEG, "photo.jpg", "image/jpeg");
+    const { blobId } = await uploadPng(
+      cookieHeader,
+      JPEG,
+      "photo.jpg",
+      "image/jpeg",
+    );
 
     const res = await app.inject({
       method: "GET",

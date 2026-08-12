@@ -57,7 +57,9 @@ function doc(overrides: Partial<RecipeInput> = {}): RecipeInput {
     state: "draft",
     tags: [],
     steps: [{ position: 1, text: "Preheat the oven" }],
-    ingredients: [{ position: 1, rawText: "2 cups flour", matchState: "unmatched" }],
+    ingredients: [
+      { position: 1, rawText: "2 cups flour", matchState: "unmatched" },
+    ],
     ...overrides,
   };
 }
@@ -110,11 +112,22 @@ describe("recipes.create + byId round-trip (acceptance)", () => {
           { position: 2, text: "Add sausage" },
         ],
         ingredients: [
-          { position: 1, rawText: "200 g kielbasa", quantityMin: "200", unit: "g", foodId: food.id, matchState: "matched" },
+          {
+            position: 1,
+            rawText: "200 g kielbasa",
+            quantityMin: "200",
+            unit: "g",
+            foodId: food.id,
+            matchState: "matched",
+          },
           // "to taste": BOTH quantities NULL — must persist (raz.16 rule).
           { position: 2, rawText: "salt to taste", matchState: "unmatched" },
           // Unmatched food: food_id NULL + match_state unmatched — persists.
-          { position: 3, rawText: "some mystery ingredient", matchState: "unmatched" },
+          {
+            position: 3,
+            rawText: "some mystery ingredient",
+            matchState: "unmatched",
+          },
         ],
       }),
     );
@@ -128,6 +141,8 @@ describe("recipes.create + byId round-trip (acceptance)", () => {
       version: 1,
       tags: [{ id: expect.any(String), name: "Obiad" }],
       authorUserId: user.id,
+      authorDisplayName: user.displayName,
+      importedByDisplayName: null,
       mainImageThumbUrl: null,
     });
     expect(created.steps.map((s) => s.text)).toEqual([
@@ -173,7 +188,11 @@ describe("tag resolution (acceptance)", () => {
     await caller.recipes.create(doc({ tags: [" obiad "], title: "Second" }));
 
     const rows = await db
-      .select({ id: schema.tags.id, name: schema.tags.name, normalisedName: schema.tags.normalisedName })
+      .select({
+        id: schema.tags.id,
+        name: schema.tags.name,
+        normalisedName: schema.tags.normalisedName,
+      })
       .from(schema.tags);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ name: "Obiad", normalisedName: "obiad" });
@@ -192,7 +211,10 @@ describe("tag resolution (acceptance)", () => {
       .select({ normalisedName: schema.tags.normalisedName })
       .from(schema.tags)
       .orderBy(schema.tags.normalisedName);
-    expect(rows.map((r) => r.normalisedName)).toEqual(["gluten-free", "sniadanie"]);
+    expect(rows.map((r) => r.normalisedName)).toEqual([
+      "gluten-free",
+      "sniadanie",
+    ]);
   });
 });
 
@@ -264,7 +286,10 @@ describe("recipes.list (acceptance: keyset + stable)", () => {
     const byTag = await caller.recipes.list({ tagIds: [tag!.id] });
     expect(byTag.items.map((i) => i.id)).toEqual([t1.id]);
 
-    const byTagAndQ = await caller.recipes.list({ q: "stew", tagIds: [tag!.id] });
+    const byTagAndQ = await caller.recipes.list({
+      q: "stew",
+      tagIds: [tag!.id],
+    });
     expect(byTagAndQ.items).toEqual([]);
   });
 
@@ -276,8 +301,14 @@ describe("recipes.list (acceptance: keyset + stable)", () => {
       .insert(schema.blobs)
       .values(uniqueBlob({ thumbKey: "t/thumb-1" }))
       .returning();
-    const image = await caller.recipes.addImage({ id: created.id, blobId: blob!.id });
-    await caller.recipes.setMainImage({ id: created.id, recipeImageId: image.image!.id });
+    const image = await caller.recipes.addImage({
+      id: created.id,
+      blobId: blob!.id,
+    });
+    await caller.recipes.setMainImage({
+      id: created.id,
+      recipeImageId: image.image!.id,
+    });
 
     const { items } = await caller.recipes.list({});
     const card = items.find((i) => i.id === created.id)!;
@@ -354,7 +385,9 @@ describe("recipes.update (LAST-WRITE-WINS)", () => {
     const created = await caller.recipes.create(
       doc({
         steps: [{ position: 1, text: "Old step" }],
-        ingredients: [{ position: 1, rawText: "old line", matchState: "unmatched" }],
+        ingredients: [
+          { position: 1, rawText: "old line", matchState: "unmatched" },
+        ],
       }),
     );
     const updated = await caller.recipes.update({
@@ -366,14 +399,21 @@ describe("recipes.update (LAST-WRITE-WINS)", () => {
           { position: 1, text: "New step 1" },
           { position: 2, text: "New step 2" },
         ],
-        ingredients: [{ position: 1, rawText: "new line", matchState: "unmatched" }],
+        ingredients: [
+          { position: 1, rawText: "new line", matchState: "unmatched" },
+        ],
         tags: ["new-tag"],
       }),
     });
 
     expect(updated.recipe.title).toBe("Rewritten");
-    expect(updated.recipe.steps.map((s) => s.text)).toEqual(["New step 1", "New step 2"]);
-    expect(updated.recipe.ingredientLines.map((l) => l.rawText)).toEqual(["new line"]);
+    expect(updated.recipe.steps.map((s) => s.text)).toEqual([
+      "New step 1",
+      "New step 2",
+    ]);
+    expect(updated.recipe.ingredientLines.map((l) => l.rawText)).toEqual([
+      "new line",
+    ]);
     expect(updated.recipe.tags.map((t) => t.name)).toEqual(["new-tag"]);
   });
 });
@@ -383,7 +423,10 @@ describe("recipes.archive / delete / images", () => {
     const created = await caller.recipes.create(doc({}));
     await caller.recipes.archive({ id: created.id });
     let [row] = await db
-      .select({ archivedAt: schema.recipes.archivedAt, version: schema.recipes.version })
+      .select({
+        archivedAt: schema.recipes.archivedAt,
+        version: schema.recipes.version,
+      })
       .from(schema.recipes)
       .where(eq(schema.recipes.id, created.id));
     expect(row!.archivedAt).not.toBeNull();
@@ -391,7 +434,10 @@ describe("recipes.archive / delete / images", () => {
 
     await caller.recipes.unarchive({ id: created.id });
     [row] = await db
-      .select({ archivedAt: schema.recipes.archivedAt, version: schema.recipes.version })
+      .select({
+        archivedAt: schema.recipes.archivedAt,
+        version: schema.recipes.version,
+      })
       .from(schema.recipes)
       .where(eq(schema.recipes.id, created.id));
     expect(row!.archivedAt).toBeNull();
@@ -401,7 +447,9 @@ describe("recipes.archive / delete / images", () => {
   it("delete is admin-or-importer only; author-only is FORBIDDEN", async () => {
     // Manually authored recipe: the author is NEITHER admin nor importer.
     const manual = await caller.recipes.create(doc({}));
-    await expect(caller.recipes.delete({ id: manual.id })).rejects.toMatchObject({
+    await expect(
+      caller.recipes.delete({ id: manual.id }),
+    ).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
 
@@ -432,18 +480,30 @@ describe("recipes.archive / delete / images", () => {
     const [b1] = await db.insert(schema.blobs).values(uniqueBlob()).returning();
     const [b2] = await db.insert(schema.blobs).values(uniqueBlob()).returning();
 
-    const first = await caller.recipes.addImage({ id: created.id, blobId: b1!.id });
+    const first = await caller.recipes.addImage({
+      id: created.id,
+      blobId: b1!.id,
+    });
     expect(first.image).toMatchObject({ position: 0 });
-    const second = await caller.recipes.addImage({ id: created.id, blobId: b2!.id });
+    const second = await caller.recipes.addImage({
+      id: created.id,
+      blobId: b2!.id,
+    });
     expect(second.image).toMatchObject({ position: 1 });
 
     // An image that belongs to another recipe is NOT_FOUND for setMainImage.
     const other = await caller.recipes.create(doc({}));
     await expect(
-      caller.recipes.setMainImage({ id: other.id, recipeImageId: second.image!.id }),
+      caller.recipes.setMainImage({
+        id: other.id,
+        recipeImageId: second.image!.id,
+      }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-    await caller.recipes.setMainImage({ id: created.id, recipeImageId: first.image!.id });
+    await caller.recipes.setMainImage({
+      id: created.id,
+      recipeImageId: first.image!.id,
+    });
     let [row] = await db
       .select({ mainImageId: schema.recipes.mainImageId })
       .from(schema.recipes)
@@ -457,6 +517,54 @@ describe("recipes.archive / delete / images", () => {
       .from(schema.recipes)
       .where(eq(schema.recipes.id, created.id));
     expect(row!.mainImageId).toBeNull();
+  });
+
+  it("adds a batch atomically and makes its first image main", async () => {
+    const created = await caller.recipes.create(doc({}));
+    const [valid] = await db
+      .insert(schema.blobs)
+      .values(uniqueBlob())
+      .returning();
+    const [invalid] = await db
+      .insert(schema.blobs)
+      .values(uniqueBlob({ mime: "video/mp4" }))
+      .returning();
+
+    await expect(
+      caller.recipes.addImages({
+        id: created.id,
+        blobIds: [valid!.id, invalid!.id],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    let images = await db
+      .select()
+      .from(schema.recipeImages)
+      .where(eq(schema.recipeImages.recipeId, created.id));
+    expect(images).toHaveLength(0);
+
+    const [second] = await db
+      .insert(schema.blobs)
+      .values(uniqueBlob())
+      .returning();
+    const result = await caller.recipes.addImages({
+      id: created.id,
+      blobIds: [valid!.id, second!.id],
+    });
+    expect(result.images.map((image) => image.position)).toEqual([0, 1]);
+    const [recipe] = await db
+      .select({
+        mainImageId: schema.recipes.mainImageId,
+        version: schema.recipes.version,
+      })
+      .from(schema.recipes)
+      .where(eq(schema.recipes.id, created.id));
+    expect(recipe).toEqual({ mainImageId: result.images[0]!.id, version: 2 });
+
+    images = await db
+      .select()
+      .from(schema.recipeImages)
+      .where(eq(schema.recipeImages.recipeId, created.id));
+    expect(images).toHaveLength(2);
   });
 
   it("addImage assigns unique positions and bumps version per add (atomic under the recipe lock)", async () => {
@@ -473,7 +581,10 @@ describe("recipes.archive / delete / images", () => {
 
     await caller.recipes.addImage({ id: created.id, blobId: b1!.id });
     await caller.recipes.addImage({ id: created.id, blobId: b2!.id });
-    const third = await caller.recipes.addImage({ id: created.id, blobId: b3!.id });
+    const third = await caller.recipes.addImage({
+      id: created.id,
+      blobId: b3!.id,
+    });
     expect(third.image!.position).toBe(2);
 
     const rows = await db

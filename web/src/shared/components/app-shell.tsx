@@ -12,7 +12,6 @@ import { api } from "@/trpc/client";
 import { useAuth } from "@/features/auth/use-auth";
 import { NAV_SECTIONS, type NavItem } from "@/shared/lib/nav";
 import { queryClient } from "@/shared/lib/query-client";
-import { useUiStore } from "@/shared/lib/ui-store";
 import { useEventStream } from "@/shared/hooks/use-event-stream";
 import { Avatar, AvatarFallback } from "@/shared/components/ui/avatar";
 import { Badge } from "@/shared/components/ui/badge";
@@ -46,7 +45,7 @@ function Wordmark() {
   );
 }
 
-function NavEntry({ item, unread }: { item: NavItem; unread: number }) {
+function NavEntry({ item, badgeCount }: { item: NavItem; badgeCount: number }) {
   const { t } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const Icon = item.icon;
@@ -61,9 +60,16 @@ function NavEntry({ item, unread }: { item: NavItem; unread: number }) {
         <Icon />
         <span>{label}</span>
       </SidebarMenuButton>
-      {item.to === "/notifications" && unread > 0 ? (
-        <SidebarMenuBadge title={t("common:unreadCount", { count: unread })}>
-          {unread}
+      {(item.to === "/notifications" || item.to === "/inbox") &&
+      badgeCount > 0 ? (
+        <SidebarMenuBadge
+          title={
+            item.to === "/inbox"
+              ? t("inbox:badge", { count: badgeCount })
+              : t("common:unreadCount", { count: badgeCount })
+          }
+        >
+          {badgeCount}
         </SidebarMenuBadge>
       ) : null}
     </SidebarMenuItem>
@@ -74,9 +80,15 @@ function SidebarNav() {
   const { t } = useTranslation();
   const router = useRouter();
   const { user } = useAuth();
-  // Read once, not per NavEntry: each useUiStore selector re-renders its
-  // component on bumpUnread, and only /notifications renders a badge.
-  const unread = useUiStore((s) => s.unreadNotifications);
+  // Both numbers come from the server, not local increments: opening another
+  // tab or receiving an SSE replay cannot drift the rail badge. The event
+  // stream invalidates these query keys without introducing polling.
+  const { data: unread = 0 } = useQuery(
+    api.notifications.unreadCount.queryOptions(),
+  );
+  const { data: needsReview = 0 } = useQuery(
+    api.jobs.needsReviewCount.queryOptions(),
+  );
   const logout = useMutation(
     api.auth.logout.mutationOptions({
       onSuccess: () => {
@@ -99,6 +111,7 @@ function SidebarNav() {
 
   return (
     <Sidebar
+      data-print-chrome
       collapsible="none"
       className="border-r border-sidebar-border bg-sidebar"
     >
@@ -121,7 +134,17 @@ function SidebarNav() {
               {section.items
                 .filter((item) => !item.adminOnly || user?.role === "admin")
                 .map((item) => (
-                  <NavEntry key={item.to} item={item} unread={unread} />
+                  <NavEntry
+                    key={item.to}
+                    item={item}
+                    badgeCount={
+                      item.to === "/inbox"
+                        ? needsReview + unread
+                        : item.to === "/notifications"
+                          ? unread
+                          : 0
+                    }
+                  />
                 ))}
             </SidebarMenu>
           </SidebarGroup>

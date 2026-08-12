@@ -11,6 +11,7 @@ import {
   sources,
   steps,
   tags,
+  users,
   type Source,
 } from "../../db/schema/index.js";
 
@@ -30,7 +31,9 @@ export interface FullRecipe {
   notes: string | null;
   state: "draft" | "reviewed";
   authorUserId: string | null;
+  authorDisplayName: string | null;
   importedByUserId: string | null;
+  importedByDisplayName: string | null;
   mainImageId: string | null;
   archivedAt: Date | null;
   version: number;
@@ -86,57 +89,78 @@ export async function loadRecipe(
           .where(eq(recipeImages.id, recipe.mainImageId))
           .limit(1);
 
-  const [tagRows, stepRows, lineRows, imageRows, sourceRows] =
-    await Promise.all([
-      db
-        .select({ id: tags.id, name: tags.name })
-        .from(recipeTags)
-        .innerJoin(tags, eq(tags.id, recipeTags.tagId))
-        .where(eq(recipeTags.recipeId, recipeId))
-        .orderBy(tags.name),
-      db
-        .select()
-        .from(steps)
-        .where(eq(steps.recipeId, recipeId))
-        .orderBy(asc(steps.position)),
-      db
-        .select({
-          id: ingredientLines.id,
-          position: ingredientLines.position,
-          quantityMin: ingredientLines.quantityMin,
-          quantityMax: ingredientLines.quantityMax,
-          quantityRaw: ingredientLines.quantityRaw,
-          unit: ingredientLines.unit,
-          foodId: ingredientLines.foodId,
-          prepNote: ingredientLines.prepNote,
-          rawText: ingredientLines.rawText,
-          matchState: ingredientLines.matchState,
-          foodName: foods.displayName,
-        })
-        .from(ingredientLines)
-        .leftJoin(foods, eq(foods.id, ingredientLines.foodId))
-        .where(eq(ingredientLines.recipeId, recipeId))
-        .orderBy(asc(ingredientLines.position)),
-      db
-        .select({
-          id: recipeImages.id,
-          blobId: recipeImages.blobId,
-          position: recipeImages.position,
-          thumbKey: blobs.thumbKey,
-        })
-        .from(recipeImages)
-        .leftJoin(blobs, eq(blobs.id, recipeImages.blobId))
-        .where(eq(recipeImages.recipeId, recipeId))
-        .orderBy(asc(recipeImages.position)),
-      db
-        .select()
-        .from(sources)
-        .where(eq(sources.recipeId, recipeId))
-        .orderBy(asc(sources.capturedAt)),
-    ]);
+  const userName = async (userId: string | null): Promise<string | null> => {
+    if (userId === null) return null;
+    const [user] = await db
+      .select({ displayName: users.displayName })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return user?.displayName ?? null;
+  };
+
+  const [
+    tagRows,
+    stepRows,
+    lineRows,
+    imageRows,
+    sourceRows,
+    authorDisplayName,
+    importedByDisplayName,
+  ] = await Promise.all([
+    db
+      .select({ id: tags.id, name: tags.name })
+      .from(recipeTags)
+      .innerJoin(tags, eq(tags.id, recipeTags.tagId))
+      .where(eq(recipeTags.recipeId, recipeId))
+      .orderBy(tags.name),
+    db
+      .select()
+      .from(steps)
+      .where(eq(steps.recipeId, recipeId))
+      .orderBy(asc(steps.position)),
+    db
+      .select({
+        id: ingredientLines.id,
+        position: ingredientLines.position,
+        quantityMin: ingredientLines.quantityMin,
+        quantityMax: ingredientLines.quantityMax,
+        quantityRaw: ingredientLines.quantityRaw,
+        unit: ingredientLines.unit,
+        foodId: ingredientLines.foodId,
+        prepNote: ingredientLines.prepNote,
+        rawText: ingredientLines.rawText,
+        matchState: ingredientLines.matchState,
+        foodName: foods.displayName,
+      })
+      .from(ingredientLines)
+      .leftJoin(foods, eq(foods.id, ingredientLines.foodId))
+      .where(eq(ingredientLines.recipeId, recipeId))
+      .orderBy(asc(ingredientLines.position)),
+    db
+      .select({
+        id: recipeImages.id,
+        blobId: recipeImages.blobId,
+        position: recipeImages.position,
+        thumbKey: blobs.thumbKey,
+      })
+      .from(recipeImages)
+      .leftJoin(blobs, eq(blobs.id, recipeImages.blobId))
+      .where(eq(recipeImages.recipeId, recipeId))
+      .orderBy(asc(recipeImages.position)),
+    db
+      .select()
+      .from(sources)
+      .where(eq(sources.recipeId, recipeId))
+      .orderBy(asc(sources.capturedAt)),
+    userName(recipe.authorUserId),
+    userName(recipe.importedByUserId),
+  ]);
 
   return {
     ...recipe,
+    authorDisplayName,
+    importedByDisplayName,
     mainImageThumbUrl:
       mainThumb[0] !== undefined && mainThumb[0].thumbKey !== null
         ? `/api/blobs/${mainThumb[0].blobId}/thumb`
