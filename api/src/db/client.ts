@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 
 import { config } from "../config.js";
+import { logger } from "../logger.js";
 import * as schema from "./schema/index.js";
 
 /**
@@ -12,6 +13,20 @@ import * as schema from "./schema/index.js";
 export const pool = new Pool({
   connectionString: config.DATABASE_URL,
   max: config.DATABASE_POOL_MAX,
+});
+
+// Idle-client error handlers (graphile-worker PEH). pg surfaces connection
+// losses on idle clients as 'error' events; with no listener Node would
+// crash the process, and graphile-worker would install a silent no-op in
+// our place when handed this pool. Log through pino so the same sink and
+// LOG_LEVEL filter cover postgres errors too.
+pool.on("error", (err) => {
+  logger.error({ err }, "postgres pool idle client error");
+});
+pool.on("connect", (client) => {
+  client.on("error", (err) => {
+    logger.error({ err }, "postgres client error (checked out, idle)");
+  });
 });
 
 export const db = drizzle(pool, { schema });

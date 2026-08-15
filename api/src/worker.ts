@@ -1,4 +1,9 @@
-import { run } from "graphile-worker";
+import {
+  Logger,
+  run,
+  type LogFunctionFactory,
+  type LogLevel,
+} from "graphile-worker";
 
 import { configForLog } from "./config.js";
 import { pool } from "./db/client.js";
@@ -6,6 +11,28 @@ import { runMigrations } from "./db/migrate.js";
 import { taskList } from "./jobs/index.js";
 import "./jobs/tasks/index.js"; // registers the real task handlers
 import { logger } from "./logger.js";
+
+/**
+ * graphile-worker → pino adapter. Its default logger writes raw
+ * `[core] INFO: …` console lines outside our sink; routing through pino
+ * gives one formatting story (pretty in dev, JSON in prod) and one level
+ * filter (LOG_LEVEL). graphile levels are error/warning/info/debug; meta
+ * is dropped, same as graphile's own console factory (messages already
+ * embed job id, task, duration, and error text). Methods are .bind()'d:
+ * pino's loggers rely on `this`.
+ */
+const sink: Record<LogLevel, (msg: string) => void> = {
+  error: logger.error.bind(logger),
+  warning: logger.warn.bind(logger),
+  info: logger.info.bind(logger),
+  debug: logger.debug.bind(logger),
+};
+
+const workerLogFactory: LogFunctionFactory = () => (level, message) => {
+  sink[level](message);
+};
+
+const workerLogger = new Logger(workerLogFactory);
 
 // Second entrypoint (breadcrumb-raz.12). Same boot sequence as the API —
 // config, migrations (our tables AND graphile_worker.*) — then a
@@ -32,6 +59,7 @@ try {
     concurrency: 5,
     pollInterval: 1000,
     taskList: taskList(),
+    logger: workerLogger,
   });
   logger.info("worker started (concurrency 5, pollInterval 1000ms)");
 

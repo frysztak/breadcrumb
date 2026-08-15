@@ -6,7 +6,11 @@ import cookie from "@fastify/cookie";
 import proxy, { type FastifyHttpProxyOptions } from "@fastify/http-proxy";
 import fastifyStatic from "@fastify/static";
 import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
-import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import Fastify, {
+  LogController,
+  type FastifyReply,
+  type FastifyRequest,
+} from "fastify";
 
 import { config, configForLog } from "./config.js";
 import { createContext } from "./context.js";
@@ -68,7 +72,28 @@ const app = Fastify({
   // logs go through the same sink and formatter.
   loggerInstance: logger,
   genReqId: () => randomUUID(),
+  // Dev: everything non-API proxies to Vite (T11), so Fastify's per-request
+  // logs would flood the terminal with one long line per page asset / HMR
+  // event. Suppress the built-in lines via LogController (FSTDEP023: the
+  // top-level disableRequestLogging option is deprecated, removed in
+  // fastify@6) and re-add a one-line summary for API traffic only (the
+  // onResponse hook below); web traffic is visible in Vite's output.
+  // Prod keeps full built-in request logging.
+  logController: new LogController({
+    disableRequestLogging: isDev ? () => true : false,
+  }),
 });
+
+if (isDev) {
+  app.addHook("onResponse", async (req, reply) => {
+    if (req.url.startsWith("/api/") || req.url.startsWith("/trpc/")) {
+      req.log.info(
+        { statusCode: reply.statusCode, ms: reply.elapsedTime },
+        `${req.method} ${req.url}`,
+      );
+    }
+  });
+}
 
 await app.register(cookie);
 
