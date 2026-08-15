@@ -5,6 +5,7 @@ import "./noop.js";
 import "./food-canonicalise.js";
 import "./fetch.js";
 import "./structure.js";
+import "./parse-ingredients.js";
 import "./embed.js";
 import "./dedupe.js";
 import "./imports.js"; // remaining foundation pipeline stubs (raz.13)

@@ -71,6 +71,10 @@ beforeAll(async () => {
   ({ makeUser } = await import("../harness/factories.js"));
   ({ structureImport, truncateReaderText } =
     await import("../../src/jobs/tasks/structure.js"));
+  // structure chains to imports.parse_ingredients inside its transaction;
+  // the real task registers itself in its own module (2dn.6) — import it so
+  // the registry knows the name.
+  await import("../../src/jobs/tasks/parse-ingredients.js");
 }, 180_000);
 
 describe("imports.structure", () => {

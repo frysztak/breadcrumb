@@ -1,0 +1,1 @@
+ALTER TABLE "ingredient_lines" ADD COLUMN "food_text" text;

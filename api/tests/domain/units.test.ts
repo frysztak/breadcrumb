@@ -23,6 +23,16 @@ describe("resolveUnit", () => {
     expect(resolveUnit("ząbków", "pl")).toBe("pl_zabek"); // genitive plural
   });
 
+  it("resolves Polish metric abbreviations — the dominant written form in recipes (2dn.6 review #2)", () => {
+    expect(resolveUnit("g", "pl")).toBe("pl_g");
+    expect(resolveUnit("kg", "pl")).toBe("pl_kg");
+    expect(resolveUnit("ml", "pl")).toBe("pl_ml");
+    expect(resolveUnit("l", "pl")).toBe("pl_l");
+    expect(resolveUnit("dag", "pl")).toBe("pl_dag"); // literal alias, unchanged
+    // Abbreviations stay scoped: "g" in pl resolves to pl_g, never the EN code.
+    expect(resolveUnit("g", "pl")).not.toBe("g");
+  });
+
   it("normalizes whitespace and trailing periods", () => {
     expect(resolveUnit("  tbsp. ", "en")).toBe("tbsp");
     expect(resolveUnit("2 tbsp", "en")).toBeNull(); // quantity is not part of the unit

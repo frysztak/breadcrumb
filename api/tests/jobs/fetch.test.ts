@@ -245,12 +245,55 @@ beforeAll(async () => {
   ({ db, pool } = await import("../../src/db/client.js"));
   const { runMigrations } = await import("../../src/db/migrate.js");
   await runMigrations();
+  // The pipeline's parse_ingredients step writes unit codes into
+  // ingredient_lines.unit (FK to units); the app's operational setup is
+  // migrations + `just db-seed`, so this integration container must seed the
+  // closed unit set too.
+  const { seedUnits } = await import("../../src/db/seed/units.js");
+  await seedUnits(db);
   jobs = await import("../../src/jobs/index.js");
   await import("../../src/jobs/tasks/index.js"); // registers the real tasks
   const { _setProviderForTests } = await import("../../src/ai/client.js");
   const { ReplayClient } = await import("../helpers/ai-fixtures.js");
   _setProviderForTests(
     new ReplayClient([
+      // 0: parse_ingredients for the CLEAN test (deterministic JSON-LD map,
+      // no structure call — parse is this job's first chat): 3 pl lines.
+      {
+        kind: "chat",
+        request: { model: "fixture-extraction", messages: [] },
+        response: {
+          content: JSON.stringify({
+            lines: [
+              {
+                quantityMin: 500,
+                quantityMax: null,
+                unitRaw: "g",
+                food: "kapusta",
+                prepNote: null,
+              },
+              {
+                quantityMin: 300,
+                quantityMax: null,
+                unitRaw: "g",
+                food: "kiełbasa",
+                prepNote: null,
+              },
+              {
+                quantityMin: 1,
+                quantityMax: null,
+                unitRaw: null,
+                food: "cebula",
+                prepNote: null,
+              },
+            ],
+          }),
+          model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+      // 1: structure for the ragged test.
       {
         kind: "chat",
         request: { model: "fixture-extraction", messages: [] },
@@ -268,6 +311,28 @@ beforeAll(async () => {
           completionTokens: 1,
         },
       },
+      // 2: parse_ingredients for the ragged test (en, 1 line).
+      {
+        kind: "chat",
+        request: { model: "fixture-extraction", messages: [] },
+        response: {
+          content: JSON.stringify({
+            lines: [
+              {
+                quantityMin: 1,
+                quantityMax: null,
+                unitRaw: null,
+                food: "ingredient",
+                prepNote: null,
+              },
+            ],
+          }),
+          model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+      // 3: structure for the story (reader_text) test.
       {
         kind: "chat",
         request: { model: "fixture-extraction", messages: [] },
@@ -285,6 +350,28 @@ beforeAll(async () => {
           completionTokens: 1,
         },
       },
+      // 4: parse_ingredients for the story test (en, 1 line).
+      {
+        kind: "chat",
+        request: { model: "fixture-extraction", messages: [] },
+        response: {
+          content: JSON.stringify({
+            lines: [
+              {
+                quantityMin: 1,
+                quantityMax: null,
+                unitRaw: null,
+                food: "ingredient",
+                prepNote: null,
+              },
+            ],
+          }),
+          model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+      // 5: structure for the bodyless test.
       {
         kind: "chat",
         request: { model: "fixture-extraction", messages: [] },
@@ -296,6 +383,27 @@ beforeAll(async () => {
             notes: null,
             ingredients: [{ rawText: "1 szklanka czerwonej fasoli" }],
             steps: [{ text: "Podsmaż cebulę i czosnek." }],
+          }),
+          model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+      // 6: parse_ingredients for the bodyless test (pl, 1 line).
+      {
+        kind: "chat",
+        request: { model: "fixture-extraction", messages: [] },
+        response: {
+          content: JSON.stringify({
+            lines: [
+              {
+                quantityMin: 1,
+                quantityMax: null,
+                unitRaw: "szklanka",
+                food: "fasola",
+                prepNote: null,
+              },
+            ],
           }),
           model: "fixture-extraction",
           promptTokens: 1,

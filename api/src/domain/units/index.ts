@@ -47,11 +47,14 @@ const ALIASES: Readonly<Record<string, readonly string[]>> = {
   bunch: ["bunches"],
 
   // --- Polish ---
-  pl_g: ["gram", "gramy", "gramów"],
+  // Metric abbreviations are the dominant written form in Polish recipes
+  // ("500 g", "1 kg", "200 ml", "1 l") — the parser's unitRaw is the
+  // as-written unit, so the abbreviations must resolve (2dn.6 review #2).
+  pl_g: ["gram", "gramy", "gramów", "g"],
   pl_dag: ["dag", "dekagram", "dekagramy", "dekagramów"],
-  pl_kg: ["kilogram", "kilogramy", "kilogramów", "kilo"],
-  pl_ml: ["mililitr", "mililitry", "mililitrów"],
-  pl_l: ["litr", "litry", "litrów"],
+  pl_kg: ["kilogram", "kilogramy", "kilogramów", "kilo", "kg"],
+  pl_ml: ["mililitr", "mililitry", "mililitrów", "ml"],
+  pl_l: ["litr", "litry", "litrów", "l"],
   pl_lyzeczka: [
     "lyzeczka",
     "łyżeczka",

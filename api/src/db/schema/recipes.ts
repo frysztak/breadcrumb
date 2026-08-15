@@ -96,6 +96,11 @@ export const ingredientLines = pgTable(
     quantityMax: numeric("quantity_max"),
     quantityRaw: text("quantity_raw"),
     unit: text("unit").references(() => units.code),
+    // The parser's food string (quantity/unit/prep note removed), written by
+    // the parse_ingredients step (2dn.6) and consumed by match_foods (2dn.7)
+    // as matchFood()'s rawFoodString. NULL = the line could not be parsed
+    // (unmatched); rawText stays the provenance either way.
+    foodText: text("food_text"),
     foodId: uuid("food_id").references(() => foods.id, {
       onDelete: "set null",
     }),

@@ -124,6 +124,9 @@ export const IMPORT_ERROR_KEYS = {
   pageTooLarge: "inbox:error.pageTooLarge",
   /** The fetch step: SSRF guard refused the address. */
   addressNotAllowed: "inbox:error.addressNotAllowed",
+  /** The parse_ingredients step (2dn.6): the batch count slipped after the
+   * repair retry — the user must retry the import. */
+  parseMismatch: "inbox:error.parseMismatch",
 } as const;
 
 /** English prose for each catalogue key — logs and non-UI surfaces only.
@@ -149,18 +152,16 @@ const IMPORT_ERROR_TEXT: Record<
   [IMPORT_ERROR_KEYS.unknown]:
     "We couldn't finish processing this import. You can retry it from the inbox.",
   [IMPORT_ERROR_KEYS.cancelled]: "This import was cancelled.",
-  [IMPORT_ERROR_KEYS.videoUnavailable]:
-    "Video import is not available yet.",
-  [IMPORT_ERROR_KEYS.imageUnavailable]:
-    "Image import is not available yet.",
+  [IMPORT_ERROR_KEYS.videoUnavailable]: "Video import is not available yet.",
+  [IMPORT_ERROR_KEYS.imageUnavailable]: "Image import is not available yet.",
   [IMPORT_ERROR_KEYS.pageUnavailable]:
     "The page could not be opened (HTTP {status}).",
   [IMPORT_ERROR_KEYS.pageNoRecipe]:
     "The page does not contain a recognisable recipe.",
-  [IMPORT_ERROR_KEYS.pageTooLarge]:
-    "The page is too large to import.",
-  [IMPORT_ERROR_KEYS.addressNotAllowed]:
-    "This address is not allowed.",
+  [IMPORT_ERROR_KEYS.pageTooLarge]: "The page is too large to import.",
+  [IMPORT_ERROR_KEYS.addressNotAllowed]: "This address is not allowed.",
+  [IMPORT_ERROR_KEYS.parseMismatch]:
+    "The ingredient parser returned the wrong number of lines (expected {expected}). You can retry the import from the inbox.",
 };
 
 /**

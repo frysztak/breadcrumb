@@ -65,6 +65,7 @@
     "pageUnavailable": "Nie udało się otworzyć strony (HTTP {status}).",
     "pageNoRecipe": "Strona nie zawiera rozpoznawalnego przepisu.",
     "pageTooLarge": "Strona jest zbyt duża, aby ją zaimportować.",
-    "addressNotAllowed": "Ten adres jest niedozwolony."
+    "addressNotAllowed": "Ten adres jest niedozwolony.",
+    "parseMismatch": "Parser składników zwrócił złą liczbę pozycji (oczekiwano {expected}). Możesz ponowić import ze skrzynki."
   }
 }

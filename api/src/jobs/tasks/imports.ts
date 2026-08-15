@@ -79,6 +79,7 @@ for (const step of PIPELINE_STEPS) {
   if (
     step === "fetch" ||
     step === "structure" ||
+    step === "parse_ingredients" ||
     step === "embed" ||
     step === "dedupe"
   ) {

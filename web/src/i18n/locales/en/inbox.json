@@ -65,6 +65,7 @@
     "pageUnavailable": "The page could not be opened (HTTP {status}).",
     "pageNoRecipe": "The page does not contain a recognisable recipe.",
     "pageTooLarge": "The page is too large to import.",
-    "addressNotAllowed": "This address is not allowed."
+    "addressNotAllowed": "This address is not allowed.",
+    "parseMismatch": "The ingredient parser returned the wrong number of lines (expected {expected}). You can retry the import from the inbox."
   }
 }
