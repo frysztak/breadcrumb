@@ -315,27 +315,30 @@ describe("jobs.retry", () => {
 });
 
 describe("jobs.dismiss", () => {
-  it("hides a failed or done job from the inbox, keeping the row", async () => {
-    for (const status of ["failed", "done"] as const) {
-      const job = await insertJob(user.id, { status, step: "dedupe" });
-      await expect(caller.jobs.dismiss({ id: job.id })).resolves.toEqual({
-        ok: true,
-      });
+  it(
+    "hides a failed, done, or duplicate job from the inbox, keeping the row",
+    async () => {
+      for (const status of ["failed", "done", "duplicate"] as const) {
+        const job = await insertJob(user.id, { status, step: "dedupe" });
+        await expect(caller.jobs.dismiss({ id: job.id })).resolves.toEqual({
+          ok: true,
+        });
 
-      const [row] = await db
-        .select()
-        .from(schema.importJobs)
-        .where(eq(schema.importJobs.id, job.id));
-      expect(row!.dismissedAt).not.toBeNull();
+        const [row] = await db
+          .select()
+          .from(schema.importJobs)
+          .where(eq(schema.importJobs.id, job.id));
+        expect(row!.dismissedAt).not.toBeNull();
 
-      const { items } = await caller.jobs.list({});
-      expect(items.map((i) => i.id)).not.toContain(job.id);
-      // Still readable by id — dismissed is hidden from the inbox, not gone.
-      await expect(caller.jobs.byId({ id: job.id })).resolves.toMatchObject({
-        id: job.id,
-      });
-    }
-  });
+        const { items } = await caller.jobs.list({});
+        expect(items.map((i) => i.id)).not.toContain(job.id);
+        // Still readable by id — dismissed is hidden from the inbox, not gone.
+        await expect(caller.jobs.byId({ id: job.id })).resolves.toMatchObject({
+          id: job.id,
+        });
+      }
+    },
+  );
 
   it("refuses to dismiss a job that is still moving or awaiting review", async () => {
     for (const status of ["queued", "running", "needs_review"] as const) {

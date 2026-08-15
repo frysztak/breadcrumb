@@ -85,8 +85,8 @@ describe("findOrCreateBlobRow error handling (raz.11 review)", () => {
     // A db fake is unavoidable here — the race is otherwise unreproducible.
     const { findOrCreateBlobRow } = await import("../../src/storage/blob-store.js");
 
+    let selectCount = 0;
     const fakeDb = {
-      selectCount: 0,
       select() {
         const chain = {
           from: () => chain,
@@ -95,7 +95,7 @@ describe("findOrCreateBlobRow error handling (raz.11 review)", () => {
           then: (resolve: (v: unknown) => void) => {
             // First select (pre-check) misses; the catch re-select finds a row.
             const rows =
-              this.selectCount++ === 0
+              selectCount++ === 0
                 ? []
                 : [{ id: "11111111-1111-1111-1111-111111111111" }];
             resolve(rows);
@@ -124,6 +124,6 @@ describe("findOrCreateBlobRow error handling (raz.11 review)", () => {
         backendKey: "ff/ff/" + "f".repeat(64),
       }),
     ).rejects.toThrow("connection terminated");
-    expect(fakeDb.selectCount).toBe(1); // no re-select: error was not a race
+    expect(selectCount).toBe(1); // no re-select: error was not a race
   });
 });

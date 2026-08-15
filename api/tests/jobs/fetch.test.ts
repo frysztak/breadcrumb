@@ -5,7 +5,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, inArray } from "drizzle-orm";
 import type { Runner } from "graphile-worker";
 import { run } from "graphile-worker";
-import type { Pool } from "pg";
+import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import * as schema from "../../src/db/schema/index.js";
@@ -96,6 +96,41 @@ const STORY_PAGE = `<!doctype html>
 <footer>© 2026 A Food Blog — privacy policy</footer>
 </body></html>`;
 
+/** A theme that marks up a Recipe node with only name/date/prepTime while
+ * the real content lives in unmarked HTML (jadlonomia.com style). Readability
+ * strongly prefers .text-content and misses the sibling #RecipeCard.
+ */
+const BODYLESS_MICRODATA_PAGE = `<!doctype html>
+<html><head><title>Chili sin carne — Jadlonomia</title></head>
+<body>
+<article itemscope itemtype="http://schema.org/Recipe">
+  <div class="layout"><div class="text-content">
+    <h1>Chili sin carne</h1>
+    <time itemprop="datePublished">3 stycznia 2014</time>
+    ${`<p>${"Moje chili sin carne jest gęste, rozgrzewające i najlepiej smakuje na drugi dzień. ".repeat(12)}</p>`.repeat(3)}
+  </div></div>
+  <div id="RecipeCard">
+    <h2 itemprop="name">Chili sin carne</h2>
+    <ul class="list-unstyled"><li>Czas przygotowania: powyżej godziny <span itemprop="prepTime">180M</span></li></ul>
+    <div class="font-bold subtitle">Składniki na 5 porcji:</div>
+    <p>1 szklanka czerwonej fasoli<br>
+      2 puszki pomidorów<br>
+      1 cebula<br>
+      2 ząbki czosnku<br>
+      1 łyżka wędzonej papryki</p>
+    <div class="font-bold subtitle">Przygotowanie:</div>
+    <div><ol>
+      <li>Podsmaż cebulę i czosnek.</li>
+      <li>Dodaj pomidory i fasolę.</li>
+      <li>Duś 30 minut, dopraw wędzoną papryką.</li>
+    </ol></div>
+  </div>
+  <nav><ul><li><a href="/drukuj">Drukuj przepis</a></li><li><a href="/home">Strona główna</a></li></ul></nav>
+  <section class="comments"><h2>Komentarze</h2><ul><li>Dodaj więcej soli</li><li>Pyszny przepis</li></ul></section>
+  <nav class="pagination"><ol><li><a href="?page=1">1</a></li><li><a href="?page=2">2</a></li></ol></nav>
+</article>
+</body></html>`;
+
 let container: StartedPostgreSqlContainer;
 let db: ClientDb;
 let pool: Pool;
@@ -103,7 +138,27 @@ let runner: Runner;
 let server: Server;
 let baseUrl: string;
 let jobs: typeof import("../../src/jobs/index.js");
+let listener: Client;
 let userSeq = 0;
+
+/** Wire events as received by the LISTEN client (pg_notify delivers on
+ * commit, so this is exactly what the API's event bridge would see). */
+interface WireEvent {
+  userId: string;
+  event: {
+    type: string;
+    jobId?: string;
+    status?: string;
+    step?: string | null;
+  };
+}
+
+/** Events accumulated since the listener started, keyed for filtering. */
+const received: WireEvent[] = [];
+const jobStatusEvents = (jobId: string) =>
+  received.filter(
+    (w) => w.event.type === "job_status" && w.event.jobId === jobId,
+  );
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -185,12 +240,70 @@ beforeAll(async () => {
 
   process.env.DATABASE_URL = container.getConnectionUri();
   process.env.FETCH_ALLOW_PRIVATE_NETWORK = "true";
+  process.env.MODEL_EXTRACTION = "fixture-extraction";
 
   ({ db, pool } = await import("../../src/db/client.js"));
   const { runMigrations } = await import("../../src/db/migrate.js");
   await runMigrations();
   jobs = await import("../../src/jobs/index.js");
   await import("../../src/jobs/tasks/index.js"); // registers the real tasks
+  const { _setProviderForTests } = await import("../../src/ai/client.js");
+  const { ReplayClient } = await import("../helpers/ai-fixtures.js");
+  _setProviderForTests(
+    new ReplayClient([
+      {
+        kind: "chat",
+        request: { model: "fixture-extraction", messages: [] },
+        response: {
+          content: JSON.stringify({
+            title: "Extracted recipe",
+            language: "en",
+            servings: null,
+            notes: null,
+            ingredients: [{ rawText: "1 ingredient" }],
+            steps: [{ text: "Cook it." }],
+          }),
+          model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+      {
+        kind: "chat",
+        request: { model: "fixture-extraction", messages: [] },
+        response: {
+          content: JSON.stringify({
+            title: "Extracted recipe",
+            language: "en",
+            servings: null,
+            notes: null,
+            ingredients: [{ rawText: "1 ingredient" }],
+            steps: [{ text: "Cook it." }],
+          }),
+          model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+      {
+        kind: "chat",
+        request: { model: "fixture-extraction", messages: [] },
+        response: {
+          content: JSON.stringify({
+            title: "Chili sin carne",
+            language: "pl",
+            servings: null,
+            notes: null,
+            ingredients: [{ rawText: "1 szklanka czerwonej fasoli" }],
+            steps: [{ text: "Podsmaż cebulę i czosnek." }],
+          }),
+          model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+    ]),
+  );
 
   server = createServer((req, res) => {
     const url = req.url ?? "/";
@@ -216,6 +329,11 @@ beforeAll(async () => {
     if (url === "/story") {
       res.writeHead(200, { "content-type": "text/html" });
       res.end(STORY_PAGE);
+      return;
+    }
+    if (url === "/bodyless") {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(BODYLESS_MICRODATA_PAGE);
       return;
     }
     if (url === "/missing") {
@@ -249,9 +367,28 @@ beforeAll(async () => {
     noHandleSignals: true,
     taskList: jobs.taskList(),
   });
+
+  // A dedicated LISTEN connection (never from the shared pool — the same
+  // constraint the API's bridge obeys) captures job_status events the
+  // worker publishes inside its task transactions. Regression: fail-fast
+  // used to write the failed row with a raw UPDATE that skipped the event,
+  // leaving the inbox stale until a manual refresh.
+  const { EVENT_CHANNEL } = await import("../../src/notifications/bus.js");
+  listener = new Client({ connectionString: process.env.DATABASE_URL });
+  await listener.connect();
+  await listener.query(`LISTEN ${EVENT_CHANNEL}`);
+  listener.on("notification", (msg) => {
+    if (msg.channel !== EVENT_CHANNEL || msg.payload === undefined) return;
+    try {
+      received.push(JSON.parse(msg.payload) as WireEvent);
+    } catch {
+      // Ignore malformed wire payloads in tests.
+    }
+  });
 }, 240_000);
 
 afterAll(async () => {
+  await listener.end();
   await runner.stop().catch(() => {});
   await new Promise<void>((resolve, reject) =>
     server.close((err) => (err ? reject(err) : resolve())),
@@ -387,6 +524,22 @@ describe("imports.fetch — failure mapping (2dn.2 step 6)", () => {
     expect(message.params).toEqual({ status: 404 });
     // No sources row was written for the failed fetch.
     expect(await readSource(job.id)).toBeUndefined();
+
+    // Regression (live inbox): the fail-fast row write MUST publish the
+    // job_status event the frontend renders — a raw UPDATE here would leave
+    // the inbox stale until a manual refresh.
+    await waitFor("job_status(failed) event on the wire", async () =>
+      jobStatusEvents(job.id).some((w) => w.event.status === "failed"),
+    );
+    const last = jobStatusEvents(job.id).find(
+      (w) => w.event.status === "failed",
+    );
+    expect(last?.event).toMatchObject({
+      type: "job_status",
+      jobId: job.id,
+      status: "failed",
+      step: "fetch",
+    });
   }, 60_000);
 
   it("an image input fails fast — vision extraction is 2dn.9's work, not a broken pipeline", async () => {
@@ -414,5 +567,40 @@ describe("imports.fetch — failure mapping (2dn.2 step 6)", () => {
     expect(row.attempts).toBe(1);
     const message = JSON.parse(row.lastError!) as { key: string };
     expect(message.key).toBe("inbox:error.imageUnavailable");
+  }, 60_000);
+});
+
+describe("imports.fetch — body-less recipe node (jadlonomia-style themes)", () => {
+  it("a recipe node without ingredients AND instructions falls back to reader text instead of the ragged path", async () => {
+    const job = await enqueueUrlJob(`${baseUrl}/bodyless`);
+
+    await waitFor(
+      "bodyless job to finish at needs_review",
+      async () => (await readJob(job.id)).status === "needs_review",
+    );
+
+    // Regression: the near-empty microdata node must not be sent ALONE as
+    // ragged JSON-LD. Its DOM scope still identifies the unmarked body that
+    // Readability omitted, and its metadata remains useful provenance.
+    const row = await readJob(job.id);
+    expect(row.extractionPath).toBe("reader_text");
+    expect(row.attempts).toBe(1);
+
+    const source = await readSource(job.id);
+    expect(source).toBeDefined();
+    expect(source!.structuredData).toMatchObject({
+      name: "Chili sin carne",
+      prepTime: "180M",
+    });
+    expect(source!.mappedData).toBeNull();
+    expect(source!.readerText).toContain("## Składniki");
+    expect(source!.readerText).toContain("- 1 szklanka czerwonej fasoli");
+    expect(source!.readerText).toContain("## Przygotowanie");
+    expect(source!.readerText).toContain("1. Podsmaż cebulę i czosnek.");
+    expect(
+      source!.readerText!.match(/1 szklanka czerwonej fasoli/g),
+    ).toHaveLength(1);
+    expect(source!.readerText).not.toContain("Drukuj przepis");
+    expect(source!.readerText).not.toContain("Dodaj więcej soli");
   }, 60_000);
 });

@@ -8,9 +8,13 @@
  *                    mapped draft is persisted (sources.mapped_data) and
  *                    the structure step is skipped entirely.
  *   jsonld_ragged -> raw node persisted (sources.structured_data); the
- *                    structure step uses the blob as its LLM input.
- *   reader_text   -> readability text persisted (sources.reader_text); the
- *                    structure step uses it as its LLM input.
+ *                    structure step uses the blob as its LLM input. Only
+ *                    when the node carries recipe body — a recipe node
+ *                    without ingredients AND instructions falls through to
+ *                    reader_text (the content lives in unmarked HTML).
+ *   reader_text   -> readability text persisted (sources.reader_text); sparse
+ *                    structured metadata is retained and scoped DOM lists
+ *                    missed by Readability are appended for the LLM.
  *
  * Image inputs reach this task too (capture /upload enqueues fetch), but
  * vision extraction is breadcrumb-2dn.9's work: they fail fast with a
@@ -31,6 +35,7 @@ import { importJobs, sources, sourceImages } from "../../db/schema/index.js";
 import { chain } from "../../domain/jobs/state.js";
 import {
   extractRecipeNode,
+  hasRecipeBody,
   mapRecipeNode,
   type MappedRecipeDraft,
 } from "../../domain/import/jsonld.js";
@@ -40,7 +45,7 @@ import { IMPORT_ERROR_KEYS, PermanentError, runImportStep } from "../retry.js";
 import { config } from "../../config.js";
 import { logger } from "../../logger.js";
 import { defineTask } from "../index.js";
-import { importJobPayloadSchema } from "./imports.js";
+import { importJobPayloadSchema, loadImportJob } from "./imports.js";
 
 /** How many page images the fetch step downloads at most. */
 export const MAX_IMAGES_PER_PAGE = 5;
@@ -53,16 +58,7 @@ defineTask({
       jobId: payload.importJobId,
       helpers,
       run: async () => {
-        const [job] = await db
-          .select()
-          .from(importJobs)
-          .where(eq(importJobs.id, payload.importJobId))
-          .limit(1);
-        if (job === undefined) {
-          // The row can only vanish via user deletion — retrying cannot
-          // help, and failImportJob's update is a harmless no-op.
-          throw new PermanentError("import job not found");
-        }
+        const job = await loadImportJob(payload.importJobId);
 
         switch (job.inputKind) {
           case "url":
@@ -106,7 +102,8 @@ async function runWebFetch(
   // Structured data FIRST (T6): JSON-LD, then microdata. The RAW node is
   // persisted whatever happens — re-extraction after a prompt change needs
   // no re-fetch, and it is the eval corpus's input. The DOM is parsed ONCE;
-  // the reader fallback reuses this same document (review finding).
+  // Readability runs on a clone so sparse microdata can remain a DOM anchor
+  // for recovering unmarked recipe lists from the original document.
   const { document } = parseHTML(page.html);
   const structured = extractRecipeNode(document);
 
@@ -154,29 +151,43 @@ async function runWebFetch(
     }
 
     // jsonld_ragged: present but not cleanly mappable — the structure step
-    // hands the raw blob to the LLM (far smaller than reader text).
-    await db.transaction(async (tx) => {
-      await tx.insert(sources).values({
-        kind: "web",
-        importJobId: jobId,
-        url: page.finalUrl,
-        structuredData: structured.node as object,
-        contentSha256: sha256Hex(page.html),
+    // hands the raw blob to the LLM (far smaller than reader text). Only
+    // when the node actually carries recipe body: a recipe node with NEITHER
+    // ingredients NOR instructions (some themes mark up only name/date;
+    // jadlonomia-style) is not usable LLM input — the structure step would
+    // return a draft with no ingredients/steps and fail sanitisation as "no
+    // recognisable recipe". Those pages fall through to the reader path
+    // below, which is the only place the real content (unmarked HTML) lives.
+    if (hasRecipeBody(structured.node)) {
+      await db.transaction(async (tx) => {
+        await tx.insert(sources).values({
+          kind: "web",
+          importJobId: jobId,
+          url: page.finalUrl,
+          structuredData: structured.node as object,
+          contentSha256: sha256Hex(page.html),
+        });
+        await tx
+          .update(importJobs)
+          .set({ extractionPath: "jsonld_ragged" })
+          .where(eq(importJobs.id, jobId));
+        await chain(tx, jobId, "structure", { importJobId: jobId });
       });
-      await tx
-        .update(importJobs)
-        .set({ extractionPath: "jsonld_ragged" })
-        .where(eq(importJobs.id, jobId));
-      await chain(tx, jobId, "structure", { importJobId: jobId });
-    });
-    logger.info({ jobId }, "fetch: jsonld_ragged");
-    return;
+      logger.info({ jobId }, "fetch: jsonld_ragged");
+      return;
+    }
+    logger.info(
+      { jobId },
+      "fetch: recipe node without body, recovering scoped reader text",
+    );
   }
 
-  // No structured data: readability fallback on the ALREADY-PARSED
-  // document (one parseHTML per page). Nothing readable -> a page we
-  // cannot use (login wall, 404 shell, video landing) — permanent, named.
-  const reader = extractReaderTextFromDocument(document);
+  // Readability fallback on the ALREADY-PARSED document (one parseHTML per
+  // page). A sparse microdata root scopes the DOM recovery pass; Readability
+  // itself receives a clone because parse() mutates its input document.
+  const reader = extractReaderTextFromDocument(document, {
+    recipeRoot: structured?.root,
+  });
   if (reader === null) {
     throw new PermanentError(
       "the page does not contain a recognisable recipe",
@@ -189,6 +200,7 @@ async function runWebFetch(
       importJobId: jobId,
       url: page.finalUrl,
       readerText: reader.textContent,
+      structuredData: structured === null ? null : (structured.node as object),
       contentSha256: sha256Hex(page.html),
     });
     await tx

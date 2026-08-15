@@ -3,5 +3,8 @@
 // entrypoint and any script that needs the task registry populated.
 import "./noop.js";
 import "./food-canonicalise.js";
-import "./fetch.js"; // the REAL imports.fetch task (2dn.2) — the others are stubs
-import "./imports.js"; // import pipeline tasks (raz.13): one task per step
+import "./fetch.js";
+import "./structure.js";
+import "./embed.js";
+import "./dedupe.js";
+import "./imports.js"; // remaining foundation pipeline stubs (raz.13)

@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+
+import { normaliseUrl } from "../../../src/domain/import/normalise-url.js";
+
+describe("normaliseUrl", () => {
+  it("collapses host case, www, tracking params, fragments, and trailing slash", () => {
+    expect(
+      normaliseUrl(
+        "HTTPS://WWW.Example.COM/Recipes/Bigos/?utm_source=share&fbclid=x#ingredients",
+      ),
+    ).toBe("https://example.com/Recipes/Bigos");
+  });
+
+  it("drops every supported tracking parameter without losing meaningful query values", () => {
+    expect(
+      normaliseUrl(
+        "https://www.example.com/a/?utm_campaign=spring&gclid=ad&ref=newsletter&mc_cid=mail&servings=4",
+      ),
+    ).toBe("https://example.com/a?servings=4");
+  });
+
+  it("keeps path case, protocol, port, and root slash significant", () => {
+    expect(normaliseUrl("https://example.com/Recipe")).toBe(
+      "https://example.com/Recipe",
+    );
+    expect(normaliseUrl("https://example.com/recipe")).toBe(
+      "https://example.com/recipe",
+    );
+    expect(normaliseUrl("http://example.com:8080/")).toBe(
+      "http://example.com:8080/",
+    );
+  });
+
+  it("returns null for malformed and non-web URLs", () => {
+    expect(normaliseUrl("not a url")).toBeNull();
+    expect(normaliseUrl("file:///etc/passwd")).toBeNull();
+  });
+});

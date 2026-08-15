@@ -5,5 +5,6 @@ export type { AiProvider } from "./provider.js";
 export { assertBudget, type BudgetLimits } from "./budget.js";
 export * from "./prompts/index.js";
 export { extractionSystemPrompt } from "./prompts/extraction.js";
+export { structureSystemPrompt } from "./prompts/structure.js";
 export { visionSystemPrompt } from "./prompts/vision.js";
 export { cheapSystemPrompt } from "./prompts/cheap.js";

@@ -245,19 +245,23 @@ export const jobsRouter = t.router({
     }),
 
   /**
-   * Hide a failed or done job from the inbox (dismissed_at set). The row is
-   * kept for history — list() filters it out; there is no un-dismiss. Other
-   * statuses cannot be dismissed: a queued/running job is still moving, and
-   * needs_review is waiting on the user.
+   * Hide a failed, done, or duplicate job from the inbox (dismissed_at set).
+   * The row is kept for history — list() filters it out; there is no
+   * un-dismiss. Other statuses cannot be dismissed: a queued/running job is
+   * still moving, and needs_review is waiting on the user.
    */
   dismiss: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const job = await ownJob(ctx, input.id);
-      if (job.status !== "failed" && job.status !== "done") {
+      if (
+        job.status !== "failed" &&
+        job.status !== "done" &&
+        job.status !== "duplicate"
+      ) {
         throw new AppError(
           "CONFLICT",
-          "only failed or done imports can be dismissed",
+          "only failed, done, or duplicate imports can be dismissed",
         );
       }
       await ctx.db.transaction(async (tx) => {

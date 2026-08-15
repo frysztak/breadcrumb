@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   extractRecipeNode,
   findMicrodataRecipe,
+  hasRecipeBody,
   mapRecipeNode,
   parseIsoDuration,
   parseLenientJson,
@@ -124,8 +125,12 @@ describe("extractRecipeNode", () => {
       </ol>
       <img itemprop="image" src="https://img.example.com/zupa.jpg">
     </div>`;
-    const found = extractRecipeNode(documentOf(html));
+    const document = documentOf(html);
+    const found = extractRecipeNode(document);
     expect(found?.kind).toBe("microdata");
+    expect(found?.root).toBe(
+      document.querySelector('[itemtype*="schema.org/Recipe"]'),
+    );
     const mapped = mapRecipeNode(found!.node);
     expect(mapped).toMatchObject({
       title: "Zupa ogórkowa",
@@ -252,6 +257,50 @@ describe("mapRecipeNode — clean vs ragged classification", () => {
       cleanNode({ image: ["https://img.example.com/ok.jpg", "not-a-url"] }),
     );
     expect(mapped?.imageUrls).toEqual(["https://img.example.com/ok.jpg"]);
+  });
+});
+
+describe("hasRecipeBody — ragged vs reader-fallback classification", () => {
+  it("true when the node has ingredients", () => {
+    expect(hasRecipeBody({ name: "X", recipeIngredient: ["a", "b"] })).toBe(
+      true,
+    );
+    expect(hasRecipeBody({ name: "X", recipeIngredient: "mąka" })).toBe(true);
+  });
+
+  it("true when the node has instructions (even without ingredients)", () => {
+    expect(hasRecipeBody({ name: "X", recipeInstructions: "mix" })).toBe(true);
+    expect(
+      hasRecipeBody({ name: "X", recipeInstructions: [{ text: "mix" }] }),
+    ).toBe(true);
+  });
+
+  it("false for a body-less recipe node (name/date only — jadlonomia-style)", () => {
+    expect(
+      hasRecipeBody({
+        name: "Chili sin carne",
+        prepTime: "180M",
+        datePublished: "2014",
+      }),
+    ).toBe(false);
+  });
+
+  it("false for empty arrays and blank strings", () => {
+    expect(hasRecipeBody({ name: "X", recipeIngredient: [] })).toBe(false);
+    expect(hasRecipeBody({ name: "X", recipeInstructions: "   " })).toBe(false);
+    expect(
+      hasRecipeBody({
+        name: "X",
+        recipeIngredient: [],
+        recipeInstructions: [],
+      }),
+    ).toBe(false);
+  });
+
+  it("false for non-objects", () => {
+    expect(hasRecipeBody(null)).toBe(false);
+    expect(hasRecipeBody("recipe")).toBe(false);
+    expect(hasRecipeBody(undefined)).toBe(false);
   });
 });
 

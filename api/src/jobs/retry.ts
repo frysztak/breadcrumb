@@ -1,8 +1,6 @@
-import { eq } from "drizzle-orm";
 import type { JobHelpers } from "graphile-worker";
 
 import { db, type Db, type DbTx } from "../db/client.js";
-import * as schema from "../db/schema/index.js";
 import { advance } from "../domain/jobs/state.js";
 import { AppError, type UserMessage } from "../errors.js";
 import { logger } from "../logger.js";
@@ -120,7 +118,7 @@ export const IMPORT_ERROR_KEYS = {
   imageUnavailable: "inbox:error.imageUnavailable",
   /** The fetch step (2dn.2): the page answered non-successfully (404/403). */
   pageUnavailable: "inbox:error.pageUnavailable",
-  /** The fetch step: nothing on the page was recognisably a recipe. */
+  /** The fetch/structure step: nothing was recognisably a recipe. */
   pageNoRecipe: "inbox:error.pageNoRecipe",
   /** The fetch step: response exceeded the size cap. */
   pageTooLarge: "inbox:error.pageTooLarge",
@@ -230,6 +228,13 @@ export function userMessageText(msg: UserMessage): string {
  * eventually permanently fail, with a raw error in its tables) a job whose
  * outcome is already recorded in import_jobs.
  *
+ * Goes through advance() — the one function that may write job status — so
+ * the state change ALSO publishes the job_status event the inbox renders
+ * live (a raw UPDATE here would leave the frontend stale until refresh,
+ * since the failure is exactly the change that must surface immediately).
+ * Throws CONFLICT if the transition is illegal (the row moved on while the
+ * task ran) — callers decide whether that is worth swallowing.
+ *
  * last_error stores the JSON-serialized UserMessage (raz.25); the client
  * parses and translates it. The plain-text rendering is for logs only.
  */
@@ -244,10 +249,38 @@ export async function failImportJob(
     { jobId, err, message, text: userMessageText(message) },
     "import job failed (fail-fast)",
   );
-  await txOrDb
-    .update(schema.importJobs)
-    .set({ status: "failed", lastError: JSON.stringify(message) })
-    .where(eq(schema.importJobs.id, jobId));
+  await advance(txOrDb, jobId, {
+    status: "failed",
+    error: JSON.stringify(message),
+  });
+}
+
+/**
+ * failImportJob that tolerates the job row having moved on: a concurrent
+ * accept/cancel/dismiss can land the job in done/duplicate while this task's
+ * failure is being recorded, and advance() then raises CONFLICT (where the
+ * old raw UPDATE would have silently clobbered the newer state back to
+ * failed). Swallow the CONFLICT — the row is the source of truth — and let
+ * any other error propagate to the queue's retry machinery.
+ */
+async function failFast(
+  db: Db,
+  jobId: string,
+  err: unknown,
+  opts?: { exhausted?: boolean },
+): Promise<void> {
+  try {
+    await failImportJob(db, jobId, err, opts);
+  } catch (failErr) {
+    if (failErr instanceof AppError && failErr.appCode === "CONFLICT") {
+      logger.warn(
+        { jobId, err: failErr },
+        "import failure not recorded: job state moved on",
+      );
+      return;
+    }
+    throw failErr;
+  }
 }
 
 /**
@@ -271,7 +304,7 @@ export async function failImportJob(
  * old status with a NULL last_error. The hook here catches that on the final
  * attempt (helpers.job.attempts >= helpers.job.max_attempts) and writes the
  * terminal state — status 'failed', a "retry from the inbox" message — before
- * swallowing. Import steps that want this must route through this wrapper.
+ * swallowing. Import steps route through this wrapper.
  *
  * ```ts
  * defineTask("imports.extract", {
@@ -316,7 +349,7 @@ export async function runImportStep(opts: {
     }
     const decision = classifyRetry(err);
     if (decision === "fail-fast") {
-      await failImportJob(db, jobId, err);
+      await failFast(db, jobId, err);
       return;
     }
     // Transient/unknown: normal path rethrows for backoff. On the FINAL
@@ -324,7 +357,7 @@ export async function runImportStep(opts: {
     // swallow (the queue would otherwise hold the job as permanently failed
     // while import_jobs still says queued/running).
     if (helpers.job.attempts >= helpers.job.max_attempts) {
-      await failImportJob(db, jobId, err, { exhausted: true });
+      await failFast(db, jobId, err, { exhausted: true });
       return;
     }
     throw err;

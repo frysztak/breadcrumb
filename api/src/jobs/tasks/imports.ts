@@ -1,6 +1,8 @@
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "../../db/client.js";
+import { importJobs } from "../../db/schema/index.js";
 import {
   PIPELINE_STEPS,
   advance,
@@ -10,7 +12,7 @@ import {
 } from "../../domain/jobs/state.js";
 import { logger } from "../../logger.js";
 import { defineTask } from "../index.js";
-import { runImportStep } from "../retry.js";
+import { PermanentError, runImportStep } from "../retry.js";
 
 /**
  * The import pipeline as SEPARATE tasks chained by the job row (T6,
@@ -44,6 +46,19 @@ export const importJobPayloadSchema = z.object({
   importJobId: z.string().uuid(),
 });
 
+/** Reads a pipeline job or stops the task: a deleted job cannot be retried. */
+export async function loadImportJob(jobId: string) {
+  const [job] = await db
+    .select()
+    .from(importJobs)
+    .where(eq(importJobs.id, jobId))
+    .limit(1);
+  if (job === undefined) {
+    throw new PermanentError("import job not found");
+  }
+  return job;
+}
+
 /** The pipeline order (TECH_DESIGN T6): what runs after a step succeeds.
  * null = terminal step — the job lands in needs_review, nothing is enqueued. */
 const NEXT_STEP: Record<PipelineStep, PipelineStep | null> = {
@@ -59,9 +74,16 @@ const NEXT_STEP: Record<PipelineStep, PipelineStep | null> = {
 };
 
 for (const step of PIPELINE_STEPS) {
-  // fetch is the ONE real step body (jobs/tasks/fetch.ts, 2dn.2) — register
-  // it there, not as a stub, or defineTask would throw on the duplicate.
-  if (step === "fetch") continue;
+  // Real step bodies register themselves in sibling modules. Keep only the
+  // unfinished pipeline stages in this foundation stub loop.
+  if (
+    step === "fetch" ||
+    step === "structure" ||
+    step === "embed" ||
+    step === "dedupe"
+  ) {
+    continue;
+  }
   defineTask({
     name: taskNameForStep(step),
     schema: importJobPayloadSchema,

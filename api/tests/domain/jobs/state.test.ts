@@ -97,24 +97,26 @@ async function readJob(id: string) {
 }
 
 describe("transition table (pure, every pair)", () => {
-  // The five statuses are the issue's fixed contract (state.ts exports them
-  // too, but the module is only available inside it()s — after beforeAll).
+  // The status union is exported by state.ts too, but the module is only
+  // available inside it()s — after beforeAll).
   const STATUSES = [
     "queued",
     "running",
     "needs_review",
     "failed",
     "done",
+    "duplicate",
   ] as const;
   // The one source of truth for legality, mirroring state.ts's table.
   const LEGAL: Record<(typeof STATUSES)[number], readonly string[]> = {
     // queued -> failed is the CANCEL path (capture.cancel, 2dn.1) and the
     // upload route's video fail-fast.
     queued: ["running", "failed"],
-    running: ["running", "needs_review", "failed", "done"],
+    running: ["running", "needs_review", "failed", "done", "duplicate"],
     failed: ["queued"],
     needs_review: ["done", "failed"],
     done: [],
+    duplicate: [],
   };
 
   it("allows exactly the legal transitions and rejects every other pair", () => {
@@ -153,6 +155,11 @@ describe("transition table (pure, every pair)", () => {
         }
       }
     }
+  });
+
+  it("allows running -> duplicate as a terminal URL-dedupe outcome", () => {
+    expect(state.canTransition("running", "duplicate")).toBe(true);
+    expect(state.canTransition("duplicate", "running")).toBe(false);
   });
 
   it("the acceptance example done -> running is rejected", () => {

@@ -47,6 +47,8 @@ export const importStatus = pgEnum("import_status", [
   "needs_review",
   "failed",
   "done",
+  // Terminal URL-only dedupe result. recipe_id points at the existing copy.
+  "duplicate",
 ]);
 
 // The fetch step's extraction outcome (2dn.2 step 3), recorded on the job

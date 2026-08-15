@@ -19,10 +19,10 @@ import { publish } from "../../notifications/bus.js";
  * the pure assertTransition below.
  *
  *   queued       -> running, failed (cancel / video fail-fast)
- *   running      -> running (step advance), needs_review, failed, done
+ *   running      -> running (step advance), needs_review, failed, duplicate
  *   failed       -> queued (retry)
  *   needs_review -> done (user accepted in the review screen), failed
- *   done         -> (terminal)
+ *   done/duplicate -> (terminal)
  *
  * attempts counts RUN ENTRIES, not steps: it increments exactly on each
  * transition INTO running (a fresh start, or a retry), and stays put for the
@@ -59,6 +59,7 @@ export const JOB_STATUSES = [
   "needs_review",
   "failed",
   "done",
+  "duplicate",
 ] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
@@ -72,10 +73,11 @@ const TRANSITIONS: Record<JobStatus, readonly JobStatus[]> = {
   // failure. cancelJob() re-reads the row under the row lock and rejects
   // anything that is no longer 'queued' before advancing.
   queued: ["running", "failed"],
-  running: ["running", "needs_review", "failed", "done"],
+  running: ["running", "needs_review", "failed", "done", "duplicate"],
   failed: ["queued"],
   needs_review: ["done", "failed"],
   done: [],
+  duplicate: [],
 };
 
 export function canTransition(from: JobStatus, to: JobStatus): boolean {

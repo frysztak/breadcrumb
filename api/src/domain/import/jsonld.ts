@@ -52,6 +52,9 @@ export interface StructuredData {
   kind: StructuredDataKind;
   /** The raw recipe node — persisted to sources.structured_data as-is. */
   node: unknown;
+  /** The schema.org Recipe element when the source is microdata. This is a
+   * runtime-only DOM anchor; callers persist `node`, never this element. */
+  root?: Element;
 }
 
 /** The extraction outcome classes the eval harness attributes on the job
@@ -84,8 +87,14 @@ export function extractRecipeNode(document: Document): StructuredData | null {
     if (node !== undefined) return { kind: "jsonld", node };
   }
 
-  const microdata = findMicrodataRecipe(document);
-  if (microdata !== undefined) return { kind: "microdata", node: microdata };
+  const root = findMicrodataRecipeRoot(document);
+  if (root !== null) {
+    return {
+      kind: "microdata",
+      node: microdataElementToNode(root),
+      root,
+    };
+  }
   return null;
 }
 
@@ -120,6 +129,31 @@ function isRecipeType(type: unknown): boolean {
 }
 
 /**
+ * True when a raw recipe node carries actual recipe substance — at least
+ * one ingredient line or one instruction step. Some themes mark up a recipe
+ * node with only name/datePublished/prepTime while the real content lives
+ * in unmarked HTML: such a node is NOT usable LLM input (a structure step
+ * fed it would return a draft with no ingredients/steps and fail
+ * sanitisation as "no recognisable recipe" even though the page is fine).
+ * The fetch step routes these pages to the reader-text fallback instead of
+ * the ragged path.
+ */
+export function hasRecipeBody(node: unknown): boolean {
+  if (typeof node !== "object" || node === null) return false;
+  const record = node as Record<string, unknown>;
+  return (
+    hasContent(record.recipeIngredient) || hasContent(record.recipeInstructions)
+  );
+}
+
+/** Non-empty array, non-blank string, or any other present value. */
+function hasContent(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "string") return value.trim() !== "";
+  return value !== null && value !== undefined;
+}
+
+/**
  * Microdata fallback: the first [itemtype*="schema.org/Recipe"] element,
  * walked into an object equivalent to the JSON-LD shape — every
  * [itemprop] descendant contributes its key; nested itemscope elements
@@ -128,10 +162,14 @@ function isRecipeType(type: unknown): boolean {
  * their content/href attributes, everything else its trimmed text.
  */
 export function findMicrodataRecipe(document: Document): unknown {
-  const root = document.querySelector('[itemtype*="schema.org/Recipe"]');
-  // linkedom's querySelector yields Element | null (the DOM contract).
-  if (root === undefined || root === null) return undefined;
-  return microdataElementToNode(root);
+  const root = findMicrodataRecipeRoot(document);
+  return root === null ? undefined : microdataElementToNode(root);
+}
+
+/** Returns the DOM scope represented by sparse as well as complete Recipe
+ * microdata. The scope remains useful when its itemprop fields omit the body. */
+export function findMicrodataRecipeRoot(document: Document): Element | null {
+  return document.querySelector('[itemtype*="schema.org/Recipe"]');
 }
 
 function microdataElementToNode(element: Element): Record<string, unknown> {
