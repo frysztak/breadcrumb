@@ -755,10 +755,12 @@ breadcrumb/
   specs/DESIGN.md specs/UI_DESIGN.md specs/TECH_DESIGN.md
 ```
 
-`just dev` runs `api`, `worker`, `web`, `storybook` in parallel (mirrors
-pennywise's justfile). There is no `just gen` — that was the OpenAPI codegen
+`bun run dev` runs `api`, `worker` and `web` in parallel via the root
+workspace scripts (`bun run --parallel`, Foreman-style prefixed output,
+`--no-orphans` cleanup). There is no `just gen` — that was the OpenAPI codegen
 step and it no longer exists. `just db-generate` / `just db-migrate` wrap
-drizzle-kit.
+drizzle-kit; the one-shot ops recipes (migrate/seed/admin) live in the
+justfile.
 
 **Deployment**: one Node image, two entrypoints (`main.ts` for the API,
 `worker.ts` for the queue), plus Postgres. Compose file ships in-repo; the

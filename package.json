@@ -9,6 +9,10 @@
     "extension"
   ],
   "scripts": {
+    "dev": "bun run --no-orphans --parallel dev:api dev:worker dev:web",
+    "dev:api": "bun --elide-lines=0 --env-file=.env --filter ./api dev",
+    "dev:worker": "bun --elide-lines=0 --env-file=.env --filter ./api dev:worker",
+    "dev:web": "bun --elide-lines=0 --filter ./web dev",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

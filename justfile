@@ -1,14 +1,6 @@
-[parallel]
-dev: dev-api dev-worker dev-web
-
-dev-api:
-    bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api dev
-
-dev-worker:
-    bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api dev:worker
-
-dev-web:
-    bun --elide-lines=0 --filter ./web dev
+# Dev orchestration lives in the ROOT package.json workspace scripts
+# (bun run dev — Foreman-style prefixed output). This file keeps the
+# one-shot ops recipes that need env-file handling and shell.
 
 build:
     bun --elide-lines=0 --filter '*' build
