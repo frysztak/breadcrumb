@@ -2,16 +2,16 @@
 dev: dev-api dev-worker dev-web
 
 dev-api:
-    bun --env-file="{{justfile_directory()}}/.env" --filter ./api dev
+    bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api dev
 
 dev-worker:
-    bun --env-file="{{justfile_directory()}}/.env" --filter ./api dev:worker
+    bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api dev:worker
 
 dev-web:
-    bun --filter ./web dev
+    bun --elide-lines=0 --filter ./web dev
 
 build:
-    bun --filter '*' build
+    bun --elide-lines=0 --filter '*' build
 
 test:
     # Backend + frontend suites (breadcrumb-raz.27).
@@ -19,33 +19,33 @@ test:
     # (image: tensorchord/vchord-postgres:pg18-v1.1.1, same tag as compose).
     # Tests replay recorded AI fixtures offline; RECORD=1 + LLM env vars
     # regenerates them against a live provider.
-    bun --filter '*' test
+    bun --elide-lines=0 --filter '*' test
 
 lint:
-    bun --filter '*' lint
+    bun --elide-lines=0 --filter '*' lint
 
 db-generate:
-    bun --filter ./api db:generate
+    bun --elide-lines=0 --filter ./api db:generate
 
 db-migrate:
     # --env-file: bun --filter sets cwd to api/, where bun's auto .env
     # discovery would miss the repo-root .env. justfile_directory() makes
     # the path absolute so it works no matter where just was invoked.
-    bun --env-file="{{justfile_directory()}}/.env" --filter ./api db:migrate
+    bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api db:migrate
 
 db-seed:
     # Same --env-file note as db-migrate. Idempotent (upsert on code).
-    bun --env-file="{{justfile_directory()}}/.env" --filter ./api db:seed
+    bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api db:seed
 
 enqueue-noop:
     # Smoke test (breadcrumb-raz.12): enqueues a noop job for a running
     # `just dev-worker` to pick up.
-    bun --env-file="{{justfile_directory()}}/.env" --filter ./api enqueue-noop
+    bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api enqueue-noop
 
 create-admin EMAIL PASSWORD:
     # Operator recipe (breadcrumb-raz.10): create an admin account by hand.
     # Errors (existing email, weak password) exit non-zero.
-    bun --env-file="{{justfile_directory()}}/.env" --filter ./api create-admin {{EMAIL}} {{PASSWORD}}
+    bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api create-admin {{EMAIL}} {{PASSWORD}}
 
 test-docker-clean:
     # Remove leftover testcontainers containers (exited postgres from runs

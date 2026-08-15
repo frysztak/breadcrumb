@@ -3,6 +3,7 @@ import type { JobHelpers, TaskList } from "graphile-worker";
 import type { z } from "zod";
 
 import type { DbTx } from "../db/client.js";
+import { logger } from "../logger.js";
 import { DEFAULT_MAX_ATTEMPTS } from "./retry.js";
 
 /**
@@ -85,6 +86,9 @@ export function defineTask<TSchema extends z.ZodType>(def: {
     // Parse in the worker too: a job enqueued by a previous deploy with an
     // older payload shape must fail loudly, not silently drop fields.
     const payload = def.schema.parse(rawPayload);
+    // One line per job at info (graphile-worker only logs "Completed task"
+    // at info — pickup is debug and filtered out at the default LOG_LEVEL).
+    logger.info({ jobId: helpers.job.id, task: def.name }, "job started");
     await def.run({ payload, jobId: helpers.job.id, helpers });
   });
   schemaByTask.set(def.name, def.schema);

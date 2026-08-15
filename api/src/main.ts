@@ -121,6 +121,11 @@ if (isDev) {
     upstream: config.WEB_DEV_URL,
     undici: false as const,
     websocket: true,
+    // reply-from logs "fetching from remote server"/"response received"
+    // per proxied request — every font/image/HMR request in dev, i.e. pure
+    // noise on a shared pino stream. The proxy hop is implied by the reqId;
+    // fastify's own request logs still show the inbound request.
+    disableRequestLogging: true,
     preHandler: (
       req: FastifyRequest,
       reply: FastifyReply,
