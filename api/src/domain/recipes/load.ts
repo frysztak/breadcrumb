@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 
 import type { Db, DbTx } from "../../db/client.js";
 import {
@@ -56,6 +56,15 @@ export interface FullRecipe {
     matchState: "matched" | "unmatched" | "ambiguous";
     /** The matched food's display name, null when food_id is null. */
     foodName: string | null;
+    /** The parser's food string (2dn.22: the 'Create new food' suggestion's
+     * pre-fill). Null = the parser never produced one. */
+    foodText: string | null;
+    /** Near-candidate chips persisted by match_foods (2dn.22), resolved to
+     * display names here — one small query per recipe, no model calls. */
+    candidateFoods: Array<{ id: string; displayName: string }>;
+    /** LLM-generated name chips for zero-candidate lines (breadcrumb-81n),
+     * plain text — click-to-create suggestions for foods.create. */
+    candidateFoodNames: string[];
   }>;
   images: Array<{
     id: string;
@@ -132,6 +141,9 @@ export async function loadRecipe(
         rawText: ingredientLines.rawText,
         matchState: ingredientLines.matchState,
         foodName: foods.displayName,
+        foodText: ingredientLines.foodText,
+        candidateFoodIds: ingredientLines.candidateFoodIds,
+        candidateFoodNames: ingredientLines.candidateFoodNames,
       })
       .from(ingredientLines)
       .leftJoin(foods, eq(foods.id, ingredientLines.foodId))
@@ -157,6 +169,22 @@ export async function loadRecipe(
     userName(recipe.importedByUserId),
   ]);
 
+  // Resolve candidate chip ids to display names (2dn.22). One query per
+  // recipe, skipped entirely when no line carries suggestions. A candidate
+  // that has since been merged away simply does not render — the human
+  // keeps the unmatched default or uses the create suggestion.
+  const candidateIds = [
+    ...new Set(lineRows.flatMap((line) => line.candidateFoodIds ?? [])),
+  ];
+  const candidateNames = new Map<string, string>();
+  if (candidateIds.length > 0) {
+    const rows = await db
+      .select({ id: foods.id, displayName: foods.displayName })
+      .from(foods)
+      .where(inArray(foods.id, candidateIds));
+    for (const row of rows) candidateNames.set(row.id, row.displayName);
+  }
+
   return {
     ...recipe,
     authorDisplayName,
@@ -167,7 +195,16 @@ export async function loadRecipe(
         : null,
     tags: tagRows,
     steps: stepRows,
-    ingredientLines: lineRows,
+    ingredientLines: lineRows.map(
+      ({ candidateFoodIds: ids, ...line }) => ({
+        ...line,
+        candidateFoods: (ids ?? []).flatMap((id) => {
+          const displayName = candidateNames.get(id);
+          return displayName === undefined ? [] : [{ id, displayName }];
+        }),
+        candidateFoodNames: line.candidateFoodNames ?? [],
+      }),
+    ),
     images: imageRows.map((img) => ({
       id: img.id,
       blobId: img.blobId,

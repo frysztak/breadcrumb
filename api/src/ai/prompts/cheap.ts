@@ -33,6 +33,7 @@ export function disambiguationSystemPrompt(): string {
     "- Answer new_food only when the ingredient is genuinely absent from the candidates.",
     "- For new_food, supply display_name and canonical_key in the recipe's language (lowercase, no accents).",
     "- For new_food, supply language as exactly two lowercase letters (ISO 639-1, e.g. 'en' or 'pl') when the recipe's language is unknown.",
+    "- For an ingredient with NO candidates, do not guess a food — answer 'suggest' with up to 3 canonical display names (nominative, singular) in the recipe's language.",
     `prompt_version=${PROMPT_VERSION}`,
   ].join("\n");
 }

@@ -107,6 +107,15 @@ export const ingredientLines = pgTable(
     prepNote: text("prep_note"),
     rawText: text("raw_text").notNull(),
     matchState: matchState("match_state").notNull().default("unmatched"),
+    // Top near-candidate foods computed by match_foods (2dn.22), rendered as
+    // click-to-attach chips on the review screen. NULL = no suggestion data
+    // (line matched, or the parser never produced a food string).
+    candidateFoodIds: uuid("candidate_food_ids").array(),
+    // LLM-generated canonical food NAMES for lines with zero near candidates
+    // (breadcrumb-81n): click-to-create chips pre-filled for foods.create.
+    // Generated in the same batched call as disambiguation, persisted at
+    // match_foods time — the review screen costs zero model calls per open.
+    candidateFoodNames: text("candidate_food_names").array(),
   },
   (table) => [
     unique("ingredient_lines_recipe_id_position_unique").on(

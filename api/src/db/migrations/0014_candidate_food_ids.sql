@@ -1,0 +1,1 @@
+ALTER TABLE "ingredient_lines" ADD COLUMN "candidate_food_ids" uuid[];

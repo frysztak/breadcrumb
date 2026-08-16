@@ -154,6 +154,8 @@ async function writeDocument(
         prepNote: l.prepNote ?? null,
         rawText: l.rawText,
         matchState: l.matchState,
+        candidateFoodIds: l.candidateFoodIds ?? null,
+        candidateFoodNames: l.candidateFoodNames ?? null,
       })),
     );
   }

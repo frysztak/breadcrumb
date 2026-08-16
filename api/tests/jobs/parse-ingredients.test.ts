@@ -110,6 +110,10 @@ beforeAll(async () => {
   // schema installed (same as structure.test.ts).
   await installGraphileWorkerSchema();
   ({ makeUser } = await import("../harness/factories.js"));
+  // chain() enqueues imports.match_foods by name — register the real task
+  // registry so the enqueue finds it (2dn.20 made match_foods a real task
+  // instead of an imports.ts foundation stub).
+  await import("../../src/jobs/tasks/index.js");
   ({
     parseIngredients,
     parseIngredientLines,

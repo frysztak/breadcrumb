@@ -17,6 +17,9 @@
 //     match_state + nutrition availability.
 //   - `via` is logged, not shown — it is how the eval set (T13) attributes
 //     regressions.
+//   - The pipeline (2dn.20) runs the cascade per IMPORT through
+//     matchFoodsBatched: steps 1-4 for every line, then ONE batched LLM call
+//     for the ambiguous remainder — never 15 sequential model calls.
 import {
   and,
   desc,
@@ -131,7 +134,7 @@ export async function matchFood(opts: MatchFoodOptions): Promise<MatchResult> {
   if (det.candidates.length === 0) return unmatched("none");
 
   // --- 5. LLM disambiguation (only when candidates are close) ---------------
-  const llm = await disambiguate(opts.tx, opts, norm, det.candidates);
+  const llm = await disambiguate(opts.tx, opts, det.candidates);
   if (llm !== null) return llm;
   return unmatched("none");
 }
@@ -388,7 +391,9 @@ function mergeCandidates(a: Candidate[], b: Candidate[]): Candidate[] {
 // Step 5 — LLM disambiguation (cheap model, structured output via the gateway)
 // ---------------------------------------------------------------------------
 
-const DisambiguationSchema = z.discriminatedUnion("decision", [
+/** One LLM decision — shared by the single-line path and the batched
+ * pipeline path (2dn.20). */
+const FoodDecisionSchema = z.discriminatedUnion("decision", [
   z.object({
     decision: z.literal("existing"),
     foodId: z.string().uuid(),
@@ -409,60 +414,31 @@ const DisambiguationSchema = z.discriminatedUnion("decision", [
       .optional(),
   }),
 ]);
+type FoodDecision = z.infer<typeof FoodDecisionSchema>;
+type NewFoodDecision = Extract<FoodDecision, { decision: "new_food" }>;
 
-async function disambiguate(
-  tx: MatchTx,
-  opts: MatchFoodOptions,
-  norm: string,
+/** Step 5 "existing": the model may only pick from the candidate list it was
+ * shown — a hallucinated id is a wrong match by construction, so it is
+ * rejected and the caller records unmatched ("an empty cell is recoverable").
+ * Shared by the single-line and batched paths. */
+function applyExistingDecision(
   candidates: Candidate[],
+  foodId: string,
+): MatchResult | null {
+  const picked = candidates.find((c) => c.food.id === foodId);
+  if (picked === undefined) return null;
+  return mergedResult(picked.food.id, "llm");
+}
+
+/** Step 6 — lazy create, shared by both paths. Language = the recipe's
+ * now-current language; when it is undetected, the LLM must supply one — a
+ * missing language is a guess, so it stays unmatched. Returns null when the
+ * food cannot be created; the caller records unmatched, never a guess. */
+async function lazyCreateFood(
+  tx: MatchTx,
+  opts: { recipeLanguage: string | null },
+  decision: NewFoodDecision,
 ): Promise<MatchResult | null> {
-  const { disambiguationSystemPrompt } =
-    await import("../../ai/prompts/cheap.js");
-  const candidateLines = candidates
-    .map(
-      (c, i) =>
-        `${i + 1}. id=${c.food.id} display="${c.food.displayName}" language=${c.food.language}`,
-    )
-    .join("\n");
-  const user =
-    `Ingredient: "${opts.rawFoodString}"\n` +
-    `Recipe context: ${opts.recipeContext ?? "(none)"}\n` +
-    `Candidate foods in the database:\n${candidateLines}`;
-
-  let decision: z.infer<typeof DisambiguationSchema>;
-  try {
-    decision = await callStructured({
-      task: "cheap",
-      schema: DisambiguationSchema,
-      system: disambiguationSystemPrompt(),
-      user,
-      userId: opts.userId,
-      jobId: opts.jobId,
-      provider: opts.provider,
-    });
-  } catch (err) {
-    // A permanent validation failure means the model could not produce a
-    // usable decision. Never guess: fall back to unmatched (an empty cell is
-    // recoverable; a wrong one is not). Other errors (network, budget)
-    // propagate to the job layer.
-    if (err instanceof AppError && err.appCode === "VALIDATION") {
-      return null;
-    }
-    throw err;
-  }
-
-  if (decision.decision === "existing") {
-    // Reject hallucinated ids: the model may only pick from the candidate
-    // list it was shown. Anything else is a wrong match by construction.
-    const picked = candidates.find((c) => c.food.id === decision.foodId);
-    if (picked === undefined) return null;
-    return mergedResult(picked.food.id, "llm");
-  }
-
-  // --- 6. lazy create -------------------------------------------------------
-  // Language = the recipe's now-current language. When the recipe language is
-  // undetected, the LLM must supply one; a missing language is a guess, so it
-  // stays unmatched.
   const language = opts.recipeLanguage ?? decision.language;
   if (language === undefined) return null;
 
@@ -482,4 +458,342 @@ async function disambiguate(
   // display names) once the jobs layer lands; the cascade creates the row,
   // enrichment fills data_state.
   return mergedResult(created.id, "created");
+}
+
+async function disambiguate(
+  tx: MatchTx,
+  opts: MatchFoodOptions,
+  candidates: Candidate[],
+): Promise<MatchResult | null> {
+  const { disambiguationSystemPrompt } =
+    await import("../../ai/prompts/cheap.js");
+  const candidateLines = candidates
+    .map(
+      (c, i) =>
+        `${i + 1}. id=${c.food.id} display="${c.food.displayName}" language=${c.food.language}`,
+    )
+    .join("\n");
+  const user =
+    `Ingredient: "${opts.rawFoodString}"\n` +
+    `Recipe context: ${opts.recipeContext ?? "(none)"}\n` +
+    `Candidate foods in the database:\n${candidateLines}`;
+
+  let decision: FoodDecision;
+  try {
+    decision = await callStructured({
+      task: "cheap",
+      schema: FoodDecisionSchema,
+      system: disambiguationSystemPrompt(),
+      user,
+      userId: opts.userId,
+      jobId: opts.jobId,
+      provider: opts.provider,
+    });
+  } catch (err) {
+    // A permanent validation failure means the model could not produce a
+    // usable decision. Never guess: fall back to unmatched (an empty cell is
+    // recoverable; a wrong one is not). Other errors (network, budget)
+    // propagate to the job layer.
+    if (err instanceof AppError && err.appCode === "VALIDATION") {
+      return null;
+    }
+    throw err;
+  }
+
+  if (decision.decision === "existing") {
+    return applyExistingDecision(candidates, decision.foodId);
+  }
+  return lazyCreateFood(tx, opts, decision);
+}
+
+// ---------------------------------------------------------------------------
+// Batched pipeline path (breadcrumb-2dn.20) — steps 1-6 for MANY lines, with
+// exactly ONE LLM disambiguation call for the ambiguous remainder
+// ---------------------------------------------------------------------------
+
+/** One ingredient line for the pipeline's batched path (2dn.20). */
+export interface BatchedMatchItem {
+  /** Caller-side key (the ingredient line id) — echoed back in the result. */
+  key: string;
+  /** The parsed food string (quantity/unit already removed by the parser). */
+  rawFoodString: string;
+}
+
+export interface BatchedMatchResult {
+  key: string;
+  result: MatchResult;
+  /** Top suggestion candidates for the review screen (2dn.22): the same
+   * near candidates the LLM disambiguation step saw, capped at 3, when the
+   * line stayed unmatched. Null for matched lines and for lines that never
+   * entered the cascade. */
+  candidateFoodIds: string[] | null;
+  /** LLM-generated canonical food names for lines with ZERO near candidates
+   * (breadcrumb-81n): click-to-create chips pre-filled for foods.create, up
+   * to 3, in the recipe's language. Null when the line had near candidates
+   * or matched; [] when the model produced nothing usable. */
+  candidateFoodNames: string[] | null;
+}
+
+export interface MatchFoodsBatchedOptions {
+  /** The recipe's NOW-CURRENT language (post translate-or-keep); null = undetected. */
+  recipeLanguage: string | null;
+  /** Short recipe context (title + tags so far) for the LLM step. */
+  recipeContext?: string;
+  /** Drizzle handle or transaction — reads AND writes (lazy creates) stay on
+   * the caller's handle, same contract as matchFood. */
+  tx: MatchTx;
+  userId?: string;
+  jobId?: string;
+  /** LLM test seam (recorded fixtures). */
+  provider?: AiProvider;
+  /** Embedding test seam. Defaults to the AI gateway's embed(). */
+  embedInput?: (text: string) => Promise<number[][] | null>;
+  /** Default: EMBEDDING_MODEL configured (T7.2). Tests flip this. */
+  embeddingsEnabled?: boolean;
+}
+
+/**
+ * The pipeline path (2dn.20 + breadcrumb-81n) for one import: deterministic
+ * layers (steps 1-4) run for EVERY line first, then ONE batched LLM call
+ * covers the whole unmatched remainder — disambiguation for lines with near
+ * candidates AND canonical-name suggestions for lines with zero candidates —
+ * so an import with 15 unmatched ingredients makes exactly one model call,
+ * not 15 sequential ones.
+ *
+ * Lines the deterministic layers accepted return directly (via
+ * exact/alias/trigram/vector) and never see the LLM. The LLM call runs
+ * inside the caller's transaction, so the candidates were read on the same
+ * snapshot the lazy creates commit on.
+ */
+export async function matchFoodsBatched(
+  items: BatchedMatchItem[],
+  opts: MatchFoodsBatchedOptions,
+): Promise<BatchedMatchResult[]> {
+  const phase1: Array<BatchedMatchResult | AmbiguousLine | SuggestionLine> =
+    await Promise.all(
+    items.map(async (item) => {
+      const det = await matchFoodDeterministic({
+        tx: opts.tx,
+        rawFoodString: item.rawFoodString,
+        recipeLanguage: opts.recipeLanguage,
+        userId: opts.userId,
+        jobId: opts.jobId,
+        provider: opts.provider,
+        embedInput: opts.embedInput,
+        embeddingsEnabled: opts.embeddingsEnabled,
+      });
+      if (det.foodId !== null) {
+        return {
+          key: item.key,
+          result: mergedResult(
+            det.foodId,
+            det.via as "exact" | "alias" | "trigram" | "vector",
+          ),
+          candidateFoodIds: null,
+          candidateFoodNames: null,
+        };
+      }
+      // No near candidates: nothing to adjudicate — the line enters the
+      // batch for NAME SUGGESTIONS only (breadcrumb-81n): the model proposes
+      // canonical names, the human decides (never auto-attach/auto-create).
+      if (det.candidates.length === 0) {
+        return { key: item.key, rawFoodString: item.rawFoodString };
+      }
+      return {
+        key: item.key,
+        rawFoodString: item.rawFoodString,
+        candidates: det.candidates,
+      };
+    }),
+  );
+
+  const resolved = phase1.filter(
+    (entry): entry is BatchedMatchResult => "result" in entry,
+  );
+  const ambiguous = phase1.filter(
+    (entry): entry is AmbiguousLine => "candidates" in entry,
+  );
+  const suggestions = phase1.filter(
+    (entry): entry is SuggestionLine => !("result" in entry) && !("candidates" in entry),
+  );
+  if (ambiguous.length === 0 && suggestions.length === 0) return resolved;
+  return [
+    ...resolved,
+    ...(await resolveBatch(ambiguous, suggestions, opts)),
+  ];
+}
+
+interface AmbiguousLine {
+  key: string;
+  rawFoodString: string;
+  candidates: Candidate[];
+}
+
+interface SuggestionLine {
+  key: string;
+  rawFoodString: string;
+}
+
+/** One decision per line in the batch — ambiguous lines answer
+ * existing/new_food, zero-candidate lines answer "suggest" with canonical
+ * names. OBJECT root — providers reject a root array (2dn.6 review #1) —
+ * and the count is part of the SCHEMA, so a line the model skips fails
+ * validation and the repair retry feeds the error back (same batch contract
+ * as parse_ingredients). */
+const SuggestDecisionSchema = z.object({
+  decision: z.literal("suggest"),
+  /** Canonical display names in the recipe's language (nominative, singular)
+   * that could be this food — click-to-create chips, up to 3. */
+  names: z.array(z.string().trim().min(1).max(120)).min(1).max(3),
+});
+
+function batchedDecisionsSchema(count: number) {
+  return z.object({
+    decisions: z
+      .array(
+        z.object({
+          /** The ingredient's number in the prompt, 1-based. */
+          line: z.number().int().min(1),
+          decision: z.union([FoodDecisionSchema, SuggestDecisionSchema]),
+        }),
+      )
+      .length(count),
+  });
+}
+type BatchedDecisions = z.infer<ReturnType<typeof batchedDecisionsSchema>>;
+type BatchDecision = BatchedDecisions["decisions"][number]["decision"];
+
+async function resolveBatch(
+  ambiguous: AmbiguousLine[],
+  suggestions: SuggestionLine[],
+  opts: MatchFoodsBatchedOptions,
+): Promise<BatchedMatchResult[]> {
+  const { disambiguationSystemPrompt } =
+    await import("../../ai/prompts/cheap.js");
+  // One numbering across BOTH sections: ambiguous lines 1..A, then
+  // zero-candidate lines A+1..A+S.
+  const ambiguousSections = ambiguous
+    .map(
+      (line, i) =>
+        `Ingredient ${i + 1}: "${line.rawFoodString}"\n` +
+        `Candidate foods in the database:\n` +
+        line.candidates
+          .map(
+            (c, j) =>
+              `  ${j + 1}. id=${c.food.id} display="${c.food.displayName}" language=${c.food.language}`,
+          )
+          .join("\n"),
+    )
+    .join("\n\n");
+  const suggestionSections = suggestions
+    .map(
+      (line, i) =>
+        `Ingredient ${ambiguous.length + i + 1}: "${line.rawFoodString}"\n` +
+        `No candidate foods in the database. Propose what this food is, as up to 3 canonical display names.`,
+    )
+    .join("\n\n");
+
+  const user =
+    `Recipe context: ${opts.recipeContext ?? "(none)"}\n\n` +
+    `Recipe language: ${opts.recipeLanguage ?? "(undetected)"}\n\n` +
+    (ambiguousSections !== ""
+      ? `DISAMBIGUATE (pick an existing candidate or answer new_food):\n${ambiguousSections}\n\n`
+      : "") +
+    (suggestionSections !== ""
+      ? `SUGGEST NAMES (ingredients ${ambiguous.length + 1}..${ambiguous.length + suggestions.length} have no candidates — answer "suggest" with canonical names in the recipe's language):\n${suggestionSections}\n\n`
+      : "") +
+    `Return exactly ${ambiguous.length + suggestions.length} decisions, one per ingredient — "line" is the ingredient's number above (1-based).`;
+
+  let decisions: BatchedDecisions;
+  try {
+    decisions = await callStructured({
+      task: "cheap",
+      schema: batchedDecisionsSchema(ambiguous.length + suggestions.length),
+      system: disambiguationSystemPrompt(),
+      user,
+      userId: opts.userId,
+      jobId: opts.jobId,
+      provider: opts.provider,
+    });
+  } catch (err) {
+    // A permanent validation failure means the model could not produce a
+    // usable decision set. Never guess: every line stays unmatched — the
+    // ambiguous ones keep their near candidates as chips, the suggestion
+    // lines fall back to the create-with-foodText button. Other errors
+    // (network, budget) propagate to the job layer.
+    if (err instanceof AppError && err.appCode === "VALIDATION") {
+      return [
+        ...ambiguous.map((line) => ({
+          key: line.key,
+          result: unmatched("none"),
+          candidateFoodIds: suggestionFoodIds(line.candidates),
+          candidateFoodNames: null,
+        })),
+        ...suggestions.map((line) => ({
+          key: line.key,
+          result: unmatched("none"),
+          candidateFoodIds: [],
+          candidateFoodNames: [],
+        })),
+      ];
+    }
+    throw err;
+  }
+
+  // First decision wins for a duplicated line; a line the model skipped or
+  // pointed out of range stays unmatched — never a guess.
+  const byLine = new Map<number, BatchDecision>();
+  for (const entry of decisions.decisions) {
+    if (!byLine.has(entry.line)) byLine.set(entry.line, entry.decision);
+  }
+
+  const results: BatchedMatchResult[] = [];
+  for (const [index, line] of ambiguous.entries()) {
+    const decision = byLine.get(index + 1);
+    // A "suggest" decision on an ambiguous line is a kind mismatch — the
+    // line keeps its near candidates as chips instead.
+    const result =
+      decision === undefined || decision.decision === "suggest"
+        ? null
+        : decision.decision === "existing"
+          ? applyExistingDecision(line.candidates, decision.foodId)
+          : await lazyCreateFood(opts.tx, opts, decision);
+    const finalResult = result ?? unmatched("none");
+    results.push({
+      key: line.key,
+      result: finalResult,
+      // The near candidates stay available for the review screen exactly
+      // when the line is still unmatched — whatever the LLM rejected (a
+      // hallucinated id, a skipped line, an uncreatable new food) remains a
+      // valid human suggestion.
+      candidateFoodIds:
+        finalResult.foodId === null
+          ? suggestionFoodIds(line.candidates)
+          : null,
+      candidateFoodNames: null,
+    });
+  }
+  for (const [index, line] of suggestions.entries()) {
+    const decision = byLine.get(ambiguous.length + index + 1);
+    // A food decision on a suggestion line is a kind mismatch: the model
+    // tried to attach a food it was never shown — rejected, never a guess.
+    const names =
+      decision !== undefined && decision.decision === "suggest"
+        ? decision.names
+        : [];
+    results.push({
+      key: line.key,
+      result: unmatched("none"),
+      candidateFoodIds: [],
+      candidateFoodNames: names,
+    });
+  }
+  return results;
+}
+
+/** The review screen's click-to-attach chips (2dn.22): the top 3 near
+ * candidates, ranked best-sim first — capped because the chips are one
+ * glance, not a list. */
+function suggestionFoodIds(candidates: Candidate[]): string[] {
+  return candidates.slice(0, 3).map((c) => c.food.id);
 }

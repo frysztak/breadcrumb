@@ -268,8 +268,16 @@ describe("jobs.retry with a live worker (acceptance)", () => {
       const caller = callAs(user, db);
       // Simulate a job that ran through ingest..match_foods and failed there:
       // the row is the source of truth (T6), so we write the failure state.
+      // The draft recipe EXISTS (structure created it) but has no ingredient
+      // lines yet — a legacy job retried after the parse step landed, which
+      // makes match_foods skip and chain on instead of failing again.
+      const [recipe] = await db
+        .insert(schema.recipes)
+        .values({ title: "Retry recipe", importedByUserId: user.id })
+        .returning({ id: schema.recipes.id });
       const job = await insertJob({
         createdByUserId: user.id,
+        recipeId: recipe!.id,
         status: "failed",
         step: "match_foods",
         lastError: "could not match foods",

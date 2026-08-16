@@ -27,6 +27,15 @@ export const ingredientLineInputSchema = z.object({
   prepNote: z.string().nullable().optional(),
   rawText: z.string().min(1),
   matchState: z.enum(["matched", "unmatched", "ambiguous"]).default("unmatched"),
+  // Display-only suggestion data from match_foods (2dn.22) — round-tripped
+  // so a draft save keeps the review screen's chips on the next open.
+  candidateFoodIds: z.array(z.string().uuid()).max(3).nullable().optional(),
+  // LLM-generated name chips for zero-candidate lines (breadcrumb-81n).
+  candidateFoodNames: z
+    .array(z.string().trim().min(1).max(120))
+    .max(3)
+    .nullable()
+    .optional(),
 });
 export type IngredientLineInput = z.infer<typeof ingredientLineInputSchema>;
 
