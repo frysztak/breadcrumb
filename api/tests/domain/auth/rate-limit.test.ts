@@ -5,100 +5,68 @@ import {
   loginRateLimiter,
 } from "../../../src/domain/auth/rate-limit.js";
 
-// raz.9 #5 unit tests: sliding windows (email 10 / IP 30 per 15 min),
-// blocked attempts keep the window extended, bounded memory, clear-on-success.
-// Uses a fresh instance per test with fake timers; `loginRateLimiter` is the
-// shared singleton used by the auth router (its state is integration-tested).
+const EMAIL = "alice@example.com";
+const IP = "1.1.1.1";
 
 describe("LoginRateLimiter", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-06T12:00:00Z"));
   });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+  afterEach(() => vi.useRealTimers());
 
-  it("blocks an email at the 10-failure budget", () => {
+  it("blocks the email budget, expires it, and clears it after success", () => {
     const limiter = new LoginRateLimiter();
-    for (let i = 0; i < 10; i += 1) {
-      expect(limiter.isBlocked("alice@example.com", "1.1.1.1")).toBe(false);
-      limiter.recordFailure("alice@example.com", "1.1.1.1");
+    for (let failure = 0; failure < 10; failure += 1) {
+      expect(limiter.isBlocked(EMAIL, IP)).toBe(false);
+      limiter.recordFailure(EMAIL, IP);
     }
-    expect(limiter.isBlocked("alice@example.com", "1.1.1.1")).toBe(true);
-  });
-
-  it("forgets failures outside the 15-minute window", () => {
-    const limiter = new LoginRateLimiter();
-    for (let i = 0; i < 10; i += 1) {
-      limiter.recordFailure("alice@example.com", "1.1.1.1");
-    }
-    expect(limiter.isBlocked("alice@example.com", "1.1.1.1")).toBe(true);
-
+    expect(limiter.isBlocked(EMAIL, IP)).toBe(true);
     vi.advanceTimersByTime(15 * 60_000 + 1);
-    expect(limiter.isBlocked("alice@example.com", "1.1.1.1")).toBe(false);
+    expect(limiter.isBlocked(EMAIL, IP)).toBe(false);
+    for (let failure = 0; failure < 10; failure += 1) {
+      limiter.recordFailure(EMAIL, IP);
+    }
+    limiter.clear(EMAIL);
+    expect(limiter.isBlocked(EMAIL, IP)).toBe(false);
   });
 
-  it("keeps the window extended while blocked attempts keep coming", () => {
+  it("keeps a sliding window blocked only while attacks continue", () => {
     const limiter = new LoginRateLimiter();
-    // Hammer from t=0: 10 failures, then a blocked attempt every minute.
-    for (let i = 0; i < 10; i += 1) {
-      limiter.recordFailure("alice@example.com", "1.1.1.1");
+    for (let failure = 0; failure < 10; failure += 1) {
+      limiter.recordFailure(EMAIL, IP);
     }
-    expect(limiter.isBlocked("alice@example.com", "1.1.1.1")).toBe(true);
-
-    // 20 more minutes of hammering: every attempt is blocked AND recorded, so
-    // the sliding window never empties — no fixed 15-min re-arm.
-    for (let minute = 1; minute <= 20; minute += 1) {
+    for (let minute = 0; minute < 20; minute += 1) {
       vi.advanceTimersByTime(60_000);
-      expect(limiter.isBlocked("alice@example.com", "1.1.1.1")).toBe(true);
-      limiter.recordFailure("alice@example.com", "1.1.1.1");
+      expect(limiter.isBlocked(EMAIL, IP)).toBe(true);
+      limiter.recordFailure(EMAIL, IP);
     }
-
-    // Stop attacking; 16 minutes of silence slides everything out.
     vi.advanceTimersByTime(16 * 60_000);
-    expect(limiter.isBlocked("alice@example.com", "1.1.1.1")).toBe(false);
+    expect(limiter.isBlocked(EMAIL, IP)).toBe(false);
   });
 
-  it("applies a per-IP ceiling across distinct emails", () => {
-    const limiter = new LoginRateLimiter({ ipMax: 3 });
-    // 3 failures from one IP across different emails -> IP blocked.
-    limiter.recordFailure("a@example.com", "9.9.9.9");
-    limiter.recordFailure("b@example.com", "9.9.9.9");
-    expect(limiter.isBlocked("c@example.com", "9.9.9.9")).toBe(false);
-    limiter.recordFailure("c@example.com", "9.9.9.9");
-    expect(limiter.isBlocked("d@example.com", "9.9.9.9")).toBe(true);
-    // A different source IP is unaffected.
-    expect(limiter.isBlocked("d@example.com", "8.8.8.8")).toBe(false);
-  });
+  it("applies cross-email IP limits while bounding retained keys", () => {
+    const ipLimited = new LoginRateLimiter({ ipMax: 3 });
+    for (const email of ["a@example.com", "b@example.com", "c@example.com"]) {
+      ipLimited.recordFailure(email, "9.9.9.9");
+    }
+    expect(ipLimited.isBlocked("d@example.com", "9.9.9.9")).toBe(true);
+    expect(ipLimited.isBlocked("d@example.com", "8.8.8.8")).toBe(false);
 
-  it("evicts the oldest key beyond maxEntries so memory stays bounded", () => {
-    const limiter = new LoginRateLimiter({
+    const bounded = new LoginRateLimiter({
       maxEntries: 2,
       emailMax: 1,
       ipMax: 1,
     });
-    limiter.recordFailure("a@example.com", "1.1.1.1");
-    limiter.recordFailure("b@example.com", "2.2.2.2");
-    limiter.recordFailure("c@example.com", "3.3.3.3"); // evicts a@/1.1.1.1
-
-    // Evicted oldest key: its failure is forgotten entirely.
-    expect(limiter.isBlocked("a@example.com", "1.1.1.1")).toBe(false);
-    // Retained keys still count toward their budgets.
-    expect(limiter.isBlocked("b@example.com", "2.2.2.2")).toBe(true);
-    expect(limiter.isBlocked("c@example.com", "3.3.3.3")).toBe(true);
+    bounded.recordFailure("a@example.com", "1.1.1.1");
+    bounded.recordFailure("b@example.com", "2.2.2.2");
+    bounded.recordFailure("c@example.com", "3.3.3.3");
+    expect(bounded.isBlocked("a@example.com", "1.1.1.1")).toBe(false);
+    expect(bounded.isBlocked("b@example.com", "2.2.2.2")).toBe(true);
+    expect(bounded.isBlocked("c@example.com", "3.3.3.3")).toBe(true);
   });
 
-  it("clear() resets the email budget on successful login", () => {
-    const limiter = new LoginRateLimiter();
-    for (let i = 0; i < 10; i += 1) {
-      limiter.recordFailure("alice@example.com", "1.1.1.1");
-    }
-    limiter.clear("alice@example.com");
-    expect(limiter.isBlocked("alice@example.com", "1.1.1.1")).toBe(false);
-  });
-
-  it("exports the shared singleton used by the auth router", () => {
+  it("exports the router's shared limiter", () => {
     expect(loginRateLimiter).toBeInstanceOf(LoginRateLimiter);
   });
 });

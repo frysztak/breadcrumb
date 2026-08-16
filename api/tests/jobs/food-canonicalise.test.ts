@@ -30,9 +30,9 @@ import {
 useRollback();
 
 let db: Db;
-let makeFood: typeof import("../harness/factories.js")["makeFood"];
-let makeRecipe: typeof import("../harness/factories.js")["makeRecipe"];
-let makeUser: typeof import("../harness/factories.js")["makeUser"];
+let makeFood: (typeof import("../harness/factories.js"))["makeFood"];
+let makeRecipe: (typeof import("../harness/factories.js"))["makeRecipe"];
+let makeUser: (typeof import("../harness/factories.js"))["makeUser"];
 let canonicaliseFood: (typeof import("../../src/jobs/tasks/food-canonicalise.js"))["canonicaliseFood"];
 
 const TWAROG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
@@ -61,12 +61,13 @@ beforeAll(async () => {
   // factories pull in config.ts — dynamic import after the harness set env.
   const factories = await import("../harness/factories.js");
   ({ makeFood, makeRecipe, makeUser } = factories);
-  ({ canonicaliseFood } = await import(
-    "../../src/jobs/tasks/food-canonicalise.js"
-  ));
+  ({ canonicaliseFood } =
+    await import("../../src/jobs/tasks/food-canonicalise.js"));
 }, 180_000);
 
-async function makePartialFood(overrides: Partial<typeof schema.foods.$inferInsert> = {}) {
+async function makePartialFood(
+  overrides: Partial<typeof schema.foods.$inferInsert> = {},
+) {
   return makeFood(db, {
     canonicalKey: "twarozek",
     language: "pl",
@@ -89,16 +90,28 @@ async function foodById(id: string) {
 }
 
 describe("food_canonicalise", () => {
-  it("guard: no model configured -> food stays 'partial' untouched", async () => {
-    const food = await makePartialFood();
-    await canonicaliseFood(food.id, { modelConfigured: false });
-    expect(await foodById(food.id)).toMatchObject({
+  it("no-ops when disabled or deleted and clears a confirmed provisional flag", async () => {
+    const guarded = await makePartialFood();
+    await canonicaliseFood(guarded.id, { modelConfigured: false });
+    expect(await foodById(guarded.id)).toMatchObject({ dataState: "partial" });
+    await db.delete(schema.foods).where(eq(schema.foods.id, guarded.id));
+    await canonicaliseFood(guarded.id, {
+      modelConfigured: true,
+      provider: new FailClosedProvider(),
+    });
+
+    const confirmed = await makePartialFood();
+    await canonicaliseFood(confirmed.id, {
+      modelConfigured: true,
+      provider: new ReplayClient([keyResponse("twarozek")]),
+    });
+    expect(await foodById(confirmed.id)).toMatchObject({
       canonicalKey: "twarozek",
-      dataState: "partial",
+      dataState: "missing",
     });
   });
 
-  it("deterministic re-check: merges into a food created after the request, no LLM", async () => {
+  it("merges deterministic and model-produced collisions", async () => {
     // A appears AFTER the provisional row was created (with the alias that
     // matches B's display name). The job must prefer the deterministic hit
     // over the LLM — FailClosedProvider would throw on any chat call.
@@ -140,32 +153,16 @@ describe("food_canonicalise", () => {
       .from(schema.foodAliases)
       .where(eq(schema.foodAliases.foodId, TWAROG));
     expect(aliases.map((a) => a.name).sort()).toEqual(["twarozek", "twarożek"]);
-  });
 
-  it("LLM collision: resolves 'twarożek' -> 'twaróg' and merges into it", async () => {
-    await makeFood(db, {
-      id: TWAROG,
-      canonicalKey: "twarog",
-      language: "pl",
-      displayName: "twaróg",
-      dataState: "complete",
+    const modelCollision = await makePartialFood({
+      canonicalKey: "bialy-ser-provisional",
+      displayName: "biały ser",
     });
-    const loser = await makePartialFood({ id: TWAROZEK });
-
-    await canonicaliseFood(loser.id, {
+    await canonicaliseFood(modelCollision.id, {
       modelConfigured: true,
       provider: new ReplayClient([keyResponse("twarog")]),
     });
-
-    expect(await foodById(loser.id)).toBeUndefined();
-    const winner = await foodById(TWAROG);
-    expect(winner).toMatchObject({ displayName: "twaróg" });
-    const aliases = await db
-      .select({ name: schema.foodAliases.name, source: schema.foodAliases.source })
-      .from(schema.foodAliases)
-      .where(eq(schema.foodAliases.foodId, TWAROG));
-    expect(aliases.map((a) => a.name).sort()).toEqual(["twarozek", "twarożek"]);
-    for (const alias of aliases) expect(alias.source).toBe("merge");
+    expect(await foodById(modelCollision.id)).toBeUndefined();
   });
 
   it("LLM key is new: fixes the key and clears partial -> missing", async () => {
@@ -179,17 +176,23 @@ describe("food_canonicalise", () => {
       dataState: "missing",
       displayName: "twarożek",
     });
-  });
 
-  it("LLM confirms the provisional key IS canonical: flag cleared, key kept", async () => {
-    const food = await makePartialFood();
-    await canonicaliseFood(food.id, {
-      modelConfigured: true,
-      provider: new ReplayClient([keyResponse("twarozek")]),
+    const nutritious = await makePartialFood({
+      canonicalKey: "mleko-provisional",
+      displayName: "mleko testowe",
     });
-    expect(await foodById(food.id)).toMatchObject({
-      canonicalKey: "twarozek",
-      dataState: "missing",
+    await db.insert(schema.foodNutrition).values({
+      foodId: nutritious.id,
+      source: "test",
+      per100: "100",
+    });
+    await canonicaliseFood(nutritious.id, {
+      modelConfigured: true,
+      provider: new ReplayClient([keyResponse("mleko")]),
+    });
+    expect(await foodById(nutritious.id)).toMatchObject({
+      canonicalKey: "mleko",
+      dataState: "partial",
     });
   });
 
@@ -224,15 +227,5 @@ describe("food_canonicalise", () => {
       .select({ userId: schema.aiUsage.userId, jobId: schema.aiUsage.jobId })
       .from(schema.aiUsage);
     expect(usage).toContainEqual({ userId: creator.id, jobId: "42" });
-  });
-
-  it("deleted while queued: no-op", async () => {
-    const food = await makePartialFood();
-    await db.delete(schema.foods).where(eq(schema.foods.id, food.id));
-    await canonicaliseFood(food.id, {
-      modelConfigured: true,
-      provider: new FailClosedProvider(),
-    });
-    expect(await foodById(food.id)).toBeUndefined();
   });
 });

@@ -2,35 +2,22 @@ import { describe, expect, it } from "vitest";
 
 import { normalise } from "../../../src/domain/foods/normalise.js";
 
-describe("normalise (T8 step 1)", () => {
-  it("lowercases", () => {
-    expect(normalise("Pomidor")).toBe("pomidor");
-  });
-
-  it("accent-folds combining marks and ł", () => {
-    expect(normalise("Zupa pomidorowa ąęśćłżź")).toBe(
-      "zupa pomidorowa aesclzz",
-    );
-  });
-
-  it("strips English prep words", () => {
-    expect(normalise("chopped fresh tomatoes", "en")).toBe("tomatoes");
-  });
-
-  it("strips Polish prep words incl. inflected variants", () => {
-    expect(normalise("posiekana świeża cebula", "pl")).toBe("cebula");
-    expect(normalise("drobno starty ser", "pl")).toBe("ser");
-  });
-
-  it("does not strip when the language has no strip list", () => {
-    expect(normalise("chopped tomatoes", "xx")).toBe("chopped tomatoes");
-  });
-
-  it("strips punctuation and collapses whitespace", () => {
-    expect(normalise("  Pomidor,  krojony!  ")).toBe("pomidor krojony");
-  });
-
-  it("returns empty string when only prep words remain", () => {
-    expect(normalise("chopped fresh", "en")).toBe("");
+describe("food-name normalization", () => {
+  it("folds text and strips only language-specific preparation words", () => {
+    const cases = [
+      ["Pomidor", undefined, "pomidor"],
+      ["Zupa pomidorowa ąęśćłżź", undefined, "zupa pomidorowa aesclzz"],
+      ["chopped fresh tomatoes", "en", "tomatoes"],
+      ["posiekana świeża cebula", "pl", "cebula"],
+      ["drobno starty ser", "pl", "ser"],
+      ["chopped tomatoes", "xx", "chopped tomatoes"],
+      ["  Pomidor,  krojony!  ", undefined, "pomidor krojony"],
+      ["chopped fresh", "en", ""],
+    ] as const;
+    for (const [input, language, expected] of cases) {
+      expect(normalise(input, language), `${language ?? "none"}:${input}`).toBe(
+        expected,
+      );
+    }
   });
 });

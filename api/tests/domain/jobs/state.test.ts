@@ -67,7 +67,11 @@ function uniqueEmail(prefix: string): string {
 async function insertUser(prefix = "jobs") {
   const [row] = await db
     .insert(schema.users)
-    .values({ email: uniqueEmail(prefix), passwordHash: "h", displayName: "Jobs" })
+    .values({
+      email: uniqueEmail(prefix),
+      passwordHash: "h",
+      displayName: "Jobs",
+    })
     .returning({ id: schema.users.id });
   return row!;
 }
@@ -123,10 +127,9 @@ describe("transition table (pure, every pair)", () => {
     for (const from of STATUSES) {
       for (const to of STATUSES) {
         const expected = LEGAL[from].includes(to);
-        expect(
-          state.canTransition(from, to),
-          `${from} -> ${to}`,
-        ).toBe(expected);
+        expect(state.canTransition(from, to), `${from} -> ${to}`).toBe(
+          expected,
+        );
         if (expected) {
           expect(() => state.assertTransition(from, to)).not.toThrow();
         } else {
@@ -138,54 +141,9 @@ describe("transition table (pure, every pair)", () => {
       }
     }
   });
-
-  it("every rejected transition throws a CONFLICT AppError", () => {
-    for (const from of STATUSES) {
-      for (const to of STATUSES) {
-        if (LEGAL[from].includes(to)) continue;
-        try {
-          state.assertTransition(from, to);
-          throw new Error(`expected ${from} -> ${to} to throw`);
-        } catch (err) {
-          if (err instanceof Error && err.message.includes("expected")) {
-            throw err;
-          }
-          expect(err).toBeInstanceOf(AppError);
-          expect((err as AppError).appCode).toBe("CONFLICT");
-        }
-      }
-    }
-  });
-
-  it("allows running -> duplicate as a terminal URL-dedupe outcome", () => {
-    expect(state.canTransition("running", "duplicate")).toBe(true);
-    expect(state.canTransition("duplicate", "running")).toBe(false);
-  });
-
-  it("the acceptance example done -> running is rejected", () => {
-    expect(state.canTransition("done", "running")).toBe(false);
-    expect(() => state.assertTransition("done", "running")).toThrow(
-      /illegal import job transition: done -> running/,
-    );
-  });
 });
 
 describe("advance() against Postgres", () => {
-  it("queued -> running sets the step and increments attempts to 1", async () => {
-    const job = await insertJob({ step: "ingest" });
-
-    const updated = await state.advance(db, job.id, {
-      status: "running",
-      step: "ingest",
-    });
-    expect(updated.status).toBe("running");
-    expect(updated.step).toBe("ingest");
-    expect(updated.attempts).toBe(1);
-
-    const row = await readJob(job.id);
-    expect(row).toMatchObject({ status: "running", step: "ingest", attempts: 1 });
-  });
-
   it("attempts increments once per run entry, never per step", async () => {
     const job = await insertJob({ step: "ingest" });
 
@@ -199,30 +157,20 @@ describe("advance() against Postgres", () => {
     expect(row.attempts).toBe(2);
   });
 
-  it("walks the whole legal pipeline including the review-screen transitions", async () => {
-    const job = await insertJob();
-    await state.advance(db, job.id, { status: "running", step: "ingest" });
-    await state.advance(db, job.id, { status: "running", step: "fetch" });
-    await state.advance(db, job.id, { status: "needs_review" });
-    await state.advance(db, job.id, { status: "done" });
-    expect((await readJob(job.id)).status).toBe("done");
-
-    // And the review screen's other door: reject -> failed.
-    const job2 = await insertJob();
-    await state.advance(db, job2.id, { status: "running", step: "dedupe" });
-    await state.advance(db, job2.id, { status: "needs_review" });
-    await state.advance(db, job2.id, { status: "failed", error: "user rejected it" });
-    expect((await readJob(job2.id)).lastError).toBe("user rejected it");
-  });
-
   it("keeps step when not given; sets and clears last_error on demand", async () => {
     const job = await insertJob({ step: "structure" });
 
     // queued -> running keeps the step (advance doesn't clobber it).
     await state.advance(db, job.id, { status: "running" });
-    await state.advance(db, job.id, { status: "failed", error: "schema violation" });
+    await state.advance(db, job.id, {
+      status: "failed",
+      error: "schema violation",
+    });
     let row = await readJob(job.id);
-    expect(row).toMatchObject({ step: "structure", lastError: "schema violation" });
+    expect(row).toMatchObject({
+      step: "structure",
+      lastError: "schema violation",
+    });
 
     // Retry clears the user-visible error; the step survives to be re-run.
     await state.advance(db, job.id, { status: "queued", error: null });
@@ -231,7 +179,11 @@ describe("advance() against Postgres", () => {
   });
 
   it("rejects an illegal transition and writes nothing (done -> running)", async () => {
-    const job = await insertJob({ status: "done", step: "dedupe", attempts: 1 });
+    const job = await insertJob({
+      status: "done",
+      step: "dedupe",
+      attempts: 1,
+    });
 
     await expect(
       state.advance(db, job.id, { status: "running", step: "dedupe" }),

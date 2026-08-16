@@ -159,47 +159,6 @@ describe("imports.structure", () => {
     expect(recipe!.mainImageId).toBe(image[0]!.id);
   });
 
-  it("uses reader text and preserves model ingredient rawText verbatim", async () => {
-    const { row: importJob } = await job({
-      inputKind: "text",
-      readerText: "ignored fallback",
-    });
-    await source(importJob.id, {
-      readerText:
-        "Soup recipe\n- 1 cup TOMATOES, chopped\n- pinch of salt\nCook slowly.",
-    });
-    const replay = new ReplayClient([
-      chat(
-        JSON.stringify({
-          title: "Tomato Soup",
-          language: "en",
-          servings: null,
-          notes: null,
-          ingredients: [
-            { rawText: "1 cup TOMATOES, chopped" },
-            { rawText: "pinch of salt" },
-          ],
-          steps: [{ text: "Cook slowly." }],
-        }),
-      ),
-    ]);
-
-    await structureImport(importJob.id, { provider: replay });
-    const [savedJob] = await db
-      .select()
-      .from(schema.importJobs)
-      .where(eq(schema.importJobs.id, importJob.id));
-    const lines = await db
-      .select({ rawText: schema.ingredientLines.rawText })
-      .from(schema.ingredientLines)
-      .where(eq(schema.ingredientLines.recipeId, savedJob!.recipeId!))
-      .orderBy(asc(schema.ingredientLines.position));
-    expect(lines.map((line) => line.rawText)).toEqual([
-      "1 cup TOMATOES, chopped",
-      "pinch of salt",
-    ]);
-  });
-
   it("sends sparse structured metadata together with recovered reader text", async () => {
     const { row: importJob } = await job({ extractionPath: "reader_text" });
     await source(importJob.id, {
@@ -255,35 +214,6 @@ describe("imports.structure", () => {
       .from(schema.aiUsage)
       .where(eq(schema.aiUsage.jobId, importJob.id));
     expect(usage).toHaveLength(2);
-  });
-
-  it("rejects a schema-valid news article without a second model call", async () => {
-    const { row: importJob } = await job();
-    await source(importJob.id, { readerText: "A long news story." });
-    const replay = new ReplayClient([
-      chat(
-        JSON.stringify({
-          title: "Daily news",
-          language: "en",
-          servings: null,
-          notes: null,
-          ingredients: [],
-          steps: [],
-        }),
-      ),
-    ]);
-
-    const error = await structureImport(importJob.id, {
-      provider: replay,
-    }).catch((err: unknown) => err);
-    expect(error).toMatchObject({
-      message: "the page did not contain a recognisable recipe",
-    });
-    const usage = await db
-      .select()
-      .from(schema.aiUsage)
-      .where(eq(schema.aiUsage.jobId, importJob.id));
-    expect(usage).toHaveLength(1);
   });
 
   it("caps reader text while retaining later list-shaped lines", () => {

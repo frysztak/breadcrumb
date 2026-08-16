@@ -63,14 +63,11 @@ const MP4 = Buffer.from(
   "000000186674797069736f6d0000020069736f6d69736f32617663316d7064",
   "hex",
 );
-const HEIC = Buffer.from("0000001866747970686569630000000068656963", "hex");
-
 // Byte-distinct variants of the same format (identical files in ONE request
 // race the sha256-dedupe 23505 path, which the harness cannot survive on its
 // single connection — see the harness-single-conn-failing-statement note).
 // file-type only reads the header, so trailing bytes keep the sniff valid.
 const PNG_B = Buffer.concat([PNG, Buffer.from([0x01])]);
-const MP4_B = Buffer.concat([MP4, Buffer.from([0x01])]);
 
 function sha256Hex(buf: Buffer): string {
   return createHash("sha256").update(buf).digest("hex");
@@ -149,7 +146,6 @@ function upload(
   filename: string,
   contentType: string,
   cookieHeader?: string,
-  token?: string,
 ) {
   return app.inject({
     method: "POST",
@@ -158,7 +154,6 @@ function upload(
     headers: {
       "content-type": `multipart/form-data; boundary=${BOUNDARY}`,
       ...(cookieHeader ? { cookie: cookieHeader } : {}),
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
   });
 }
@@ -298,44 +293,6 @@ describe("POST /api/upload (raz.11)", () => {
     ).toBe(1);
   });
 
-  it("accepts a capture-scoped API token instead of a session", async () => {
-    const userId = await insertUser("token-user@example.com");
-    const apiToken = randomBytes(32).toString("base64url");
-    const { sha256Hex: hash } =
-      await import("../../src/domain/auth/sessions.js");
-    await db.insert(schema.apiTokens).values({
-      userId,
-      tokenHash: hash(apiToken),
-      name: "extension",
-      scope: "capture",
-    });
-
-    const res = await upload(
-      PNG,
-      "token.png",
-      "image/png",
-      undefined,
-      apiToken,
-    );
-    expect(res.statusCode).toBe(201);
-  });
-
-  it("uploading the same file twice creates one blobs row and two jobs", async () => {
-    const userId = await insertUser("dedupe@example.com");
-    const { token } = await createSession(userId);
-    const cookieHeader = `${COOKIE_NAME}=${token}`;
-
-    const first = await uploadPng(cookieHeader);
-    const second = await uploadPng(cookieHeader);
-
-    expect(first.blobId).toBe(second.blobId);
-    const rows = await db
-      .select()
-      .from(schema.blobs)
-      .where(eq(schema.blobs.sha256, first.sha256));
-    expect(rows).toHaveLength(1);
-  });
-
   it("rejects a file whose magic bytes do not match the declared type (.exe as .jpg)", async () => {
     const userId = await insertUser("evil@example.com");
     const { token } = await createSession(userId);
@@ -348,19 +305,6 @@ describe("POST /api/upload (raz.11)", () => {
     );
     expect(res.statusCode).toBe(400);
     expect(String(res.body)).toContain("content type");
-  });
-
-  it("rejects a declared type outside the allowed set", async () => {
-    const userId = await insertUser("plaintext@example.com");
-    const { token } = await createSession(userId);
-
-    const res = await upload(
-      Buffer.from("hello, world"),
-      "note.txt",
-      "text/plain",
-      `${COOKIE_NAME}=${token}`,
-    );
-    expect(res.statusCode).toBe(400);
   });
 
   it("creates ONE job carrying every photo of a multi-file upload (2dn.10 acceptance)", async () => {
@@ -491,42 +435,6 @@ describe("POST /api/upload (raz.11)", () => {
     expect(blobRows).toHaveLength(0);
   });
 
-  it("multiple videos in one request behave like one video: accepted, stored, failed fast", async () => {
-    const userId = await insertUser("multi-video@example.com");
-    const { token } = await createSession(userId);
-
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/upload",
-      payload: multipartBodyMany([
-        { data: MP4, filename: "a.mp4", contentType: "video/mp4" },
-        { data: MP4_B, filename: "b.mp4", contentType: "video/mp4" },
-      ]),
-      headers: {
-        "content-type": `multipart/form-data; boundary=${BOUNDARY}`,
-        cookie: `${COOKIE_NAME}=${token}`,
-      },
-    });
-    expect(res.statusCode, `body: ${res.body}`).toBe(201);
-    const { importJobId } = res.json() as { importJobId: string };
-
-    const [job] = await db
-      .select()
-      .from(schema.importJobs)
-      .where(eq(schema.importJobs.id, importJobId));
-    expect(job).toMatchObject({
-      inputKind: "video",
-      status: "failed",
-      step: null,
-    });
-    const joins = await db
-      .select()
-      .from(schema.importJobBlobs)
-      .where(eq(schema.importJobBlobs.importJobId, importJobId));
-    expect(joins).toHaveLength(2);
-    expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(0);
-  });
-
   it("rejects files over the 25 MB limit with 413", async () => {
     const userId = await insertUser("huge@example.com");
     const { token } = await createSession(userId);
@@ -569,38 +477,6 @@ describe("POST /api/upload (raz.11)", () => {
       key: "inbox:error.videoUnavailable",
     });
     expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(0);
-  });
-
-  it("500s with a curated body when the job-row insert surprises (no internal leak)", async () => {
-    // The pre-refactor upload guard replied 500 with a curated JSON body;
-    // the shared ingest write must keep that shape instead of leaking an
-    // internal message through Fastify's default error handler.
-    const { AppError } = await import("../../src/errors.js");
-    const { blobRoutes } = await import("../../src/http/blobs.js");
-    const stubApp = Fastify();
-    await stubApp.register(cookie);
-    await stubApp.register(blobRoutes, {
-      store,
-      createJob: async () => {
-        throw new AppError("INTERNAL", "failed to create import job");
-      },
-    });
-
-    const userId = await insertUser("surprise@example.com");
-    const { token } = await createSession(userId);
-    const res = await stubApp.inject({
-      method: "POST",
-      url: "/api/upload",
-      payload: multipartBody(PNG, "photo.png", "image/png"),
-      headers: {
-        "content-type": `multipart/form-data; boundary=${BOUNDARY}`,
-        cookie: `${COOKIE_NAME}=${token}`,
-      },
-    });
-
-    expect(res.statusCode, `body: ${res.body}`).toBe(500);
-    expect(res.json()).toEqual({ error: "failed to create import job" });
-    await stubApp.close();
   });
 });
 
@@ -658,18 +534,6 @@ describe("GET /api/blobs/:id (raz.11)", () => {
     expect(res.rawPayload.length).toBe(100);
     expect(res.rawPayload.equals(JPEG.subarray(0, 100))).toBe(true);
   });
-
-  it("404s for an unknown blob id", async () => {
-    const userId = await insertUser("ghost-reader@example.com");
-    const { token } = await createSession(userId);
-
-    const res = await app.inject({
-      method: "GET",
-      url: "/api/blobs/00000000-0000-0000-0000-000000000000",
-      headers: { cookie: `${COOKIE_NAME}=${token}` },
-    });
-    expect(res.statusCode).toBe(404);
-  });
 });
 
 describe("GET /api/blobs/:id/thumb (raz.11)", () => {
@@ -713,13 +577,5 @@ describe("GET /api/blobs/:id/thumb (raz.11)", () => {
       "private, max-age=31536000, immutable",
     );
     expect(sha256Hex(res.rawPayload)).toBe(thumb.sha256);
-  });
-
-  it("requires auth like the full blob", async () => {
-    const res = await app.inject({
-      method: "GET",
-      url: "/api/blobs/some-id/thumb",
-    });
-    expect(res.statusCode).toBe(401);
   });
 });

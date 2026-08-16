@@ -27,22 +27,30 @@ async function loadConfig() {
 }
 
 describe("FETCH_ALLOW_PRIVATE_NETWORK parsing", () => {
-  it.each([
-    ["true", true],
-    ["1", true],
-    ["yes", true],
-    ["on", true],
-    ["TRUE", true],
-    ["false", false],
-    ["0", false],
-    ["no", false],
-    ["off", false],
-    ["FALSE", false],
-    ["", false], // explicitly empty -> default-ish false
-  ] as const)("parses %s -> %s", async (value, expected) => {
-    vi.stubEnv("FETCH_ALLOW_PRIVATE_NETWORK", value);
-    const config = await loadConfig();
-    expect(config.FETCH_ALLOW_PRIVATE_NETWORK).toBe(expected);
+  it("accepts the complete explicit true/false vocabulary", async () => {
+    const cases = [
+      ["true", true],
+      ["1", true],
+      ["yes", true],
+      ["on", true],
+      ["TRUE", true],
+      ["false", false],
+      ["0", false],
+      ["no", false],
+      ["off", false],
+      ["FALSE", false],
+      ["", false],
+    ] as const;
+
+    for (const [value, expected] of cases) {
+      vi.stubEnv("FETCH_ALLOW_PRIVATE_NETWORK", value);
+      vi.resetModules();
+      expect(
+        (await loadConfig()).FETCH_ALLOW_PRIVATE_NETWORK,
+        `FETCH_ALLOW_PRIVATE_NETWORK=${JSON.stringify(value)}`,
+      ).toBe(expected);
+      vi.unstubAllEnvs();
+    }
   });
 
   it("defaults to false when the variable is absent (guard stays ON)", async () => {

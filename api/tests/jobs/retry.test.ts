@@ -9,61 +9,62 @@ import {
   userMessageText,
 } from "../../src/jobs/retry.js";
 
-/**
- * breadcrumb-raz.25 — last_error contract: a JSON-serialized UserMessage
- * (stable key + params), never prose in one language. Pure unit tests: the
- * DB write path is covered by tests/jobs/index.test.ts (which asserts the
- * serialized JSON on the row).
- */
-describe("userReadableMessage (structured last_error)", () => {
-  it("maps each failure class to a stable inbox:error.* key", () => {
-    expect(userReadableMessage(new PermanentError("x"))).toEqual({
-      key: IMPORT_ERROR_KEYS.permanent,
-      text: "x",
-    });
-    expect(
-      userReadableMessage(new AppError("MODEL_NOT_CONFIGURED", "no model")),
-    ).toEqual({
-      key: IMPORT_ERROR_KEYS.modelNotConfigured,
-      text: "no model",
-    });
-    expect(
-      userReadableMessage(new Error("boom"), { exhausted: true }),
-    ).toEqual({ key: IMPORT_ERROR_KEYS.exhausted });
-    expect(userReadableMessage(new TransientError("t"))).toEqual({
-      key: IMPORT_ERROR_KEYS.transient,
-    });
-    expect(
-      userReadableMessage(Object.assign(new Error("429"), { status: 429 })),
-    ).toEqual({ key: IMPORT_ERROR_KEYS.busy });
-    expect(
-      userReadableMessage(Object.assign(new Error("502"), { status: 502 })),
-    ).toEqual({ key: IMPORT_ERROR_KEYS.server });
-    expect(
-      userReadableMessage(Object.assign(new Error("400"), { status: 400 })),
-    ).toEqual({ key: IMPORT_ERROR_KEYS.rejected });
-    expect(userReadableMessage(new Error("??"))).toEqual({
-      key: IMPORT_ERROR_KEYS.unknown,
-    });
-  });
+describe("structured import errors", () => {
+  it("maps failure classes, preserves handler details, and renders log fallbacks", () => {
+    const cases = [
+      [
+        new PermanentError("x"),
+        undefined,
+        { key: IMPORT_ERROR_KEYS.permanent, text: "x" },
+      ],
+      [
+        new AppError("MODEL_NOT_CONFIGURED", "no model"),
+        undefined,
+        { key: IMPORT_ERROR_KEYS.modelNotConfigured, text: "no model" },
+      ],
+      [
+        new Error("boom"),
+        { exhausted: true },
+        { key: IMPORT_ERROR_KEYS.exhausted },
+      ],
+      [
+        new TransientError("temporary"),
+        undefined,
+        { key: IMPORT_ERROR_KEYS.transient },
+      ],
+      [
+        Object.assign(new Error("429"), { status: 429 }),
+        undefined,
+        { key: IMPORT_ERROR_KEYS.busy },
+      ],
+      [
+        Object.assign(new Error("502"), { status: 502 }),
+        undefined,
+        { key: IMPORT_ERROR_KEYS.server },
+      ],
+      [
+        Object.assign(new Error("400"), { status: 400 }),
+        undefined,
+        { key: IMPORT_ERROR_KEYS.rejected },
+      ],
+      [new Error("unknown"), undefined, { key: IMPORT_ERROR_KEYS.unknown }],
+    ] as const;
+    for (const [error, options, expected] of cases) {
+      expect(userReadableMessage(error, options)).toEqual(expected);
+    }
 
-  it("passes a handler-supplied structured key/params through", () => {
-    const err = new PermanentError("raw detail", {
+    const supplied = new PermanentError("raw detail", {
       key: "inbox:error.duplicate",
       params: { count: 2 },
     });
-    expect(userReadableMessage(err)).toEqual({
+    expect(userReadableMessage(supplied)).toEqual({
       key: "inbox:error.duplicate",
       params: { count: 2 },
       text: "raw detail",
     });
-  });
-
-  it("renders English plain text for logs (fallback = the key)", () => {
     expect(userMessageText({ key: IMPORT_ERROR_KEYS.exhausted })).toContain(
       "several tries",
     );
-    // Handler-supplied keys outside the catalogue fall back to the key.
     expect(userMessageText({ key: "inbox:error.duplicate" })).toBe(
       "inbox:error.duplicate",
     );
