@@ -1,5 +1,20 @@
 {
   "title": "Wszystkie przepisy",
+  "summary": "{count, plural, one {# przepis} few {# przepisy} many {# przepisów} other {# przepisu}} · najpierw najnowsze",
+  "filterPlaceholder": "Filtruj po tytule",
+  "filterScope": "Filtruję wczytane przepisy — pasuje {shown} z {loaded}",
+  "draftsOnly": "Tylko wersje robocze",
+  "draftBadge": "Robocza",
+  "servings": "{count, plural, one {# porcja} few {# porcje} many {# porcji} other {# porcji}}",
+  "photoAlt": "Zdjęcie: {title}",
   "emptyTitle": "Na tej półce jeszcze nic nie ma",
-  "empty": "Wklej link, zrób zdjęcie strony książki lub wpisz przepis — dodawanie jest w drodze."
+  "empty": "Wklej link, zrób zdjęcie strony książki lub wpisz przepis — dodawanie jest w drodze.",
+  "emptyAction": "Dodaj pierwszy przepis",
+  "loadMore": "Wczytaj więcej",
+  "loadMoreHint": "wczytaj więcej, by przeszukać dalej",
+  "fetchingMore": "Wczytywanie kolejnych przepisów…",
+  "loading": "Wczytywanie przepisów",
+  "gridLabel": "Siatka przepisów",
+  "noMatches": "Żaden przepis nie pasuje do filtra",
+  "noMatchesHint": "Przeszukiwane są tylko wczytane przepisy. Wczytaj więcej, by przeszukać resztę biblioteki."
 }

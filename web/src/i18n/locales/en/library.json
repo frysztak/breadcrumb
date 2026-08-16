@@ -1,5 +1,20 @@
 {
   "title": "All recipes",
+  "summary": "{count, plural, one {# recipe} other {# recipes}} · newest first",
+  "filterPlaceholder": "Filter by title",
+  "filterScope": "Filtering loaded recipes — {shown} of {loaded} match",
+  "draftsOnly": "Drafts only",
+  "draftBadge": "Draft",
+  "servings": "{count, plural, one {# serving} other {# servings}}",
+  "photoAlt": "Photo of {title}",
   "emptyTitle": "Nothing on this shelf yet",
-  "empty": "Paste a link, snap a photo of a book page, or write it out — capture is coming."
+  "empty": "Paste a link, snap a photo of a book page, or write it out — capture is coming.",
+  "emptyAction": "Add your first recipe",
+  "loadMore": "Load more",
+  "loadMoreHint": "load more to search further",
+  "fetchingMore": "Loading more recipes…",
+  "loading": "Loading recipes",
+  "gridLabel": "Recipe grid",
+  "noMatches": "Nothing matches that filter",
+  "noMatchesHint": "Only loaded recipes are searched. Load more to search the rest of the library."
 }
