@@ -123,7 +123,17 @@ export function IngredientRowEditor({
             <SelectTrigger className="w-full">
               <SelectValue
                 placeholder={t(`${translationNamespace}:ingredients.noUnit`)}
-              />
+              >
+                {/* Base UI renders the selected item's raw VALUE in the trigger
+                 * (its label store only fills while the popup is open) — map
+                 * the code back to the display name, never show the key. */}
+                {(value) =>
+                  value === null
+                    ? t(`${translationNamespace}:ingredients.noUnit`)
+                    : units.find((unit) => unit.code === value)?.displayName ??
+                      value
+                }
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>

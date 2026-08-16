@@ -139,7 +139,19 @@ export function RecipeDocumentEditor({
               }
             >
               <SelectTrigger className="w-full">
-                <SelectValue />
+                <SelectValue>
+                  {/* Base UI renders the selected item's raw VALUE in the
+                   * trigger — map the code back to the translated label. */}
+                  {(value) =>
+                    value === "en" || value === "pl"
+                      ? t(
+                          `${namespace}:fields.${
+                            value === "en" ? "languageEn" : "languagePl"
+                          }`,
+                        )
+                      : value
+                  }
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
