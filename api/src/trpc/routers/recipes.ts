@@ -21,9 +21,13 @@ import {
   recipes,
   recipeTags,
   steps,
-  tags,
 } from "../../db/schema/index.js";
 import { advance } from "../../domain/jobs/state.js";
+import {
+  recipeCardSelect,
+  recipeCardTagsExpr,
+  recipeCardThumbExpr,
+} from "../../domain/recipes/card.js";
 import { loadRecipe } from "../../domain/recipes/load.js";
 import {
   recipeInputSchema,
@@ -73,33 +77,17 @@ function decodeCursor(cursor: string): { createdAtText: string; id: string } {
 }
 
 /** Card projection aggregates: tag names and the main-image thumb URL.
- * NOTE: column refs inside these raw templates are FULLY-QUALIFIED literals
- * (sql.raw), NOT ${col} interpolations — drizzle renders interpolated
- * columns unqualified inside a raw template, and an unqualified "id"
- * becomes ambiguous across the joins (the exact pitfall documented in
- * foods.ts's usageCountExpr). */
-const cardTagsExpr = sql<string[]>`(
-  select coalesce(array_agg(${sql.raw(`"tags"."name"`)} order by ${sql.raw(`"tags"."name"`)}), '{}'::text[])
-  from ${recipeTags}
-  join ${tags} on ${sql.raw(`"tags"."id"`)} = ${sql.raw(`"recipe_tags"."tag_id"`)}
-  where ${sql.raw(`"recipe_tags"."recipe_id"`)} = ${sql.raw(`"recipes"."id"`)}
-)`;
+ * Shared with collections.byId (raz.17) — see domain/recipes/card.ts. */
+const cardTagsExpr = recipeCardTagsExpr;
 
-const cardThumbExpr = sql<string | null>`(
-  select case when ${sql.raw(`"blobs"."thumb_key"`)} is not null
-    then '/api/blobs/' || ${sql.raw(`"blobs"."id"`)}::text || '/thumb'
-  end
-  from ${recipeImages}
-  join ${blobs} on ${sql.raw(`"blobs"."id"`)} = ${sql.raw(`"recipe_images"."blob_id"`)}
-  where ${sql.raw(`"recipe_images"."id"`)} = ${sql.raw(`"recipes"."main_image_id"`)}
-)`;
+const cardThumbExpr = recipeCardThumbExpr;
 
 const cardColumns = {
-  id: recipes.id,
-  title: recipes.title,
-  servings: recipes.servings,
-  state: recipes.state,
-  createdAt: recipes.createdAt,
+  id: recipeCardSelect.id,
+  title: recipeCardSelect.title,
+  servings: recipeCardSelect.servings,
+  state: recipeCardSelect.state,
+  createdAt: recipeCardSelect.createdAt,
 };
 
 async function requireRecipe(

@@ -337,7 +337,12 @@ function TagEditor({
   const debouncedQuery = useDebouncedValue(query, 150);
   const queryIsDebouncing = query.trim() !== debouncedQuery.trim();
   const tagQuery = useQuery({
-    ...api.tags.list.queryOptions({ q: debouncedQuery.trim() || undefined }),
+    ...api.tags.list.queryOptions({
+      q: debouncedQuery.trim() || undefined,
+      // Autocomplete surface: the router default (40) is sized for the
+      // Phase 2 management screen.
+      limit: 12,
+    }),
     enabled: open && !queryIsDebouncing,
   });
   const suggestions = (
