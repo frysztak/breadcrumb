@@ -33,6 +33,9 @@ function draft(overrides: Partial<ReviewDraft> = {}): ReviewDraft {
         prepNote: "",
         rawText: "salt",
         matchState: "unmatched",
+        foodText: "salt",
+        suggestions: [],
+        nameSuggestions: [],
       },
       {
         key: "b",
@@ -45,6 +48,9 @@ function draft(overrides: Partial<ReviewDraft> = {}): ReviewDraft {
         prepNote: "",
         rawText: "onion",
         matchState: "ambiguous",
+        foodText: "onion",
+        suggestions: [],
+        nameSuggestions: [],
       },
       {
         key: "c",
@@ -57,6 +63,9 @@ function draft(overrides: Partial<ReviewDraft> = {}): ReviewDraft {
         prepNote: "",
         rawText: "carrot",
         matchState: "matched",
+        foodText: "carrot",
+        suggestions: [],
+        nameSuggestions: [],
       },
     ],
     ...overrides,
@@ -113,6 +122,9 @@ function recipe(overrides: Partial<ReviewRecipe> = {}): ReviewRecipe {
         rawText: "one onion",
         matchState: "unmatched",
         foodName: null,
+        foodText: "onion",
+        candidateFoods: [],
+        candidateFoodNames: [],
       },
     ],
     sources: [],
@@ -165,5 +177,178 @@ describe("reviewed save", () => {
     expect(
       screen.getByText(/changed elsewhere while you were editing/i),
     ).toBeInTheDocument();
+  });
+});
+
+describe("candidate suggestions (2dn.22)", () => {
+  function suggestionRecipe() {
+    return recipe({
+      ingredientLines: [
+        {
+          id: "00000000-0000-0000-0000-000000000003",
+          position: 0,
+          quantityMin: "1",
+          quantityMax: null,
+          quantityRaw: "1 piece",
+          unit: null,
+          foodId: null,
+          prepNote: null,
+          rawText: "one onion",
+          matchState: "unmatched",
+          foodName: null,
+          foodText: "onion",
+          candidateFoods: [
+            { id: "spring-onion", displayName: "spring onion" },
+            { id: "red-onion", displayName: "red onion" },
+          ],
+          candidateFoodNames: [],
+        },
+      ],
+    });
+  }
+
+  function renderEditor(initialRecipe: ReviewRecipe) {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReviewEditor
+          initialRecipe={initialRecipe}
+          units={[]}
+          disableNavigationGuard
+          onDiscard={async () => {}}
+          onSave={async () => ({ recipe: initialRecipe, stale: false })}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("renders up to 3 candidate chips and attaches on click via the picker path", async () => {
+    const user = userEvent.setup();
+    renderEditor(suggestionRecipe());
+
+    expect(
+      screen.getByRole("button", { name: "spring onion" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "red onion" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Unmatched food")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "spring onion" }));
+
+    expect(
+      screen.queryByRole("button", { name: "spring onion" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "red onion" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Unmatched food")).not.toBeInTheDocument();
+    // The same write path as a picker select: the row is now matched and the
+    // picker shows the attached food's display name.
+    expect(screen.getByDisplayValue("spring onion")).toBeInTheDocument();
+  });
+
+  it("offers one create-new-food suggestion pre-filled with the parsed food text", () => {
+    renderEditor(
+      suggestionRecipeWithCandidateFoods([]),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Create food “onion”" }),
+    ).toBeInTheDocument();
+    // No chips when there are no near candidates.
+    expect(screen.queryByRole("button", { name: "spring onion" })).not.toBeInTheDocument();
+  });
+
+  function suggestionRecipeWithCandidateFoods(
+    candidateFoods: Array<{ id: string; displayName: string }>,
+  ) {
+    return recipe({
+      ingredientLines: [
+        {
+          id: "00000000-0000-0000-0000-000000000003",
+          position: 0,
+          quantityMin: "1",
+          quantityMax: null,
+          quantityRaw: "1 piece",
+          unit: null,
+          foodId: null,
+          prepNote: null,
+          rawText: "one onion",
+          matchState: "unmatched",
+          foodName: null,
+          foodText: "onion",
+          candidateFoods,
+          candidateFoodNames: [],
+        },
+      ],
+    });
+  }
+
+  it("renders LLM name chips for zero-candidate lines instead of the fallback (81n)", () => {
+    renderEditor(
+      recipe({
+        ingredientLines: [
+          {
+            id: "00000000-0000-0000-0000-000000000003",
+            position: 0,
+            quantityMin: "1",
+            quantityMax: null,
+            quantityRaw: "1 piece",
+            unit: null,
+            foodId: null,
+            prepNote: null,
+            rawText: "kurkumy",
+            matchState: "unmatched",
+            foodName: null,
+            foodText: "kurkumy",
+            candidateFoods: [],
+            candidateFoodNames: ["kurkuma", "kurkuma mielona"],
+          },
+        ],
+      }),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "kurkuma" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "kurkuma mielona" }),
+    ).toBeInTheDocument();
+    // The foodText fallback button yields to the generated names.
+    expect(
+      screen.queryByRole("button", { name: "Create food “kurkumy”" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders nothing for a parser-rejected line (no food text, no candidates)", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReviewEditor
+          initialRecipe={recipe({
+            ingredientLines: [
+              {
+                id: "00000000-0000-0000-0000-000000000003",
+                position: 0,
+                quantityMin: null,
+                quantityMax: null,
+                quantityRaw: null,
+                unit: null,
+                foodId: null,
+                prepNote: null,
+                rawText: "(unparsed line)",
+                matchState: "unmatched",
+                foodName: null,
+                foodText: null,
+                candidateFoods: [],
+                candidateFoodNames: [],
+              },
+            ],
+          })}
+          units={[]}
+          disableNavigationGuard
+          onDiscard={async () => {}}
+          onSave={async () => ({ recipe: recipe(), stale: false })}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByText("Suggestions")).not.toBeInTheDocument();
   });
 });

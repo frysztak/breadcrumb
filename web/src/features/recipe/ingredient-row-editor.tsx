@@ -40,6 +40,14 @@ export interface EditableIngredient {
   prepNote: string;
   rawText: string;
   matchState: IngredientMatchState;
+  /** The parser's food string (2dn.22): pre-fill for the 'Create new food'
+   * suggestion. Null when the parser never produced one. */
+  foodText: string | null;
+  /** Near-candidate chips from match_foods (2dn.22), display-only. */
+  suggestions: Array<{ id: string; displayName: string }>;
+  /** LLM-generated canonical names for zero-candidate lines (breadcrumb-81n):
+   * click-to-create chips pre-filled for foods.create. */
+  nameSuggestions: string[];
 }
 
 export interface UnitOption {
@@ -164,6 +172,8 @@ export function IngredientRowEditor({
                 foodId: food.id,
                 foodName: food.displayName,
                 matchState: "matched",
+                suggestions: [],
+                nameSuggestions: [],
               })
             }
             onTextChange={(foodName) =>
@@ -171,6 +181,22 @@ export function IngredientRowEditor({
                 foodId: null,
                 foodName,
                 matchState: "unmatched",
+                suggestions: [],
+                nameSuggestions: [],
+              })
+            }
+          />
+          <FoodSuggestions
+            ingredient={ingredient}
+            language={language}
+            translationNamespace={translationNamespace}
+            onAttach={(food) =>
+              onChange({
+                foodId: food.id,
+                foodName: food.displayName,
+                matchState: "matched",
+                suggestions: [],
+                nameSuggestions: [],
               })
             }
           />
@@ -249,6 +275,136 @@ export function IngredientRowEditor({
         </div>
       ) : null}
     </article>
+  );
+}
+
+/**
+ * Click-to-attach suggestions for an unmatched line (2dn.22 + 81n).
+ * The suggestion is a HUMAN decision: nothing attaches or creates without
+ * the click — the row keeps its unmatched state until then.
+ *
+ * Three cases:
+ *  - lines WITH near candidates: up to 3 chips of existing foods (persisted
+ *    by match_foods, zero extra model calls at review time); clicking one
+ *    attaches it via the same patch the picker select uses
+ *  - lines with ZERO candidates: up to 3 LLM-generated name chips (81n);
+ *    clicking one calls the SAME foods.create path the picker uses
+ *    (deterministic layers re-run; an existing food comes back and is
+ *    attached instead of duplicated)
+ *  - neither: one 'Create new food' fallback pre-filled with the parsed
+ *    foodText, same foods.create path.
+ */
+function FoodSuggestions({
+  ingredient,
+  language,
+  translationNamespace,
+  onAttach,
+}: {
+  ingredient: EditableIngredient;
+  language: string;
+  translationNamespace: IngredientEditorNamespace;
+  onAttach: (food: { id: string; displayName: string }) => void;
+}) {
+  const { t } = useTranslation();
+  const [createError, setCreateError] = React.useState<string | null>(null);
+  const [creatingName, setCreatingName] = React.useState<string | null>(null);
+  const createFood = useMutation(
+    api.foods.create.mutationOptions({
+      onSuccess: ({ food }) => {
+        setCreateError(null);
+        setCreatingName(null);
+        onAttach(food);
+      },
+      onError: () => {
+        setCreatingName(null);
+        setCreateError(t(`${translationNamespace}:foodPicker.createFailed`));
+      },
+    }),
+  );
+
+  const foodText = ingredient.foodText?.trim() ?? "";
+  if (
+    ingredient.foodId !== null ||
+    ingredient.matchState === "matched" ||
+    (ingredient.suggestions.length === 0 &&
+      ingredient.nameSuggestions.length === 0 &&
+      foodText === "")
+  ) {
+    return null;
+  }
+
+  const createNamed = (name: string) => {
+    setCreateError(null);
+    setCreatingName(name);
+    createFood.mutate({ displayName: name, language });
+  };
+
+  return (
+    <div className="mt-2 flex flex-col gap-1.5">
+      <p className="text-xs text-muted-foreground">
+        {t(`${translationNamespace}:ingredients.suggestions`)}
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {ingredient.suggestions.map((food) => (
+          <Button
+            key={food.id}
+            type="button"
+            variant="outline"
+            size="sm"
+            title={t(`${translationNamespace}:ingredients.attach`, {
+              name: food.displayName,
+            })}
+            onClick={() => onAttach(food)}
+          >
+            {food.displayName}
+          </Button>
+        ))}
+        {ingredient.nameSuggestions.map((name) => (
+          <Button
+            key={name}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="text-primary"
+            title={t(`${translationNamespace}:foodPicker.create`, { name })}
+            disabled={createFood.isPending}
+            onClick={() => createNamed(name)}
+          >
+            {createFood.isPending && creatingName === name ? (
+              <LoaderCircle data-icon="inline-start" className="animate-spin" />
+            ) : (
+              <Plus data-icon="inline-start" />
+            )}
+            {name}
+          </Button>
+        ))}
+        {ingredient.suggestions.length === 0 &&
+        ingredient.nameSuggestions.length === 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="text-primary"
+            disabled={createFood.isPending}
+            onClick={() => createNamed(foodText)}
+          >
+            {createFood.isPending && creatingName === foodText ? (
+              <LoaderCircle data-icon="inline-start" className="animate-spin" />
+            ) : (
+              <Plus data-icon="inline-start" />
+            )}
+            {t(`${translationNamespace}:foodPicker.create`, {
+              name: foodText,
+            })}
+          </Button>
+        ) : null}
+      </div>
+      {createError !== null ? (
+        <p role="alert" className="text-xs text-destructive">
+          {createError}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

@@ -53,6 +53,9 @@ function recipe(overrides: Partial<RecipeRecord> = {}): RecipeRecord {
         rawText: "200 g carrots, chopped",
         matchState: "matched",
         foodName: "carrot",
+        foodText: "carrots",
+        candidateFoods: [],
+        candidateFoodNames: [],
       },
       {
         id: "00000000-0000-0000-0000-000000000009",
@@ -66,6 +69,9 @@ function recipe(overrides: Partial<RecipeRecord> = {}): RecipeRecord {
         rawText: "mystery spice",
         matchState: "unmatched",
         foodName: null,
+        foodText: "mystery spice",
+        candidateFoods: [],
+        candidateFoodNames: [],
       },
     ],
     images: [

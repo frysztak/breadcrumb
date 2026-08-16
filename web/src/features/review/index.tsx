@@ -381,6 +381,9 @@ export function ReviewEditor({
           prepNote: "",
           rawText: "",
           matchState: "unmatched",
+          foodText: null,
+          suggestions: [],
+          nameSuggestions: [],
         },
       ],
     });

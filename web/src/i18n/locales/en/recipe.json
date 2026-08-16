@@ -31,7 +31,9 @@
     "rawTextHint": "Keep the original wording",
     "noQuantity": "No quantity",
     "unmatched": "Unmatched food",
-    "ambiguous": "Ambiguous food"
+    "ambiguous": "Ambiguous food",
+    "suggestions": "Suggestions",
+    "attach": "Attach “{name}”"
   },
   "foodPicker": {
     "placeholder": "Search foods",

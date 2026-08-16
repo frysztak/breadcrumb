@@ -56,7 +56,9 @@
     "rawTextHint": "Odczytany ze źródła",
     "noQuantity": "Brak ilości",
     "unmatched": "Niedopasowany produkt",
-    "ambiguous": "Niejednoznaczny produkt"
+    "ambiguous": "Niejednoznaczny produkt",
+    "suggestions": "Podpowiedzi",
+    "attach": "Dopasuj „{name}”"
   },
   "foodPicker": {
     "placeholder": "Szukaj produktów",

@@ -20,6 +20,9 @@ export interface RecipeDocumentSource {
     rawText: string;
     matchState: "matched" | "unmatched" | "ambiguous";
     foodName: string | null;
+    foodText: string | null;
+    candidateFoods: Array<{ id: string; displayName: string }>;
+    candidateFoodNames: string[];
   }>;
 }
 
@@ -44,6 +47,9 @@ export function draftFromRecipe(
       prepNote: line.prepNote ?? "",
       rawText: line.rawText,
       matchState: line.matchState,
+      foodText: line.foodText,
+      suggestions: line.candidateFoods,
+      nameSuggestions: line.candidateFoodNames,
     })),
   };
 }
@@ -74,6 +80,12 @@ export function patchFromDraft(
       prepNote: emptyToNull(line.prepNote),
       rawText: line.rawText.trim(),
       matchState: line.matchState,
+      candidateFoodIds:
+        line.suggestions.length > 0
+          ? line.suggestions.map((food) => food.id)
+          : null,
+      candidateFoodNames:
+        line.nameSuggestions.length > 0 ? line.nameSuggestions : null,
     })),
   };
 }

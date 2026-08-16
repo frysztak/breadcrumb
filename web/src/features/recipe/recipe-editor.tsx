@@ -141,6 +141,9 @@ export function RecipeEditor({
           prepNote: "",
           rawText: "",
           matchState: "unmatched",
+          foodText: null,
+          suggestions: [],
+          nameSuggestions: [],
         },
       ],
     });
