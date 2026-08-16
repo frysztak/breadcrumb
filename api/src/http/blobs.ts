@@ -25,8 +25,8 @@ import type { BlobRange, BlobStore } from "../storage/blob-store.js";
  *                           Range support (video)
  *   GET  /api/blobs/:id/thumb  serves thumb_key when present; 404 when absent
  *
- * Image uploads queue the fetch task (imports.fetch — the fetch step runs
- * vision extraction for image inputs, TECH_DESIGN T6). Video uploads are
+ * Image uploads queue the vision task (imports.vision_extract — the T6
+ * "fetch (image)" step, breadcrumb-2dn.9). Video uploads are
  * ACCEPTED and stored (the blob is kept) but the pipeline cannot process
  * them yet, so the job row is failed immediately in the same transaction
  * with a "video import is not available yet" message — no task is ever
@@ -51,10 +51,13 @@ export interface BlobRoutesOptions {
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
-/** How many photos one upload request may carry (2dn.10). The vision step
- * (2dn.9) sends at most 4 images in one model call, so 5 is the natural
- * ceiling for a multi-page capture. */
-const MAX_UPLOAD_FILES = 5;
+/** How many photos one upload request may carry (2dn.10). Equal to the
+ * vision step's VISION_MAX_IMAGES (2dn.9): a batch the pipeline can never
+ * process is rejected HERE with a 413 the caller can show, instead of
+ * accepting it (201 + stored blobs) and failing the job seconds later — a
+ * stale SPA build or the share-target extension would otherwise write
+ * blobs to permanent storage for a job that is doomed by construction. */
+const MAX_UPLOAD_FILES = 4;
 
 const ALLOWED_MIME = new Set([
   "image/jpeg",
@@ -202,9 +205,9 @@ export async function blobRoutes(
           blobId: stored[0].blobId,
           blobs: stored.map((s) => s.blobId),
           translate,
-          // image -> the fetch task (vision extraction); video -> no task:
-          // the row is failed immediately below instead.
-          step: inputKind === "video" ? null : "fetch",
+          // image -> the vision_extract task (vision transcription, 2dn.9);
+          // video -> no task: the row is failed immediately below instead.
+          step: inputKind === "video" ? null : "vision_extract",
         });
         if (inputKind === "video") {
           // Fail fast IN the same transaction: the row is created and marked

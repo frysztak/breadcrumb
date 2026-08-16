@@ -114,8 +114,22 @@ export const IMPORT_ERROR_KEYS = {
   cancelled: "inbox:error.cancelled",
   /** Video uploads are stored but the pipeline cannot process them yet. */
   videoUnavailable: "inbox:error.videoUnavailable",
-  /** Image uploads reach the fetch step but vision import is 2dn.9's work. */
-  imageUnavailable: "inbox:error.imageUnavailable",
+  /** Image import without a configured vision model (2dn.9): no OCR fallback
+   * ships, so the job fails up front — the capture screen disables the
+   * photo lane for the same reason (settings.capabilities.hasVision). */
+  visionModelNotConfigured: "inbox:error.visionModelNotConfigured",
+  /** The vision step (2dn.9) sends at most 4 images in one model call; a
+   * capture with more photos than that cannot be transcribed honestly. */
+  tooManyPhotos: "inbox:error.tooManyPhotos",
+  /** The vision step: the photo(s) did not show a recognisable recipe. */
+  photoNoRecipe: "inbox:error.photoNoRecipe",
+  /** The vision step: the job row carries no usable photo blobs. */
+  noPhotosToRead: "inbox:error.noPhotosToRead",
+  /** The vision step: sharp could not decode an uploaded photo (corrupt
+   * bytes, an unsupported/undecodable container, ...). */
+  photoUnreadable: "inbox:error.photoUnreadable",
+  /** The vision step: the photo's blob is gone from storage. */
+  photoMissing: "inbox:error.photoMissing",
   /** The fetch step (2dn.2): the page answered non-successfully (404/403). */
   pageUnavailable: "inbox:error.pageUnavailable",
   /** The fetch/structure step: nothing was recognisably a recipe. */
@@ -153,7 +167,17 @@ const IMPORT_ERROR_TEXT: Record<
     "We couldn't finish processing this import. You can retry it from the inbox.",
   [IMPORT_ERROR_KEYS.cancelled]: "This import was cancelled.",
   [IMPORT_ERROR_KEYS.videoUnavailable]: "Video import is not available yet.",
-  [IMPORT_ERROR_KEYS.imageUnavailable]: "Image import is not available yet.",
+  [IMPORT_ERROR_KEYS.visionModelNotConfigured]:
+    "Image import needs a vision model. Ask your instance admin to configure MODEL_VISION.",
+  [IMPORT_ERROR_KEYS.tooManyPhotos]:
+    "Image import supports at most {max} photos.",
+  [IMPORT_ERROR_KEYS.photoNoRecipe]:
+    "The photo(s) do not contain a recognisable recipe.",
+  [IMPORT_ERROR_KEYS.noPhotosToRead]: "This import has no photos to read.",
+  [IMPORT_ERROR_KEYS.photoUnreadable]:
+    "One of the uploaded photos could not be read as an image.",
+  [IMPORT_ERROR_KEYS.photoMissing]:
+    "The uploaded photo is no longer in storage.",
   [IMPORT_ERROR_KEYS.pageUnavailable]:
     "The page could not be opened (HTTP {status}).",
   [IMPORT_ERROR_KEYS.pageNoRecipe]:

@@ -4,7 +4,11 @@ import { z } from "zod";
 import type { Db, DbTx } from "../../db/client.js";
 import { importJobs, type ImportJob } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
-import { enqueue, importJobKey, removePendingImport } from "../../jobs/index.js";
+import {
+  enqueue,
+  importJobKey,
+  removePendingImport,
+} from "../../jobs/index.js";
 import { publish } from "../../notifications/bus.js";
 
 /**
@@ -38,6 +42,10 @@ export const PIPELINE_STEPS = [
   "ingest",
   "fetch",
   "structure",
+  // Image-only alternative to fetch+structure (breadcrumb-2dn.9): a vision
+  // model transcribes the photo(s) in ONE call and persists the draft the
+  // same way the structure step does, then chains to translate/parse.
+  "vision_extract",
   "translate",
   "parse_ingredients",
   "match_foods",

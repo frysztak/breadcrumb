@@ -227,7 +227,7 @@ describe("POST /api/upload (raz.11)", () => {
       inputKind: "image",
       inputRef: "photo.png", // display only — never trusted for content
       status: "queued",
-      step: "fetch", // the task queued below (vision extraction)
+      step: "vision_extract", // the task queued below (vision transcription)
     });
 
     const [blob] = await db
@@ -273,7 +273,7 @@ describe("POST /api/upload (raz.11)", () => {
     expect(stored).toHaveLength(1);
   });
 
-  it("queues the fetch task for an image import (acceptance: blob_id + vision_extract enqueued)", async () => {
+  it("queues the vision_extract task for an image import (acceptance: blob_id + vision_extract enqueued)", async () => {
     const userId = await insertUser("queue@example.com");
     const { token } = await createSession(userId);
 
@@ -291,9 +291,11 @@ describe("POST /api/upload (raz.11)", () => {
       .from(schema.importJobs)
       .where(eq(schema.importJobs.id, importJobId));
     expect(job.blobId).not.toBeNull();
-    // The fetch step IS the vision-extraction step for image inputs
-    // (TECH_DESIGN T6) — same task name the job row's step holds.
-    expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(1);
+    // Image captures start at imports.vision_extract (2dn.9) — the step
+    // column holds the same identifier the task name carries.
+    expect(
+      await enqueuedForJob(db, "imports.vision_extract", importJobId),
+    ).toBe(1);
   });
 
   it("accepts a capture-scoped API token instead of a session", async () => {
@@ -389,7 +391,7 @@ describe("POST /api/upload (raz.11)", () => {
       inputKind: "image",
       inputRef: "page-1.png",
       status: "queued",
-      step: "fetch",
+      step: "vision_extract",
       // the capture translate toggle rides ?translate= (2dn.10)
       translate: false,
     });
@@ -424,8 +426,10 @@ describe("POST /api/upload (raz.11)", () => {
       "image/jpeg",
       "image/png",
     ]);
-    // The fetch step is enqueued once for the whole batch.
-    expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(1);
+    // The vision_extract task is enqueued once for the whole batch.
+    expect(
+      await enqueuedForJob(db, "imports.vision_extract", importJobId),
+    ).toBe(1);
   });
 
   it("rejects the whole multi-file request when ANY part is invalid — no job, no blobs", async () => {

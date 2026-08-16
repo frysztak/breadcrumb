@@ -16,9 +16,15 @@
  *                    structured metadata is retained and scoped DOM lists
  *                    missed by Readability are appended for the LLM.
  *
- * Image inputs reach this task too (capture /upload enqueues fetch), but
- * vision extraction is breadcrumb-2dn.9's work: they fail fast with a
- * readable message instead of producing an empty review.
+ * Image inputs do NOT start here: the upload route enqueues
+ * imports.vision_extract (breadcrumb-2dn.9) — the T6 "fetch (image)"
+ * step — which persists its draft the same way the structure step does.
+ * PRE-2dn.9 rows are the exception: image captures written before vision
+ * import shipped carry step "fetch" (their failure message was the old
+ * imageUnavailable key), so a retry from the inbox re-enqueues THIS task.
+ * Those are chained onward to vision_extract rather than failed — a retry
+ * that now CAN succeed must not be turned into a permanent, internal-looking
+ * error. Text/video jobs that get here are still a corrupted step.
  *
  * The outcome class is recorded on the job row (import_jobs.extraction_path)
  * in the SAME transaction as the sources row — the eval harness (2dn.17)
@@ -63,14 +69,22 @@ defineTask({
         switch (job.inputKind) {
           case "url":
             return runWebFetch(payload.importJobId, job.inputRef);
-          case "image":
-            throw new PermanentError("Image import is not available yet.", {
-              key: IMPORT_ERROR_KEYS.imageUnavailable,
+          case "image": {
+            // Legacy retry path (see header): rows written before 2dn.9
+            // still carry step "fetch". Hand them to the vision step — it
+            // re-reads the blobs and transcribes, or fails with a
+            // user-readable vision message (never a keyless permanent).
+            await db.transaction(async (tx) => {
+              await chain(tx, payload.importJobId, "vision_extract", {
+                importJobId: payload.importJobId,
+              });
             });
+            return;
+          }
           case "text":
           case "video":
-            // Neither kind schedules fetch (text starts at structure, video
-            // fails at ingest) — a job that gets here has a corrupted step.
+            // Text captures start at structure, video fails at ingest — a
+            // job that gets here has a corrupted step.
             throw new PermanentError(
               `fetch step cannot run for input_kind ${job.inputKind}`,
             );

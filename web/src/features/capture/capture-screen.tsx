@@ -147,7 +147,11 @@ export function CaptureScreen({
           preview: URL.createObjectURL(file),
         })),
       ]);
-      setPhotoErrors([]);
+      // Only a fully clean selection clears previous errors — otherwise the
+      // accepted subset would wipe the "too many photos" message and the
+      // rejected page would disappear silently, the exact failure the
+      // server-side cap exists to prevent.
+      if (errors.length === 0) setPhotoErrors([]);
     }
   };
 

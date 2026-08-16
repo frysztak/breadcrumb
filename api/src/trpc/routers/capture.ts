@@ -21,7 +21,7 @@ import { protectedProcedure, t } from "../init.js";
  *
  *   fromUrl    -> step fetch    (the fetch task fetches + extracts)
  *   fromText   -> step structure (text input skips fetch entirely)
- *   /upload image -> step fetch (the fetch task runs vision extraction)
+ *   /upload image -> step vision_extract (the vision task transcribes, 2dn.9)
  *   /upload video -> no task    (fails fast — video import is not available)
  */
 export const captureRouter = t.router({
@@ -42,13 +42,10 @@ export const captureRouter = t.router({
           .string()
           .trim()
           .url()
-          .refine(
-            (url) => {
-              const protocol = new URL(url).protocol;
-              return protocol === "http:" || protocol === "https:";
-            },
-            "only http(s) URLs can be captured",
-          ),
+          .refine((url) => {
+            const protocol = new URL(url).protocol;
+            return protocol === "http:" || protocol === "https:";
+          }, "only http(s) URLs can be captured"),
         translate: z.boolean().default(true),
       }),
     )

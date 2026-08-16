@@ -65,6 +65,10 @@ const NEXT_STEP: Record<PipelineStep, PipelineStep | null> = {
   ingest: "fetch",
   fetch: "structure",
   structure: "translate",
+  // Never consulted: the REAL vision step (vision-extract.ts) chains itself
+  // to translate/parse_ingredients exactly like structure does. The entry
+  // only keeps the Record complete for the PipelineStep union.
+  vision_extract: "translate",
   translate: "parse_ingredients",
   parse_ingredients: "match_foods",
   match_foods: "suggest_tags",
@@ -79,6 +83,7 @@ for (const step of PIPELINE_STEPS) {
   if (
     step === "fetch" ||
     step === "structure" ||
+    step === "vision_extract" ||
     step === "parse_ingredients" ||
     step === "match_foods" ||
     step === "embed" ||

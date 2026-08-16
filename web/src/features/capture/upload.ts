@@ -5,7 +5,10 @@
  * import job (multi-page card), per the 2dn.10 acceptance criterion.
  */
 
-export const MAX_PHOTOS = 5;
+/** The vision step (2dn.9) sends at most 4 photos in one model call;
+ * match that cap client-side so a 5th photo is rejected here, before
+ * upload, instead of failing the job in the inbox. */
+export const MAX_PHOTOS = 4;
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024; // matches ALLOWED_MIME size cap
 
 /** Mirrors api/src/http/blobs.ts ALLOWED_MIME (image side). */

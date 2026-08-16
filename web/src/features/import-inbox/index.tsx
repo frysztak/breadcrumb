@@ -451,6 +451,7 @@ function stepLabel(
     ingest: "inbox:step.ingest",
     fetch: "inbox:step.fetch",
     structure: "inbox:step.structure",
+    vision_extract: "inbox:step.visionExtract",
     translate: "inbox:step.translate",
     parse_ingredients: "inbox:step.parseIngredients",
     match_foods: "inbox:step.matchFoods",

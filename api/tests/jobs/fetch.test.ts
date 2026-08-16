@@ -23,7 +23,7 @@ type ClientDb = (typeof import("../../src/db/client.js"))["db"];
  *    draft, no crash
  *  - a story blog (reader_text): readable reader text stored
  *  - failure mapping: 404 -> permanent with the pageUnavailable message;
- *    image inputs -> fail fast (vision import is 2dn.9's work)
+ *    a legacy image row (pre-2dn.9, step fetch) -> chains to vision_extract
  *  - every outcome chains onward (job lands in needs_review) or fails
  *    fail-fast (attempts stay 1)
  *
@@ -241,6 +241,9 @@ beforeAll(async () => {
   process.env.DATABASE_URL = container.getConnectionUri();
   process.env.FETCH_ALLOW_PRIVATE_NETWORK = "true";
   process.env.MODEL_EXTRACTION = "fixture-extraction";
+  // match_foods' zero-candidate suggestion batch (2dn.22) uses the cheap
+  // model; the test DB has no foods, so every parsed line goes there.
+  process.env.MODEL_CHEAP = "fixture-cheap";
 
   ({ db, pool } = await import("../../src/db/client.js"));
   const { runMigrations } = await import("../../src/db/migrate.js");
@@ -293,6 +296,32 @@ beforeAll(async () => {
           completionTokens: 1,
         },
       },
+      // 1: match_foods suggestion batch for the clean test (3 lines).
+      {
+        kind: "chat",
+        request: { model: "fixture-cheap", messages: [] },
+        response: {
+          content: JSON.stringify({
+            decisions: [
+              {
+                line: 1,
+                decision: { decision: "suggest", names: ["kapusta kiszona"] },
+              },
+              {
+                line: 2,
+                decision: { decision: "suggest", names: ["kiełbasa"] },
+              },
+              {
+                line: 3,
+                decision: { decision: "suggest", names: ["cebula"] },
+              },
+            ],
+          }),
+          model: "fixture-cheap",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
       // 1: structure for the ragged test.
       {
         kind: "chat",
@@ -328,6 +357,24 @@ beforeAll(async () => {
             ],
           }),
           model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+      // 3: match_foods suggestion batch for ragged test.
+      {
+        kind: "chat",
+        request: { model: "fixture-cheap", messages: [] },
+        response: {
+          content: JSON.stringify({
+            decisions: [
+              {
+                line: 1,
+                decision: { decision: "suggest", names: ["ingredient"] },
+              },
+            ],
+          }),
+          model: "fixture-cheap",
           promptTokens: 1,
           completionTokens: 1,
         },
@@ -371,6 +418,24 @@ beforeAll(async () => {
           completionTokens: 1,
         },
       },
+      // 5: match_foods suggestion batch for story test.
+      {
+        kind: "chat",
+        request: { model: "fixture-cheap", messages: [] },
+        response: {
+          content: JSON.stringify({
+            decisions: [
+              {
+                line: 1,
+                decision: { decision: "suggest", names: ["ingredient"] },
+              },
+            ],
+          }),
+          model: "fixture-cheap",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
       // 5: structure for the bodyless test.
       {
         kind: "chat",
@@ -406,6 +471,21 @@ beforeAll(async () => {
             ],
           }),
           model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+      // 7: match_foods suggestion batch for the bodyless test.
+      {
+        kind: "chat",
+        request: { model: "fixture-cheap", messages: [] },
+        response: {
+          content: JSON.stringify({
+            decisions: [
+              { line: 1, decision: { decision: "suggest", names: ["fasola"] } },
+            ],
+          }),
+          model: "fixture-cheap",
           promptTokens: 1,
           completionTokens: 1,
         },
@@ -650,7 +730,7 @@ describe("imports.fetch — failure mapping (2dn.2 step 6)", () => {
     });
   }, 60_000);
 
-  it("an image input fails fast — vision extraction is 2dn.9's work, not a broken pipeline", async () => {
+  it("a LEGACY image row (pre-2dn.9, step fetch) chains to vision_extract — never a keyless permanent error", async () => {
     const user = await uniqueUser();
     const job = await db.transaction(async (tx) => {
       const [row] = await tx
@@ -666,15 +746,20 @@ describe("imports.fetch — failure mapping (2dn.2 step 6)", () => {
       return row!;
     });
 
+    // The fetch step forwards the job to vision_extract; MODEL_VISION is
+    // unset in this file, so the vision step then fails fast with ITS
+    // user-readable message — which is exactly what a retry of a pre-2dn.9
+    // image job must see (not "The import failed." with raw English text).
     await waitFor(
-      "image job to be failed",
+      "legacy image job to fail at the vision step",
       async () => (await readJob(job.id)).status === "failed",
     );
 
     const row = await readJob(job.id);
     expect(row.attempts).toBe(1);
+    expect(row.step).toBe("vision_extract");
     const message = JSON.parse(row.lastError!) as { key: string };
-    expect(message.key).toBe("inbox:error.imageUnavailable");
+    expect(message.key).toBe("inbox:error.visionModelNotConfigured");
   }, 60_000);
 });
 

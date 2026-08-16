@@ -12,25 +12,17 @@ import { structureSystemPrompt } from "../../ai/prompts/structure.js";
 import { callStructured } from "../../ai/structured.js";
 import type { AiProvider } from "../../ai/provider.js";
 import { db } from "../../db/client.js";
-import {
-  importJobs,
-  ingredientLines,
-  recipeImages,
-  recipes,
-  sourceImages,
-  sources,
-  steps,
-} from "../../db/schema/index.js";
+import { importJobs, sourceImages, sources } from "../../db/schema/index.js";
 import {
   recipeDraftSchema,
   sanitiseRecipeDraft,
   type RecipeDraft,
 } from "../../domain/import/schemas.js";
-import { chain } from "../../domain/jobs/state.js";
 import { AppError } from "../../errors.js";
 import { defineTask } from "../index.js";
 import { IMPORT_ERROR_KEYS, PermanentError, runImportStep } from "../retry.js";
 import { importJobPayloadSchema, loadImportJob } from "./imports.js";
+import { persistDraft as persistDraftRow } from "./persist-draft.js";
 
 /**
  * Reader text may be a 200k-character pasted capture. This reserves about
@@ -189,48 +181,6 @@ async function persistDraft(
       throw noRecipe();
     }
 
-    const [recipe] = await tx
-      .insert(recipes)
-      .values({
-        title: draft.title,
-        language: draft.language,
-        servings: draft.servings === null ? null : String(draft.servings),
-        notes: draft.notes,
-        state: "draft",
-        importedByUserId: job.createdByUserId,
-      })
-      .returning({ id: recipes.id });
-    if (recipe === undefined) {
-      throw new Error("structure: recipe insert returned no row");
-    }
-
-    await tx.insert(steps).values(
-      draft.steps.map((step, position) => ({
-        recipeId: recipe.id,
-        position,
-        text: step.text,
-      })),
-    );
-    await tx.insert(ingredientLines).values(
-      draft.ingredients.map((ingredient, position) => ({
-        recipeId: recipe.id,
-        position,
-        rawText: ingredient.rawText,
-        quantityMin: null,
-        quantityMax: null,
-        quantityRaw: null,
-        unit: null,
-        foodId: null,
-        prepNote: null,
-        matchState: "unmatched" as const,
-      })),
-    );
-
-    await tx
-      .update(sources)
-      .set({ recipeId: recipe.id })
-      .where(eq(sources.importJobId, job.id));
-
     // Page images were downloaded by fetch into source_images. Copy their
     // ordering to the recipe and designate the first as its main image.
     const images = await tx
@@ -239,33 +189,14 @@ async function persistDraft(
       .innerJoin(sources, eq(sourceImages.sourceId, sources.id))
       .where(eq(sources.importJobId, job.id))
       .orderBy(asc(sources.capturedAt), asc(sourceImages.position));
-    if (images.length > 0) {
-      const inserted = await tx
-        .insert(recipeImages)
-        .values(
-          images.map((image, position) => ({
-            recipeId: recipe.id,
-            blobId: image.blobId,
-            position,
-          })),
-        )
-        .returning({ id: recipeImages.id });
-      const mainImage = inserted[0];
-      if (mainImage === undefined) {
-        throw new Error("structure: recipe image insert returned no row");
-      }
-      await tx
-        .update(recipes)
-        .set({ mainImageId: mainImage.id })
-        .where(eq(recipes.id, recipe.id));
-    }
 
-    await tx
-      .update(importJobs)
-      .set({ recipeId: recipe.id })
-      .where(eq(importJobs.id, job.id));
-    await chain(tx, job.id, job.translate ? "translate" : "parse_ingredients", {
-      importJobId: job.id,
+    await persistDraftRow({
+      tx,
+      job,
+      source,
+      draft,
+      imageBlobIds: images.map((image) => image.blobId),
+      nextStep: job.translate ? "translate" : "parse_ingredients",
     });
   });
 }
