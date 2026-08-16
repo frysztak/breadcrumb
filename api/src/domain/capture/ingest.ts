@@ -1,8 +1,12 @@
+import { and, eq, isNotNull } from "drizzle-orm";
+
 import type { DbTx } from "../../db/client.js";
-import { importJobBlobs, importJobs } from "../../db/schema/index.js";
+import { importJobBlobs, importJobs, sources } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
 import { enqueue, importJobKey } from "../../jobs/index.js";
-import { taskNameForStep, type PipelineStep } from "../jobs/state.js";
+import { normaliseUrl } from "../import/normalise-url.js";
+import { advance, taskNameForStep, type PipelineStep } from "../jobs/state.js";
+import { notify } from "../notifications/index.js";
 
 /**
  * The ingest write (breadcrumb-2dn.1, TECH_DESIGN T6): create the
@@ -84,4 +88,97 @@ export async function createCaptureJob(
     );
   }
   return row.id;
+}
+
+/** The capture.fromUrl tRPC input (the URL was perimeter-validated there). */
+export interface CreateUrlCaptureJobInput {
+  userId: string;
+  url: string;
+  translate: boolean;
+}
+
+export interface UrlCaptureJobResult {
+  importJobId: string;
+  /** The existing library recipe when the normalised URL was already
+   * imported (no pipeline was enqueued); null when the pipeline runs. */
+  duplicateRecipeId: string | null;
+}
+
+/**
+ * The URL ingest write with the cheap dedupe lookup (breadcrumb-2dn.18).
+ *
+ * Before any fetch/extraction/model work is scheduled, the normalised URL
+ * is looked up against sources.normalised_url (the same key the final
+ * dedupe step and the unique index use). On a hit the job row is created
+ * with NO enqueued task and closed as duplicate in the same transaction,
+ * pointing at the existing recipe (recipe_id) and notifying
+ * import_duplicate — the inbox renders it exactly like a pipeline-end
+ * duplicate, and the pipeline never runs.
+ *
+ * The lookup is a plain read, deliberately unlocked: at ingest this job has
+ * no source row yet, so nothing can violate the unique index here. The
+ * races the lock in the dedupe task serializes (two first-time imports of
+ * the same URL) simply both run the pipeline and the final dedupe step —
+ * kept as the backstop, per the issue contract — resolves them.
+ *
+ * Sources without a linked recipe (recipe_id NULL: pre-pipeline captures)
+ * never trigger the shortcut — there is no recipe to return, so the
+ * pipeline runs and the final dedupe step decides.
+ */
+export async function createUrlCaptureJob(
+  tx: DbTx,
+  input: CreateUrlCaptureJobInput,
+): Promise<UrlCaptureJobResult> {
+  const normalised = normaliseUrl(input.url);
+  const existing =
+    normalised === null
+      ? undefined
+      : (
+          await tx
+            .select({ recipeId: sources.recipeId })
+            .from(sources)
+            .where(
+              and(
+                eq(sources.normalisedUrl, normalised),
+                isNotNull(sources.recipeId),
+              ),
+            )
+            .limit(1)
+        )[0];
+
+  if (existing !== undefined) {
+    const duplicateRecipeId = existing.recipeId!;
+    // step null: no task is enqueued, exactly like the video fail-fast
+    // path — and a duplicate job has no retryable step, same rule as a
+    // cancelled one.
+    const importJobId = await createCaptureJob(tx, {
+      userId: input.userId,
+      inputKind: "url",
+      inputRef: input.url,
+      translate: input.translate,
+      step: null,
+    });
+    // The same linkage the pipeline-end dedupe writes: the inbox's
+    // "open library copy" button and the import_duplicate notification
+    // both resolve through recipe_id.
+    await tx
+      .update(importJobs)
+      .set({ recipeId: duplicateRecipeId })
+      .where(eq(importJobs.id, importJobId));
+    await advance(tx, importJobId, { status: "duplicate" });
+    await notify(tx, input.userId, "import_duplicate", {
+      jobId: importJobId,
+      recipeId: duplicateRecipeId,
+    });
+    return { importJobId, duplicateRecipeId };
+  }
+
+  const importJobId = await createCaptureJob(tx, {
+    userId: input.userId,
+    inputKind: "url",
+    inputRef: input.url,
+    translate: input.translate,
+    step: "fetch",
+  });
+  return { importJobId, duplicateRecipeId: null };
 }

@@ -56,6 +56,23 @@ export function CapturePage() {
     });
   };
 
+  // The server already has this URL (2dn.18): the pipeline was skipped, so
+  // the toast links straight to the existing library copy instead of the
+  // "queued" copy.
+  const duplicateToast = (recipeId: string) => {
+    toast.add({
+      type: "success",
+      title: t("capture:duplicate.title"),
+      description: t("capture:duplicate.description"),
+      timeout: 6000,
+      actionProps: {
+        children: t("capture:duplicate.viewRecipe"),
+        onClick: () =>
+          void router.navigate({ to: "/recipes/$recipeId", params: { recipeId } }),
+      },
+    });
+  };
+
   // Server-side rejections (validation, rate limits, outages) are rare after
   // the client-side checks — surface them inline with a translated message.
   const inlineSubmitError = (err: unknown) => {
@@ -72,9 +89,13 @@ export function CapturePage() {
 
   const queueUrl = useMutation(
     api.capture.fromUrl.mutationOptions({
-      onSuccess: () => {
+      onSuccess: (data) => {
         queryClient.invalidateQueries(api.jobs.pathFilter());
-        queuedToast(t("capture:queued.title"));
+        if (data.duplicateRecipeId !== null) {
+          duplicateToast(data.duplicateRecipeId);
+        } else {
+          queuedToast(t("capture:queued.title"));
+        }
       },
     }),
   );

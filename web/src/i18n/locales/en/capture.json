@@ -59,6 +59,11 @@
     "description": "We'll ping you when there's something to review.",
     "viewInbox": "View inbox"
   },
+  "duplicate": {
+    "title": "Already in your library",
+    "description": "This recipe was imported before — no need to wait.",
+    "viewRecipe": "View recipe"
+  },
   "submitError": {
     "validation": "The server rejected that — check the link and try again.",
     "generic": "Something went wrong — try again."

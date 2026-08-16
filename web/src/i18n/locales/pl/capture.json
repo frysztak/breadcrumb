@@ -59,6 +59,11 @@
     "description": "Damy znać, gdy pojawi się coś do przejrzenia.",
     "viewInbox": "Zobacz skrzynkę"
   },
+  "duplicate": {
+    "title": "Już masz ten przepis",
+    "description": "Ten przepis był już importowany — nie musisz czekać.",
+    "viewRecipe": "Zobacz przepis"
+  },
   "submitError": {
     "validation": "Serwer odrzucił to zgłoszenie — sprawdź link i spróbuj ponownie.",
     "generic": "Coś poszło nie tak — spróbuj ponownie."

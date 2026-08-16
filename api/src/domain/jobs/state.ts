@@ -22,7 +22,8 @@ import { publish } from "../../notifications/bus.js";
  * (pipeline tasks, the jobs tRPC router, the retry helper) calls advance or
  * the pure assertTransition below.
  *
- *   queued       -> running, failed (cancel / video fail-fast)
+ *   queued       -> running, failed (cancel / video fail-fast),
+ *                   duplicate (ingest-time URL dedupe, 2dn.18)
  *   running      -> running (step advance), needs_review, failed, duplicate
  *   failed       -> queued (retry)
  *   needs_review -> done (user accepted in the review screen), failed
@@ -80,7 +81,12 @@ const TRANSITIONS: Record<JobStatus, readonly JobStatus[]> = {
   // so the table alone cannot tell a user cancellation from a step
   // failure. cancelJob() re-reads the row under the row lock and rejects
   // anything that is no longer 'queued' before advancing.
-  queued: ["running", "failed"],
+  //
+  // queued -> duplicate is the ingest-time URL dedupe (breadcrumb-2dn.18):
+  // capture.fromUrl creates the row with NO enqueued task and closes it as
+  // duplicate in the same transaction when the normalised URL is already in
+  // the library — the pipeline (fetch, model calls) never runs for it.
+  queued: ["running", "failed", "duplicate"],
   running: ["running", "needs_review", "failed", "done", "duplicate"],
   failed: ["queued"],
   needs_review: ["done", "failed"],

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { createCaptureJob } from "../../domain/capture/ingest.js";
+import { createCaptureJob, createUrlCaptureJob } from "../../domain/capture/ingest.js";
 import { cancelJob } from "../../domain/jobs/state.js";
 import { ownJob } from "./jobs.js";
 import { IMPORT_ERROR_KEYS } from "../../jobs/retry.js";
@@ -19,17 +19,23 @@ import { protectedProcedure, t } from "../init.js";
  * Step wiring (the row's `step` is the task that is queued — the invariant
  * chain() and jobs.retry rely on):
  *
- *   fromUrl    -> step fetch    (the fetch task fetches + extracts)
+ *   fromUrl    -> step fetch    (the fetch task fetches + extracts), OR
+ *                 no task at all: an already-imported URL (2dn.18) is
+ *                 closed as duplicate at ingest — the normalised-URL lookup
+ *                 returns the existing recipe and the pipeline never runs.
  *   fromText   -> step structure (text input skips fetch entirely)
  *   /upload image -> step vision_extract (the vision task transcribes, 2dn.9)
  *   /upload video -> no task    (fails fast — video import is not available)
  */
 export const captureRouter = t.router({
   /**
-   * Capture a recipe from a URL: validates the URL shape, inserts the job
-   * row and enqueues the fetch task atomically, and returns the job id.
-   * translate defaults to TRUE and is carried on the job row for every
-   * downstream step.
+   * Capture a recipe from a URL: validates the URL shape, then the cheap
+   * ingest-time dedupe lookup (breadcrumb-2dn.18): when the normalised URL
+   * is already in the library, the job is created and closed as duplicate
+   * in one transaction — no fetch task, no model work — and the existing
+   * recipe id is returned. Otherwise the job row and the fetch task enqueue
+   * atomically. translate defaults to TRUE and is carried on the job row
+   * for every downstream step.
    */
   fromUrl: protectedProcedure
     .input(
@@ -50,16 +56,17 @@ export const captureRouter = t.router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const importJobId = await ctx.db.transaction(async (tx) =>
-        createCaptureJob(tx, {
+      const result = await ctx.db.transaction(async (tx) =>
+        createUrlCaptureJob(tx, {
           userId: ctx.user.id,
-          inputKind: "url",
-          inputRef: input.url,
+          url: input.url,
           translate: input.translate,
-          step: "fetch",
         }),
       );
-      return { importJobId };
+      return {
+        importJobId: result.importJobId,
+        duplicateRecipeId: result.duplicateRecipeId,
+      };
     }),
 
   /**

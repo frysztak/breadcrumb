@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 
 import * as schema from "../../src/db/schema/index.js";
+import { normaliseUrl } from "../../src/domain/import/normalise-url.js";
 import { useRollback, useTestDb, type Db } from "../harness/db.js";
 import {
   enqueuedForJob,
@@ -18,7 +19,10 @@ import {
  *  - fromUrl: creates the job row (url, step fetch, translate defaults true,
  *    carried when false) AND enqueues imports.fetch in the same transaction
  *    — the row and the queued task are committed atomically (rollback test
- *    below: no orphan job, no orphan task); malformed URLs -> BAD_REQUEST
+ *    below: no orphan job, no orphan task); malformed URLs -> BAD_REQUEST;
+ *    ingest-time URL dedupe (2dn.18): an already-imported normalised URL
+ *    closes the job as duplicate with NO task and returns the existing
+ *    recipe
  *  - fromText: input_kind text, body persisted on reader_text, skips fetch
  *    (first task is imports.structure); empty/oversized text -> BAD_REQUEST
  *  - cancel: queued -> failed with a "cancelled" message; running /
@@ -65,6 +69,27 @@ async function insertJob(
     })
     .returning();
   return row!;
+}
+
+/** A finished library copy as the pipeline-end dedupe leaves it: recipe +
+ * source row with normalised_url set (the exact lookup key 2dn.18 reads). */
+async function libraryCopy(ownerId: string, url: string) {
+  const [recipeRow] = await db
+    .insert(schema.recipes)
+    .values({
+      title: "Library copy",
+      language: "en",
+      state: "draft",
+      importedByUserId: ownerId,
+    })
+    .returning();
+  await db.insert(schema.sources).values({
+    kind: "web",
+    recipeId: recipeRow!.id,
+    url,
+    normalisedUrl: normaliseUrl(url),
+  });
+  return recipeRow!;
 }
 
 beforeAll(async () => {
@@ -141,6 +166,82 @@ describe("capture.fromUrl", () => {
         url,
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     }
+  });
+});
+
+describe("capture.fromUrl ingest-time dedupe (2dn.18)", () => {
+  it("short-circuits an already-imported URL: duplicate job, no task, existing recipe returned", async () => {
+    const existing = await libraryCopy(
+      user.id,
+      "https://example.com/recipes/onion-soup",
+    );
+
+    // www. + fragment + trailing slash are all normalised away — the
+    // lookup must hit the same key the pipeline-end dedupe uses.
+    const result = await caller.capture.fromUrl({
+      url: "https://www.example.com/recipes/onion-soup/#recipe",
+    });
+
+    expect(result.duplicateRecipeId).toBe(existing.id);
+    const row = await readJob(result.importJobId);
+    expect(row).toMatchObject({
+      inputKind: "url",
+      inputRef: "https://www.example.com/recipes/onion-soup/#recipe", // raw input kept
+      status: "duplicate",
+      step: null, // nothing was ever queued — no retryable step, like cancel
+      recipeId: existing.id, // the inbox "open library copy" link
+      attempts: 0,
+    });
+
+    // The whole point of the shortcut: NO pipeline task was ever scheduled.
+    expect(await enqueuedForJob(db, "imports.fetch", result.importJobId)).toBe(
+      0,
+    );
+
+    const [notification] = await db
+      .select()
+      .from(schema.notifications)
+      .where(eq(schema.notifications.userId, user.id));
+    expect(notification).toMatchObject({
+      kind: "import_duplicate",
+      payload: { jobId: result.importJobId, recipeId: existing.id },
+    });
+  });
+
+  it("a first-time URL still enqueues the fetch task and reports no duplicate", async () => {
+    const result = await caller.capture.fromUrl({
+      url: "https://example.com/fresh-recipe",
+    });
+
+    expect(result.duplicateRecipeId).toBeNull();
+    expect(await readJob(result.importJobId)).toMatchObject({
+      status: "queued",
+      step: "fetch",
+      recipeId: null,
+    });
+    expect(await enqueuedForJob(db, "imports.fetch", result.importJobId)).toBe(
+      1,
+    );
+  });
+
+  it("a source without a linked recipe does not shortcut the pipeline", async () => {
+    // A pre-pipeline capture (recipe_id NULL) with a normalised URL: there
+    // is no recipe to return, so the pipeline runs and the final dedupe
+    // step decides.
+    await db.insert(schema.sources).values({
+      kind: "web",
+      url: "https://example.com/in-flight",
+      normalisedUrl: "https://example.com/in-flight",
+    });
+
+    const result = await caller.capture.fromUrl({
+      url: "https://example.com/in-flight",
+    });
+
+    expect(result.duplicateRecipeId).toBeNull();
+    expect(await enqueuedForJob(db, "imports.fetch", result.importJobId)).toBe(
+      1,
+    );
   });
 });
 
