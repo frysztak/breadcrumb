@@ -100,7 +100,7 @@ function SidebarNav() {
   return (
     <Sidebar
       data-print-chrome
-      collapsible="none"
+      collapsible="offcanvas"
       className="border-r border-sidebar-border bg-sidebar"
     >
       <SidebarHeader className="p-0">
@@ -172,15 +172,16 @@ function SidebarNav() {
   );
 }
 
-/** Authenticated shell (route _app): fixed 248px rail (Sidebar), 56px top
- * bar, scrollable content capped at --content-max. Owns the live event
- * stream so the inbox and notification badge update without polling. */
+/** Authenticated shell (route _app): fixed 248px rail on desktop
+ * (collapsible="offcanvas" → Sheet drawer + hamburger trigger on mobile),
+ * 56px top bar, scrollable content capped at --content-max. Owns the live
+ * event stream so the inbox and notification badge update without polling. */
 export function AppShell() {
   useEventStream();
   return (
-    // h-svh gives the wrapper a definite height so the collapsible="none"
-    // Sidebar's h-full resolves (it is in-flow, unlike the fixed variants);
-    // without it the rail hugs its content instead of filling the viewport.
+    // h-svh gives the wrapper a definite height; the offcanvas Sidebar is
+    // position:fixed, so without it the layout column has no reference
+    // height and the rail hugs its content instead of filling the viewport.
     <SidebarProvider className="h-svh">
       <SidebarNav />
       <SidebarInset>

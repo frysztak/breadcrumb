@@ -11,6 +11,7 @@ import {
   BreadcrumbSeparator,
 } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
+import { SidebarTrigger } from "@/shared/components/ui/sidebar";
 
 /** 56px top bar: breadcrumb trail left, primary action right — the shell
  * chrome from "Breadcrumb Phase 1 Screens.dc.html" (no theme toggle: the DS
@@ -33,8 +34,11 @@ export function TopBar() {
   return (
     <header
       data-print-chrome
-      className="flex h-(--topbar-height) flex-none items-center justify-between gap-4 border-b border-(--crumb-750) bg-background/80 px-6"
+      className="flex h-(--topbar-height) flex-none items-center gap-2 border-b border-(--crumb-750) bg-background/80 px-4 md:px-6"
     >
+      {/* Mobile-only: opens the offcanvas Sheet drawer (collapsible="offcanvas").
+          Hidden on desktop where the 248px rail is always visible. */}
+      <SidebarTrigger className="md:hidden" />
       <Breadcrumb>
         <BreadcrumbList>
           {crumbs.parentKey ? (
@@ -49,7 +53,7 @@ export function TopBar() {
         </BreadcrumbList>
       </Breadcrumb>
 
-      <Button size="sm" render={<Link to="/capture" />}>
+      <Button size="sm" render={<Link to="/capture" />} className="ml-auto">
         <Plus data-icon="inline-start" />
         {t("common:addRecipe")}
       </Button>
