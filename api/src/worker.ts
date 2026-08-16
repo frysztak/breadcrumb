@@ -9,6 +9,7 @@ import { configForLog } from "./config.js";
 import { pool } from "./db/client.js";
 import { runMigrations } from "./db/migrate.js";
 import { taskList } from "./jobs/index.js";
+import { releaseStaleJobLocks } from "./jobs/stale-locks.js";
 import "./jobs/tasks/index.js"; // registers the real task handlers
 import { logger } from "./logger.js";
 
@@ -53,6 +54,16 @@ logger.info({ config: configForLog }, "config loaded");
 
 try {
   await runMigrations();
+
+  // Recover locks orphaned by a previous worker that died mid-task
+  // (breadcrumb-6x0): graphile-worker only releases on graceful shutdown.
+  const released = await releaseStaleJobLocks(pool);
+  if (released > 0) {
+    logger.warn(
+      { released },
+      "released stale job locks orphaned by a dead worker",
+    );
+  }
 
   const runner = await run({
     pgPool: pool,

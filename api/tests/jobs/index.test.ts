@@ -370,6 +370,63 @@ describe("jobs/ interface over graphile-worker (breadcrumb-raz.12)", () => {
     );
   }, 30_000);
 
+  it("releases locks older than 15 minutes and leaves fresh locks alone (6x0)", async () => {
+    const { releaseStaleJobLocks } = await import(
+      "../../src/jobs/stale-locks.js"
+    );
+    const now = new Date();
+    // Two synthetic jobs via the library's own add_job (which registers the
+    // task row too), then lock them as if two workers picked them up: one 20
+    // minutes ago (dead worker), one 5 minutes ago (live worker). run_at sits
+    // in the future so the live runner never picks either up mid-test.
+    // NOTE: separate statements — an UPDATE in the same WITH chain cannot
+    // see rows a sibling add_job() just inserted (snapshot visibility).
+    const insertJob = async (): Promise<number> => {
+      const res = await db.execute(sql`
+        SELECT id FROM graphile_worker.add_job(
+          identifier => 'test.record',
+          payload => '{}'::json,
+          run_at => now() + interval '1 hour'
+        )
+      `);
+      return res.rows[0].id as number;
+    };
+    const staleId = await insertJob();
+    const freshId = await insertJob();
+    await db.execute(sql`
+      UPDATE graphile_worker._private_jobs
+      SET locked_at = now() - interval '20 minutes', locked_by = 'dead-worker'
+      WHERE id = ${staleId}
+    `);
+    await db.execute(sql`
+      UPDATE graphile_worker._private_jobs
+      SET locked_at = now() - interval '5 minutes', locked_by = 'live-worker'
+      WHERE id = ${freshId}
+    `);
+
+    const released = await releaseStaleJobLocks(pool, now);
+    expect(released).toBe(1);
+
+    const rows = await db.execute(sql`
+      SELECT id, locked_by, locked_at IS NULL AS unlocked
+      FROM graphile_worker._private_jobs
+      WHERE id IN (${staleId}, ${freshId})
+      ORDER BY id
+    `);
+    // The stale row is fully released (locked_by nulled by the sweep); the
+    // fresh row keeps its lock untouched.
+    expect(rows.rows).toEqual([
+      { id: staleId, locked_by: null, unlocked: true },
+      { id: freshId, locked_by: "live-worker", unlocked: false },
+    ]);
+
+    // Cleanup: the released job is now visible to the live runner's poll —
+    // remove both synthetic rows so they never execute.
+    await db.execute(sql`
+      DELETE FROM graphile_worker._private_jobs WHERE id IN (${staleId}, ${freshId})
+    `);
+  }, 30_000);
+
   it("lets an in-flight job finish before stopping (graceful shutdown path)", async () => {
     // Runs last. The shared runner takes the job, then stop() must wait for
     // the in-flight handler (what SIGTERM triggers in worker.ts) instead of
