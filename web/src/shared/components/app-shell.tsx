@@ -31,19 +31,7 @@ import {
   SidebarProvider,
 } from "@/shared/components/ui/sidebar";
 import { TopBar } from "@/shared/components/top-bar";
-
-function Wordmark() {
-  return (
-    <div className="flex h-(--topbar-height) flex-none items-center gap-[9px] border-b border-sidebar-border px-4">
-      <div className="flex size-[26px] flex-none items-center justify-center rounded-md bg-primary font-display text-[15px] font-bold text-primary-foreground">
-        B
-      </div>
-      <span className="font-display text-[17px] font-medium tracking-[-0.01em] text-sidebar-foreground">
-        Breadcrumb<span className="text-primary">.</span>
-      </span>
-    </div>
-  );
-}
+import { Wordmark } from "@/shared/components/logo";
 
 function NavEntry({ item, badgeCount }: { item: NavItem; badgeCount: number }) {
   const { t } = useTranslation();
@@ -116,7 +104,7 @@ function SidebarNav() {
       className="border-r border-sidebar-border bg-sidebar"
     >
       <SidebarHeader className="p-0">
-        <Wordmark />
+        <Wordmark className="flex h-(--topbar-height) flex-none items-center gap-[9px] border-b border-sidebar-border px-4 text-sidebar-foreground" />
       </SidebarHeader>
       <SidebarContent>
         <div className="px-3 pt-4 pb-3">

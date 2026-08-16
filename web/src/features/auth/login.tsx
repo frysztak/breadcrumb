@@ -11,6 +11,7 @@ import {
   AlertTitle,
 } from "@/shared/components/ui/alert";
 import { Button } from "@/shared/components/ui/button";
+import { Wordmark } from "@/shared/components/logo";
 import {
   Card,
   CardContent,
@@ -49,14 +50,7 @@ export function LoginPage() {
     <div className="flex min-h-dvh items-center justify-center bg-background p-8">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <div className="mb-1 flex items-center gap-2.5">
-            <div className="flex size-7 flex-none items-center justify-center rounded-md bg-primary font-display text-[15px] font-bold text-primary-foreground">
-              B
-            </div>
-            <span className="font-display text-[17px] font-medium tracking-tight text-foreground">
-              Breadcrumb<span className="text-primary">.</span>
-            </span>
-          </div>
+          <Wordmark className="mb-1 flex items-center gap-2.5 text-foreground" />
           <CardTitle>{t("auth:signIn")}</CardTitle>
           <CardDescription>{t("auth:tagline")}</CardDescription>
         </CardHeader>
