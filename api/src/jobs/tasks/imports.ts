@@ -86,6 +86,7 @@ for (const step of PIPELINE_STEPS) {
     step === "vision_extract" ||
     step === "parse_ingredients" ||
     step === "match_foods" ||
+    step === "suggest_tags" ||
     step === "embed" ||
     step === "dedupe"
   ) {

@@ -8,6 +8,7 @@ import "./structure.js";
 import "./vision-extract.js";
 import "./parse-ingredients.js";
 import "./match-foods.js";
+import "./suggest-tags.js";
 import "./embed.js";
 import "./dedupe.js";
 import "./imports.js"; // remaining foundation pipeline stubs (raz.13)

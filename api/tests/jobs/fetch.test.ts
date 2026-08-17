@@ -176,6 +176,17 @@ beforeAll(async () => {
           completionTokens: 1,
         },
       },
+      // suggest_tags (breadcrumb-2dn.21) makes one more cheap-model call.
+      {
+        kind: "chat",
+        request: { model: "fixture-cheap", messages: [] },
+        response: {
+          content: JSON.stringify({ tags: ["obiad", "polskie"] }),
+          model: "fixture-cheap",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
     ]),
   );
 

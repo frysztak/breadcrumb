@@ -194,6 +194,13 @@ beforeAll(async () => {
       promptTokens: 50,
       completionTokens: 50,
     },
+    // suggest_tags (breadcrumb-2dn.21) makes one more cheap-model call.
+    {
+      content: JSON.stringify({ tags: ["obiad", "polskie"] }),
+      model: "fixture-cheap",
+      promptTokens: 20,
+      completionTokens: 20,
+    },
   ]);
   const { _setProviderForTests } = await import("../../src/ai/client.js");
   _setProviderForTests(provider);

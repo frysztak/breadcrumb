@@ -125,6 +125,9 @@ beforeAll(async () => {
   ({ matchFoods, countMatchVias, buildRecipeContext } =
     await import("../../src/jobs/tasks/match-foods.js"));
   ({ matchFoodsBatched } = await import("../../src/domain/foods/match.js"));
+  // match_foods chains to suggest_tags; register the next step so the
+  // enqueue inside chain() resolves (the real task since breadcrumb-2dn.21).
+  await import("../../src/jobs/tasks/suggest-tags.js");
 }, 180_000);
 
 describe("batched food matching", () => {
