@@ -27,7 +27,8 @@
     "matchFoods": "Dopasowywanie składników",
     "suggestTags": "Proponowanie tagów",
     "embed": "Przygotowywanie wyszukiwania",
-    "dedupe": "Sprawdzanie istniejącego przepisu"
+    "dedupe": "Sprawdzanie istniejącego przepisu",
+    "readyForReview": "Gotowy do sprawdzenia"
   },
   "source": {
     "url": "Strona internetowa",

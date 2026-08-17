@@ -300,7 +300,7 @@ function InboxRow({
         ) : null}
         {status === "needs_review" ? (
           <p className="mt-2 text-sm text-muted-foreground">
-            {stepLabel(status, job.step, t)}
+            {t("inbox:step.readyForReview")}
           </p>
         ) : null}
       </div>

@@ -27,7 +27,8 @@
     "matchFoods": "Matching ingredients",
     "suggestTags": "Suggesting tags",
     "embed": "Preparing search",
-    "dedupe": "Checking for an existing recipe"
+    "dedupe": "Checking for an existing recipe",
+    "readyForReview": "Ready for your review"
   },
   "source": {
     "url": "Web page",
