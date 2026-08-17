@@ -1,5 +1,69 @@
 {
-  "title": "Produkty",
+  "title": "Baza produktów",
+  "summary": "{count, plural, one {# produkt} few {# produkty} many {# produktów} other {# produktów}}",
+  "filterPlaceholder": "Filtruj po nazwie…",
+  "stateAll": "Wszystkie stany",
+  "stateComplete": "Kompletny",
+  "statePartial": "Częściowy",
+  "stateMissing": "Brak danych",
+  "unusedOnly": "Tylko nieużywane",
+  "column": {
+    "name": "Nazwa wyświetlana",
+    "language": "Język",
+    "state": "Stan danych",
+    "usage": "Użycia",
+    "nutrition": "Wartości odżywcze"
+  },
+  "usageCount": "{count}×",
+  "hasNutritionYes": "tak",
+  "hasNutritionNo": "nie",
+  "renameAria": "Zmień nazwę: {name}",
+  "renameHint": "Enter zapisuje, Esc anuluje",
+  "renameFailed": "Zmiana nazwy nie powiodła się — przywrócono poprzednią",
+  "details": "Szczegóły",
+  "mergeInto": "Scal do…",
+  "rowMenuLabel": "Akcje dla: {name}",
+  "loading": "Wczytywanie produktów…",
+  "fetchingMore": "Wczytywanie kolejnych…",
+  "loadMore": "Wczytaj więcej",
   "emptyTitle": "Spiżarnia jest pusta",
-  "empty": "Produkty, aliasy i jednostki pojawią się tutaj w miarę importów."
+  "empty": "Produkty pojawią się tutaj w miarę importów — każdy import, który natrafi na nieznany produkt, dodaje wiersz. Możesz je filtrować, zmieniać nazwy i scalać. Usuwanie nie jest oferowane: scalanie to sposób, w jaki dwa produkty stają się jednym.",
+  "noMatches": "Żaden produkt nie pasuje do filtrów",
+  "noMatchesHint": "Spróbuj wyczyścić filtr nazwy lub zmienić stan danych.",
+  "selection": {
+    "barLabel": "Wybrano dwa produkty",
+    "review": "Przejrzyj scalenie",
+    "swap": "Zamień kierunek",
+    "summary": "„{loser}” zostanie scalony z „{winner}”",
+    "selectRow": "Zaznacz: {name}"
+  },
+  "pickTarget": {
+    "title": "Wybierz produkt, do którego scalić „{name}”",
+    "cancel": "Anuluj"
+  },
+  "mergeDialog": {
+    "title": "Scalić produkty?",
+    "description": "To przepisze każdy przepis odwołujący się do „{loser}” na „{winner}”. Tej operacji nie można cofnąć.",
+    "linesRepointed": "{count, plural, one {# wiersz składnika zostanie przepisany na „{winner}”} few {# wiersze składników zostaną przepisane na „{winner}”} many {# wierszy składników zostanie przepisanych na „{winner}”} other {# wierszy składników zostanie przepisanych na „{winner}”}}",
+    "aliases": "Te nazwy staną się aliasami „{winner}”:",
+    "aliasesHint": "Aliasy służą tylko dopasowaniu — nigdy nie są wyświetlane jako nazwa produktu.",
+    "rowDeleted": "„{loser}” zostanie usunięty.",
+    "noAliases": "Nie zostaną utworzone nowe aliasy.",
+    "confirm": "Scal produkty",
+    "cancel": "Zostaw oba",
+    "confirming": "Scalanie…",
+    "previewFailed": "Nie można wyświetlić podglądu tego scalenia — serwer je odrzucił"
+  },
+  "mergeSuccess": "Scalono do „{name}”",
+  "mergeFailed": "Scalenie nie powiodło się",
+  "drawer": {
+    "close": "Zamknij",
+    "aliasesTitle": "Aliasy",
+    "aliasesEmpty": "Brak aliasów.",
+    "aliasesHint": "Aliasy służą tylko dopasowaniu — nigdy nie są wyświetlane jako nazwa produktu.",
+    "usageTitle": "Używany w {count, plural, one {# przepisie} few {# przepisach} many {# przepisach} other {# przepisach}}",
+    "usageEmpty": "Żaden przepis nie odwołuje się jeszcze do tego produktu.",
+    "usageLoadMore": "Więcej przepisów",
+    "createdAt": "Utworzono {date}"
+  }
 }

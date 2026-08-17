@@ -1,5 +1,69 @@
 {
-  "title": "Foods",
+  "title": "Food database",
+  "summary": "{count, plural, one {# food} other {# foods}}",
+  "filterPlaceholder": "Filter by name…",
+  "stateAll": "All states",
+  "stateComplete": "Complete",
+  "statePartial": "Partial",
+  "stateMissing": "Missing",
+  "unusedOnly": "Unused only",
+  "column": {
+    "name": "Display name",
+    "language": "Language",
+    "state": "Data state",
+    "usage": "Used",
+    "nutrition": "Nutrition"
+  },
+  "usageCount": "{count}×",
+  "hasNutritionYes": "yes",
+  "hasNutritionNo": "no",
+  "renameAria": "Rename {name}",
+  "renameHint": "Enter saves, Esc cancels",
+  "renameFailed": "The rename failed — the change was reverted",
+  "details": "Details",
+  "mergeInto": "Merge into…",
+  "rowMenuLabel": "Actions for {name}",
+  "loading": "Loading foods…",
+  "fetchingMore": "Fetching more…",
+  "loadMore": "Load more",
   "emptyTitle": "The pantry is bare",
-  "empty": "Foods, aliases, and units will show up here as your imports land."
+  "empty": "Foods appear here as your imports land — every import that meets an unseen food adds a row. You can filter, rename, and merge them. Deletion is not offered: merge is the way two foods become one.",
+  "noMatches": "No foods match your filters",
+  "noMatchesHint": "Try clearing the name filter or switching the state facet.",
+  "selection": {
+    "barLabel": "Two foods selected",
+    "review": "Review merge",
+    "swap": "Swap direction",
+    "summary": "“{loser}” will be merged into “{winner}”",
+    "selectRow": "Select {name}"
+  },
+  "pickTarget": {
+    "title": "Choose the food that “{name}” should be merged into",
+    "cancel": "Cancel"
+  },
+  "mergeDialog": {
+    "title": "Merge foods?",
+    "description": "This repoints every recipe that references “{loser}” to “{winner}”. It cannot be undone.",
+    "linesRepointed": "{count, plural, one {# ingredient line will be repointed to “{winner}”} other {# ingredient lines will be repointed to “{winner}”}}",
+    "aliases": "These names become aliases of “{winner}”:",
+    "aliasesHint": "Aliases are match targets only — they are never rendered as the food's name.",
+    "rowDeleted": "“{loser}” will be deleted.",
+    "noAliases": "No new aliases will be created.",
+    "confirm": "Merge foods",
+    "cancel": "Keep both",
+    "confirming": "Merging…",
+    "previewFailed": "This merge cannot be previewed — it was refused by the server"
+  },
+  "mergeSuccess": "Merged into “{name}”",
+  "mergeFailed": "The merge failed",
+  "drawer": {
+    "close": "Close",
+    "aliasesTitle": "Aliases",
+    "aliasesEmpty": "No aliases yet.",
+    "aliasesHint": "Aliases are match targets only — they are never rendered as the food's name.",
+    "usageTitle": "Used in {count, plural, one {# recipe} other {# recipes}}",
+    "usageEmpty": "No recipes reference this food yet.",
+    "usageLoadMore": "Load more recipes",
+    "createdAt": "Created {date}"
+  }
 }

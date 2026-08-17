@@ -83,7 +83,9 @@ describe("foods router contracts", () => {
     expect(exact.items[0]).toMatchObject({
       id: TWAROG,
       displayName: "twaróg",
-      usageCount: 2,
+      // Two lines in the SAME recipe: the count is distinct RECIPES, so the
+      // picker's "used N×" matches foods.usage's deduped list.
+      usageCount: 1,
     });
     expect(exact.items.map((item) => item.id)).toContain(TWAROZEK);
     expect(exact.items.map((item) => item.id)).not.toContain(CEBULA);
@@ -184,6 +186,14 @@ describe("foods router contracts", () => {
       rawText: "twaróg",
       foodId: completeUsed.id,
     });
+    // A second line for the same food in the SAME recipe must NOT bump the
+    // usage count — it counts distinct recipes (raz.26 review finding).
+    await db.insert(schema.ingredientLines).values({
+      recipeId: recipe.id,
+      position: 2,
+      rawText: "more twaróg",
+      foodId: completeUsed.id,
+    });
 
     const ids = async (input: Parameters<typeof caller.foods.list>[0]) =>
       (await caller.foods.list(input)).items.map((item) => item.id);
@@ -197,6 +207,23 @@ describe("foods router contracts", () => {
       completeUnused.id,
     ]);
     expect(await ids({ q: "twar" })).toEqual([completeUsed.id]);
+
+    // The DB screen's nutrition column (raz.26): the facet's boolean is in
+    // the list payload, not just the filter.
+    const nutritionById = new Map(
+      (await caller.foods.list({})).items.map((item) => [
+        item.id,
+        item.hasNutrition,
+      ]),
+    );
+    expect(nutritionById.get(completeUsed.id)).toBe(true);
+    expect(nutritionById.get(partial.id)).toBe(false);
+
+    // Distinct-recipe usage count: two lines, one recipe -> 1.
+    const listed = (await caller.foods.list({})).items.find(
+      (item) => item.id === completeUsed.id,
+    );
+    expect(listed?.usageCount).toBe(1);
 
     await db.insert(schema.foods).values(
       Array.from({ length: 21 }, (_, index) => ({
@@ -361,7 +388,8 @@ describe("food merge contracts", () => {
     expect(merged).toMatchObject({
       id: TWAROG,
       displayName: "twaróg",
-      usageCount: 2,
+      // Both repointed lines live in the SAME recipe -> one distinct recipe.
+      usageCount: 1,
     });
     expect(sorted(merged.aliases)).toEqual(["serek", "twarozek", "twarożek"]);
     expect(

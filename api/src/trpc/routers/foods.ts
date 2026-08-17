@@ -46,9 +46,22 @@ const foodColumns = {
 // to ingredient_lines.id (it HAS an id column), making the count always 0.
 // The cascade's alias subquery only works because food_aliases has no id
 // column; don't rely on that luck here.
+// Recipe count, not line count (raz.26 review): foods.usage dedupes
+// recipes (a recipe referencing the food on TWO lines appears ONCE) and the
+// drawer labels this number "Used in N recipes" — so a distinct recipe_id
+// count is the only honest value for the same slot. The picker's
+// "used N×" reads the same either way.
 const usageCountExpr = sql<number>`(
-  select count(*)::int from ${ingredientLines}
+  select count(distinct "ingredient_lines"."recipe_id")::int
+  from ${ingredientLines}
   where "ingredient_lines"."food_id" = "foods"."id"
+)`;
+
+// The list's has-nutrition column (raz.26): the DB screen renders it now;
+// Phase 3's nutrition editor is what makes it flip from false to true.
+const hasNutritionExpr = sql<boolean>`exists (
+  select 1 from ${foodNutrition}
+  where ${foodNutrition.foodId} = ${foods.id}
 )`;
 
 const languageSchema = z
@@ -200,6 +213,7 @@ export const foodsRouter = t.router({
         .select({
           ...foodColumns,
           usageCount: usageCountExpr,
+          hasNutrition: hasNutritionExpr,
           createdAtText: sql<string>`${foods.createdAt}::text`,
         })
         .from(foods)
@@ -218,6 +232,7 @@ export const foodsRouter = t.router({
             dataState,
             createdAt,
             usageCount,
+            hasNutrition,
           }) => ({
             id,
             displayName,
@@ -225,6 +240,7 @@ export const foodsRouter = t.router({
             dataState,
             createdAt,
             usageCount,
+            hasNutrition,
           }),
         ),
         nextCursor:
@@ -580,8 +596,12 @@ async function foodDetail(
       .from(foodAliases)
       .where(eq(foodAliases.foodId, food.id))
       .orderBy(foodAliases.name),
+    // Distinct recipes, matching the usage list's dedupe (see usageCountExpr).
     ctx.db
-      .select({ count: sql<number>`count(*)::int` })
+      .select({
+        count:
+          sql<number>`count(distinct "ingredient_lines"."recipe_id")::int`,
+      })
       .from(ingredientLines)
       .where(eq(ingredientLines.foodId, food.id)),
   ]);
