@@ -1,23 +1,25 @@
 import multipart from "@fastify/multipart";
 import { eq } from "drizzle-orm";
-import { fileTypeFromBuffer } from "file-type";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { db } from "../db/client.js";
 import { blobs } from "../db/schema/index.js";
 import { createCaptureJob } from "../domain/capture/ingest.js";
-import { advance } from "../domain/jobs/state.js";
 import { resolveIdentity } from "../domain/auth/identity.js";
-import { AppError } from "../errors.js";
-import { IMPORT_ERROR_KEYS } from "../jobs/retry.js";
 import type { BlobRange, BlobStore } from "../storage/blob-store.js";
+import {
+  ALLOWED_MIME,
+  createUploadJob,
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_FILES,
+} from "../domain/capture/upload.js";
 
 /**
  * Blob HTTP routes (raz.11). Plain Fastify, NOT tRPC — tRPC is bad at bytes
  * (TECH_DESIGN T5). All three routes authorise with the shared identity
  * resolution (session cookie or capture-scoped API token).
  *
- *   POST /api/upload        multipart (≤25 MB per file, up to 5 files),
+ *   POST /api/upload        multipart (≤25 MB per file, up to 4 files),
  *                           magic-byte-validated. Default uploads create ONE
  *                           import_jobs row; `?purpose=recipe-image` stores
  *                           image blobs only and returns { blobIds }.
@@ -41,6 +43,10 @@ import type { BlobRange, BlobStore } from "../storage/blob-store.js";
  * (file-type) — a .exe renamed to .jpg is rejected. The client filename is
  * stored on import_jobs.input_ref for DISPLAY ONLY and must be escaped in
  * the UI; it is never used for content decisions.
+ *
+ * The validate/store/job-creation core lives in domain/capture/upload.ts
+ * (createUploadJob) and is shared verbatim with the PWA share target
+ * (http/share.ts, 2dn.15).
  */
 
 export interface BlobRoutesOptions {
@@ -48,24 +54,6 @@ export interface BlobRoutesOptions {
   /** Override the ingest write (test seam; defaults to createCaptureJob). */
   createJob?: typeof createCaptureJob;
 }
-
-const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-
-/** How many photos one upload request may carry (2dn.10). Equal to the
- * vision step's VISION_MAX_IMAGES (2dn.9): a batch the pipeline can never
- * process is rejected HERE with a 413 the caller can show, instead of
- * accepting it (201 + stored blobs) and failing the job seconds later — a
- * stale SPA build or the share-target extension would otherwise write
- * blobs to permanent storage for a job that is doomed by construction. */
-const MAX_UPLOAD_FILES = 4;
-
-const ALLOWED_MIME = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/heic",
-  "video/mp4",
-]);
 
 // Shared with the fetch step's image download (2dn.2 step 5): the worker
 // path must honour the same size/mime limits as the upload route.
@@ -107,81 +95,7 @@ export async function blobRoutes(
         mime: part.mimetype.toLowerCase(),
       });
     }
-    if (parts.length === 0) {
-      return reply
-        .code(400)
-        .send({ error: "multipart file field 'file' is required" });
-    }
 
-    const validated: { buf: Buffer; filename: string; mime: string }[] = [];
-    let hasVideo = false;
-    let hasImage = false;
-    for (const part of parts) {
-      if (part.buf.length === 0) {
-        return reply.code(400).send({ error: "empty file" });
-      }
-
-      if (!ALLOWED_MIME.has(part.mime)) {
-        return reply
-          .code(400)
-          .send({ error: `unsupported content type: ${part.mime}` });
-      }
-
-      // Sanity: reject a declared type the bytes don't back. Never trust the
-      // client filename — input_ref is display-only.
-      const sniffed = await fileTypeFromBuffer(part.buf);
-      if (sniffed === undefined || sniffed.mime !== part.mime) {
-        return reply
-          .code(400)
-          .send({ error: "file content does not match declared content type" });
-      }
-      validated.push(part);
-      if (part.mime.startsWith("video/")) hasVideo = true;
-      else hasImage = true;
-    }
-
-    // A mixed image+video request is refused BEFORE anything is stored: the
-    // whole job would fail fast as video (2dn.1 semantics), stranding every
-    // valid image blob on a permanently-dead row with no cleanup path. An
-    // all-video request keeps the accepted-and-stored fail-fast behaviour
-    // (the blobs survive for when video import lands); only the mix is
-    // destructive, and only the mix is refused.
-    if (hasVideo && hasImage) {
-      return reply
-        .code(400)
-        .send({ error: "cannot mix video and image files in one upload" });
-    }
-    if (isRecipeImageUpload && hasVideo) {
-      return reply
-        .code(400)
-        .send({ error: "recipe image uploads must contain images only" });
-    }
-
-    // Store all blobs, then create ONE job carrying them all (in order).
-    // The blobs are content-addressed: re-uploads dedupe to the same row
-    // (findOrCreateBlobRow owns the concurrent-identical-bytes race). The
-    // writes are independent, so they run in parallel — Promise.all keeps
-    // the result order aligned with the parts, which is what position 0..N
-    // in import_job_blobs means.
-    const stored: { blobId: string; sha256: string; inputKind: string }[] =
-      await Promise.all(
-        validated.map(async ({ buf, mime }) => {
-          const { id: blobId, sha256 } = await store.put(buf, mime);
-          return {
-            blobId,
-            sha256,
-            inputKind: mime.startsWith("video/") ? "video" : "image",
-          };
-        }),
-      );
-
-    if (isRecipeImageUpload) {
-      return reply
-        .code(201)
-        .send({ blobIds: stored.map(({ blobId }) => blobId) });
-    }
-
-    const createJob = options.createJob ?? createCaptureJob;
     // The capture translate toggle (DESIGN §3, 2dn.10) rides the query
     // string — the multipart body is file parts only, and a mixed
     // field/file body would stall the files() iterator. Absent => true
@@ -191,59 +105,35 @@ export async function blobRoutes(
       (req.query as Record<string, unknown>)["translate"] ?? "1",
     ).toLowerCase();
     const translate = !["0", "false", "no", "off"].includes(rawTranslate);
-    let importJobId: string;
-    try {
-      importJobId = await db.transaction(async (tx) => {
-        const inputKind = stored.some((s) => s.inputKind === "video")
-          ? "video"
-          : "image";
-        const id = await createJob(tx, {
-          userId: user.id,
-          inputKind,
-          // Display only — the first photo's name stands for the batch.
-          inputRef: validated[0].filename,
-          blobId: stored[0].blobId,
-          blobs: stored.map((s) => s.blobId),
-          translate,
-          // image -> the vision_extract task (vision transcription, 2dn.9);
-          // video -> no task: the row is failed immediately below instead.
-          step: inputKind === "video" ? null : "vision_extract",
-        });
-        if (inputKind === "video") {
-          // Fail fast IN the same transaction: the row is created and marked
-          // failed together, so the inbox can never show a queued video job.
-          await advance(tx, id, {
-            status: "failed",
-            error: JSON.stringify({
-              key: IMPORT_ERROR_KEYS.videoUnavailable,
-              text: "Video import is not available yet.",
-            }),
-          });
-        }
-        return id;
-      });
-    } catch (err) {
-      // The defensive "insert returned no row" guard in the ingest write:
-      // keep the curated 500 body (as the pre-refactor upload route sent)
-      // instead of letting an AppError hit Fastify's default error handler.
-      if (err instanceof AppError && err.appCode === "INTERNAL") {
-        return reply.code(500).send({ error: "failed to create import job" });
-      }
-      throw err;
+
+    const result = await createUploadJob({
+      store,
+      userId: user.id,
+      parts,
+      translate,
+      mode: isRecipeImageUpload ? "recipe-image" : "capture",
+      createJob: options.createJob,
+    });
+    if (!result.ok) {
+      return reply.code(result.status).send({ error: result.error });
+    }
+
+    if (result.kind === "recipe-image") {
+      return reply
+        .code(201)
+        .send({ blobIds: result.stored.map(({ blobId }) => blobId) });
     }
 
     req.log.info(
       {
-        importJobId,
-        count: stored.length,
-        sha256s: stored.map((s) => s.sha256),
-        inputKind: stored.some((s) => s.inputKind === "video")
-          ? "video"
-          : "image",
+        importJobId: result.importJobId,
+        count: result.stored.length,
+        sha256s: result.stored.map((s) => s.sha256),
+        inputKind: result.inputKind,
       },
       "upload stored",
     );
-    return reply.code(201).send({ importJobId });
+    return reply.code(201).send({ importJobId: result.importJobId });
   });
 
   app.get<{ Params: { id: string } }>("/api/blobs/:id", async (req, reply) => {

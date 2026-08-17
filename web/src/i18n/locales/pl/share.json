@@ -1,0 +1,16 @@
+{
+  "ackTitle": "Zapisuję przepis",
+  "ackDescription": "Twój przepis jest w drodze — pojawi się w skrzynce do sprawdzenia.",
+  "openInbox": "Otwórz skrzynkę",
+  "backHome": "Wróć do aplikacji",
+  "errorTitle": "Nie udało się zapisać",
+  "errors": {
+    "no-input": "Nie było czego zaimportować — udostępnij link, tekst lub zdjęcia.",
+    "unsupported": "Tej treści nie da się zaimportować. Udostępnij link, tekst lub zdjęcia.",
+    "too-many": "Za dużo zdjęć — maksymalnie 4 na jedno udostępnienie.",
+    "too-large": "Zdjęcie jest za duże — maksymalnie 25 MB na zdjęcie.",
+    "network": "Brak połączenia — udostępnienie dotarło do aplikacji, ale nie dało się go zapisać. Spróbuj ponownie online.",
+    "server": "Serwer nie mógł zapisać udostępnienia. Spróbuj ponownie za chwilę."
+  },
+  "installNote": "Udostępnianie z systemu działa dopiero po zainstalowaniu aplikacji — a iOS Safari w ogóle go nie obsługuje. Szczegóły w Ustawieniach."
+}

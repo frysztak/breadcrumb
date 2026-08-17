@@ -9,5 +9,9 @@
     "main": "Main",
     "instance": "Instance"
   },
-  "unreadCount": "{count, plural, one {# unread notification} other {# unread notifications}}"
+  "unreadCount": "{count, plural, one {# unread notification} other {# unread notifications}}",
+  "offline": "You're offline — the shell is available, but recipe data needs a connection.",
+  "updateAvailable": "New version available",
+  "updateHint": "A new version is ready — reload to get it.",
+  "reload": "Reload"
 }

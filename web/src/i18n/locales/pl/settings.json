@@ -26,5 +26,16 @@
     "en": "Angielski",
     "pl": "Polski"
   },
-  "saved": "Zapisano"
+  "saved": "Zapisano",
+  "install": "Instalacja i udostępnianie",
+  "installHint": "Udostępnianie z systemu i powłoka offline działają dopiero po zainstalowaniu aplikacji.",
+  "installButton": "Zainstaluj Breadcrumb",
+  "installChromiumHint": "Jeśli przycisk się nie pojawia, zainstaluj z menu przeglądarki (⋮ → Zainstaluj aplikację / Dodaj do ekranu głównego).",
+  "shareTarget": "Udostępnianie z systemu",
+  "shareTargetHint": "Po zainstalowaniu Breadcrumb pojawia się w systemowym arkuszu udostępniania — dla linków, tekstu i zdjęć.",
+  "shareTargetIos": "iOS Safari nie obsługuje Web Share Target. Na iOS zapisuj przez otwarcie aplikacji i dodanie zdjęcia — albo przez rozszerzenie przeglądarki.",
+  "offlineShell": "Powłoka offline",
+  "offlineShellHint": "Zainstalowana aplikacja otwiera się bez połączenia, ale dane przepisów w fazie 1 wymagają sieci.",
+  "installed": "Zainstalowano",
+  "installedHint": "Breadcrumb jest zainstalowany — udostępnianie z systemu i powłoka offline są aktywne."
 }

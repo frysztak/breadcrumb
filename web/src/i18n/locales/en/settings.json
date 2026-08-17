@@ -26,5 +26,16 @@
     "en": "English",
     "pl": "Polish"
   },
-  "saved": "Saved"
+  "saved": "Saved",
+  "install": "Install & share",
+  "installHint": "The OS share target and offline shell only exist once the app is installed.",
+  "installButton": "Install Breadcrumb",
+  "installChromiumHint": "If the button isn't shown, install from the browser menu (⋮ → Install app / Add to Home screen).",
+  "shareTarget": "OS share target",
+  "shareTargetHint": "Once installed, Breadcrumb appears in the system share sheet for links, text and photos.",
+  "shareTargetIos": "iOS Safari does not implement Web Share Target. On iOS, capture by opening the app and adding a photo — or with the browser extension.",
+  "offlineShell": "Offline shell",
+  "offlineShellHint": "The installed app opens without a connection, but recipe data is online-only in Phase 1.",
+  "installed": "Installed",
+  "installedHint": "Breadcrumb is installed — the share target and offline shell are active."
 }

@@ -14,7 +14,12 @@ import { queryClient } from "@/shared/lib/query-client";
 // detection) before the first render — the shell and features translate
 // through this instance (breadcrumb-raz.25).
 import "./i18n";
+// Side effect: capture Chromium's beforeinstallprompt (2dn.15) — the event
+// fires once per load and must be parked before the settings screen reads it.
+import { initInstallPrompt } from "@/features/pwa/install-prompt";
 import "./styles/app.css";
+
+initInstallPrompt();
 
 const router = createRouter({
   routeTree,

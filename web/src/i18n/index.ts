@@ -19,6 +19,7 @@ import enLibrary from "./locales/en/library.json";
 import enRecipe from "./locales/en/recipe.json";
 import enReview from "./locales/en/review.json";
 import enSettings from "./locales/en/settings.json";
+import enShare from "./locales/en/share.json";
 import plAdmin from "./locales/pl/admin.json";
 import plAuth from "./locales/pl/auth.json";
 import plCapture from "./locales/pl/capture.json";
@@ -30,6 +31,7 @@ import plLibrary from "./locales/pl/library.json";
 import plRecipe from "./locales/pl/recipe.json";
 import plReview from "./locales/pl/review.json";
 import plSettings from "./locales/pl/settings.json";
+import plShare from "./locales/pl/share.json";
 
 /**
  * UI language catalogue (breadcrumb-raz.25, DESIGN §7) — single source of
@@ -56,6 +58,7 @@ export const NAMESPACES = [
   "foods",
   "collections",
   "settings",
+  "share",
   "admin",
 ] as const;
 
@@ -103,6 +106,7 @@ void i18n
         foods: enFoods,
         collections: enCollections,
         settings: enSettings,
+        share: enShare,
         admin: enAdmin,
       },
       pl: {
@@ -116,6 +120,7 @@ void i18n
         foods: plFoods,
         collections: plCollections,
         settings: plSettings,
+        share: plShare,
         admin: plAdmin,
       },
     },

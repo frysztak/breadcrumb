@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "default_translate" boolean DEFAULT true NOT NULL;

@@ -32,6 +32,7 @@ import {
 } from "@/shared/components/ui/sidebar";
 import { TopBar } from "@/shared/components/top-bar";
 import { Wordmark } from "@/shared/components/logo";
+import { OfflineBanner } from "@/features/pwa/offline-banner";
 
 function NavEntry({ item, badgeCount }: { item: NavItem; badgeCount: number }) {
   const { t } = useTranslation();
@@ -186,6 +187,9 @@ export function AppShell() {
       <SidebarNav />
       <SidebarInset>
         <TopBar />
+        {/* Honest offline notice (2dn.15): the precached shell renders, but
+            recipe data is online-only in Phase 1 — say so. */}
+        <OfflineBanner />
         {/* SidebarInset already renders <main> — a second <main> would be
             duplicate landmarks for screen readers. */}
         <div className="flex-1 overflow-y-auto">

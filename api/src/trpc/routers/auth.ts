@@ -144,4 +144,24 @@ export const authRouter = t.router({
       }
       return toPublicUser(updated);
     }),
+
+  /**
+   * Persists the sticky capture translate default (DESIGN §3, 2dn.15): the
+   * capture screen's toggle is mirrored to the user row so the OS share
+   * target — which has no toggle of its own — reads the same preference
+   * server-side. Returns the updated user (same contract as setUiLanguage).
+   */
+  setDefaultTranslate: protectedProcedure
+    .input(z.object({ translate: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const [updated] = await db
+        .update(users)
+        .set({ defaultTranslate: input.translate })
+        .where(eq(users.id, ctx.user.id))
+        .returning();
+      if (updated === undefined) {
+        throw new AppError("NOT_FOUND", "user not found");
+      }
+      return toPublicUser(updated);
+    }),
 });

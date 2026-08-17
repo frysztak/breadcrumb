@@ -10,6 +10,9 @@ export interface PublicUser {
   email: string;
   displayName: string;
   uiLanguage: string;
+  /** Sticky capture translate default (DESIGN §3) — the OS share target
+   * reads it server-side (POST /share has no toggle of its own). */
+  defaultTranslate: boolean;
   unitPref: "metric" | "imperial";
   role: "admin" | "user";
   /** ISO 8601 — the wire serializes Date to string; the type tells the truth
@@ -24,6 +27,7 @@ export function toPublicUser(user: User): PublicUser {
     email: user.email,
     displayName: user.displayName,
     uiLanguage: user.uiLanguage,
+    defaultTranslate: user.defaultTranslate,
     unitPref: user.unitPref,
     role: user.role,
     createdAt: user.createdAt.toISOString(),

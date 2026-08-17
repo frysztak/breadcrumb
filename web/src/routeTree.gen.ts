@@ -20,6 +20,7 @@ import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppLibraryRouteImport } from './routes/_app/library'
 import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as ShareAckRouteImport } from './routes/share.ack'
 import { Route as AppRecipesRecipeIdRouteImport } from './routes/_app/recipes.$recipeId'
 import { Route as AppRecipesNewRouteImport } from './routes/_app/recipes.new'
 import { Route as AppReviewJobIdRouteImport } from './routes/_app/review.$jobId'
@@ -80,6 +81,11 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
+const ShareAckRoute = ShareAckRouteImport.update({
+  id: '/share/ack',
+  path: '/share/ack',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppRecipesRecipeIdRoute = AppRecipesRecipeIdRouteImport.update({
   id: '/recipes/$recipeId',
   path: '/recipes/$recipeId',
@@ -117,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/library': typeof AppLibraryRoute
   '/notifications': typeof AppNotificationsRoute
   '/settings': typeof AppSettingsRoute
+  '/share/ack': typeof ShareAckRoute
   '/recipes/$recipeId': typeof AppRecipesRecipeIdRouteWithChildren
   '/recipes/new': typeof AppRecipesNewRoute
   '/review/$jobId': typeof AppReviewJobIdRoute
@@ -134,6 +141,7 @@ export interface FileRoutesByTo {
   '/library': typeof AppLibraryRoute
   '/notifications': typeof AppNotificationsRoute
   '/settings': typeof AppSettingsRoute
+  '/share/ack': typeof ShareAckRoute
   '/recipes/new': typeof AppRecipesNewRoute
   '/review/$jobId': typeof AppReviewJobIdRoute
   '/recipes/$recipeId/edit': typeof AppRecipesRecipeIdEditRoute
@@ -152,6 +160,7 @@ export interface FileRoutesById {
   '/_app/library': typeof AppLibraryRoute
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/share/ack': typeof ShareAckRoute
   '/_app/recipes/$recipeId': typeof AppRecipesRecipeIdRouteWithChildren
   '/_app/recipes/new': typeof AppRecipesNewRoute
   '/_app/review/$jobId': typeof AppReviewJobIdRoute
@@ -171,6 +180,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/notifications'
     | '/settings'
+    | '/share/ack'
     | '/recipes/$recipeId'
     | '/recipes/new'
     | '/review/$jobId'
@@ -188,6 +198,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/notifications'
     | '/settings'
+    | '/share/ack'
     | '/recipes/new'
     | '/review/$jobId'
     | '/recipes/$recipeId/edit'
@@ -205,6 +216,7 @@ export interface FileRouteTypes {
     | '/_app/library'
     | '/_app/notifications'
     | '/_app/settings'
+    | '/share/ack'
     | '/_app/recipes/$recipeId'
     | '/_app/recipes/new'
     | '/_app/review/$jobId'
@@ -216,6 +228,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
+  ShareAckRoute: typeof ShareAckRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -296,6 +309,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/share/ack': {
+      id: '/share/ack'
+      path: '/share/ack'
+      fullPath: '/share/ack'
+      preLoaderRoute: typeof ShareAckRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/recipes/$recipeId': {
       id: '/_app/recipes/$recipeId'
@@ -382,6 +402,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
+  ShareAckRoute: ShareAckRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

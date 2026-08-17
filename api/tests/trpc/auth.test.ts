@@ -280,4 +280,33 @@ describe("auth over HTTP", () => {
     );
     expect(errorOf(unsupported).data.code).toBe("BAD_REQUEST");
   });
+
+  it("persists the sticky translate default for the share target", async () => {
+    await insertUser("translate@example.com", PASSWORD);
+    const { cookie: session } = await login("translate@example.com", PASSWORD);
+    // Default ON (DESIGN §3).
+    expect(
+      ((await me(session!)).json() as OkBody<{ defaultTranslate: boolean }>)
+        .result.data.defaultTranslate,
+    ).toBe(true);
+    const changed = await trpc(
+      "auth.setDefaultTranslate",
+      { translate: false },
+      session!,
+    );
+    expect(
+      (changed.json() as OkBody<{ defaultTranslate: boolean }>).result.data
+        .defaultTranslate,
+    ).toBe(false);
+    expect(
+      ((await me(session!)).json() as OkBody<{ defaultTranslate: boolean }>)
+        .result.data.defaultTranslate,
+    ).toBe(false);
+    const invalid = await trpc(
+      "auth.setDefaultTranslate",
+      { translate: "no" },
+      session!,
+    );
+    expect(errorOf(invalid).data.code).toBe("BAD_REQUEST");
+  });
 });

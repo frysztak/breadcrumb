@@ -17,6 +17,7 @@ import { createContext } from "./context.js";
 import { runMigrations } from "./db/migrate.js";
 import { pool } from "./db/client.js";
 import { blobRoutes } from "./http/blobs.js";
+import { shareRoutes } from "./http/share.js";
 import { startListenBridge } from "./notifications/bus.js";
 import { cleanupExpiredSessions } from "./domain/auth/sessions.js";
 import { logger } from "./logger.js";
@@ -106,6 +107,11 @@ await app.register(fastifyTRPCPlugin, {
 // The plugin registers @fastify/multipart in its own scope with the 25 MB
 // per-file limit, so the whole app is not constrained.
 await app.register(blobRoutes, { store: await blobStore });
+
+// PWA share target (2dn.15): POST /share (multipart) — files, url or text —
+// creates an import job and 303s to /share/ack. Registered before the dev
+// proxy so the static route wins over the catch-all in every mode.
+await app.register(shareRoutes, { store: await blobStore });
 
 if (isDev) {
   // Dev serving (T11): everything that is not API traffic proxies to Vite

@@ -43,6 +43,18 @@ export function CapturePage() {
     api.settings.capabilities.queryOptions(),
   );
 
+  // Mirror the sticky toggle to the user row (auth.setDefaultTranslate) so
+  // the OS share target — no toggle of its own — applies the same default
+  // server-side (2dn.15, UI_DESIGN §8.2). Fire-and-forget: localStorage is
+  // the instant local state, the row is the cross-device source of truth.
+  const setDefaultTranslate = useMutation(
+    api.auth.setDefaultTranslate.mutationOptions(),
+  );
+  const onTranslateChange = (next: boolean) => {
+    setTranslate(next);
+    setDefaultTranslate.mutate({ translate: next });
+  };
+
   const queuedToast = (title: string) => {
     toast.add({
       type: "success",
@@ -104,7 +116,7 @@ export function CapturePage() {
     <CaptureScreen
       capabilities={capabilities as CaptureCapabilities | undefined}
       translate={translate}
-      onTranslateChange={setTranslate}
+      onTranslateChange={onTranslateChange}
       onQueueUrl={async (url) => {
         try {
           await queueUrl.mutateAsync({ url, translate });

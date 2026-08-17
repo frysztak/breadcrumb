@@ -1,0 +1,16 @@
+{
+  "ackTitle": "Saving your recipe",
+  "ackDescription": "Your recipe is on its way — it will appear in the inbox for review.",
+  "openInbox": "Open inbox",
+  "backHome": "Back to the app",
+  "errorTitle": "This share couldn't be saved",
+  "errors": {
+    "no-input": "There was nothing to import — share a link, text or photos.",
+    "unsupported": "This content can't be imported. Share a link, text or photos.",
+    "too-many": "Too many photos — up to 4 per share.",
+    "too-large": "The photo is too large — up to 25 MB per photo.",
+    "network": "No connection — the share reached the app but couldn't be saved. Try again online.",
+    "server": "The server couldn't save this share. Try again in a moment."
+  },
+  "installNote": "The share target only works once the app is installed — and iOS Safari doesn't support it at all. See Settings for details."
+}

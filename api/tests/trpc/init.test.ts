@@ -22,6 +22,7 @@ const context = (role?: "user" | "admin"): Context => ({
           passwordHash: "x",
           displayName: "U",
           uiLanguage: "en",
+          defaultTranslate: true,
           unitPref: "metric",
           role,
           disabledAt: null,

@@ -23,6 +23,11 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
 import { Separator } from "@/shared/components/ui/separator";
+import {
+  useInstallPromptStore,
+} from "@/features/pwa/install-prompt";
+import { toast } from "@/shared/components/ui/toast";
+import { Download } from "lucide-react";
 
 /** Each language in its own native name — never translated (convention,
  * DESIGN §7). Mirrors UI_LANGUAGES order. */
@@ -213,6 +218,79 @@ export function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <Separator className="my-6" />
+      {/* Install & share (breadcrumb-2dn.15): the OS share target only
+          exists once INSTALLED, so installation is functional, not cosmetic
+          (UI_DESIGN §8.3) — and iOS Safari does not implement Web Share
+          Target at all, which is a platform hole the design does NOT route
+          around; it is stated here so nobody re-discovers it in testing. */}
+      <InstallShareCard />
     </div>
+  );
+}
+
+function InstallShareCard() {
+  const { t } = useTranslation();
+  const { canInstall, installed, promptInstall } = useInstallPromptStore();
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("settings:install")}</CardTitle>
+        <CardDescription>{t("settings:installHint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-x-8 gap-y-3 text-sm">
+        {canInstall ? (
+          <Button
+            className="w-full sm:w-fit"
+            onClick={() => {
+              void promptInstall().then((accepted) => {
+                if (accepted) {
+                  toast.add({
+                    type: "success",
+                    title: t("settings:installed"),
+                  });
+                }
+              });
+            }}
+          >
+            <Download data-icon="inline-start" />
+            {t("settings:installButton")}
+          </Button>
+        ) : installed ? (
+          <p className="text-xs text-muted-foreground">
+            {t("settings:installedHint")}
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {t("settings:installChromiumHint")}
+          </p>
+        )}
+        <div className="flex flex-col gap-0.5 py-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-muted-foreground">
+              {t("settings:shareTarget")}
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("settings:shareTargetHint")}
+          </p>
+          <p className="text-xs text-(--crumb-300)">
+            {t("settings:shareTargetIos")}
+          </p>
+        </div>
+        <div className="flex flex-col gap-0.5 py-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-muted-foreground">
+              {t("settings:offlineShell")}
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("settings:offlineShellHint")}
+          </p>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

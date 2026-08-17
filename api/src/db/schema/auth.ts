@@ -2,7 +2,7 @@
 // SQL sketch one-to-one. Session/API tokens are stored as SHA-256 hex of the
 // opaque token, never the token itself (T11 Auth). Registration is
 // admin-creates-users, so there is no signup path or unverified state.
-import { index, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { pgTable } from "drizzle-orm/pg-core";
 
 import { citext } from "../types.js";
@@ -17,6 +17,10 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   uiLanguage: text("ui_language").notNull().default("en"),
+  // Sticky capture translate preference (DESIGN §3, UI_DESIGN §8.2): the
+  // OS share target has no toggle of its own, so POST /share reads the
+  // per-user default set from the capture screen.
+  defaultTranslate: boolean("default_translate").notNull().default(true),
   unitPref: unitPref("unit_pref").notNull().default("metric"),
   role: userRole("role").notNull().default("user"),
   disabledAt: timestamp("disabled_at", { withTimezone: true }),

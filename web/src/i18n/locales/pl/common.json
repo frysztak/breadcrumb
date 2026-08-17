@@ -9,5 +9,9 @@
     "main": "Główne",
     "instance": "Instancja"
   },
-  "unreadCount": "{count, plural, one {# nieprzeczytane powiadomienie} few {# nieprzeczytane powiadomienia} many {# nieprzeczytanych powiadomień} other {# nieprzeczytanych powiadomień}}"
+  "unreadCount": "{count, plural, one {# nieprzeczytane powiadomienie} few {# nieprzeczytane powiadomienia} many {# nieprzeczytanych powiadomień} other {# nieprzeczytanych powiadomień}}",
+  "offline": "Brak połączenia — powłoka aplikacji jest dostępna, ale dane przepisów wymagają sieci.",
+  "updateAvailable": "Dostępna nowa wersja",
+  "updateHint": "Nowa wersja jest gotowa — przeładuj, aby ją włączyć.",
+  "reload": "Przeładuj"
 }

@@ -15,6 +15,7 @@ import {
 } from "@/shared/components/ui/card";
 import { Toaster } from "@/shared/components/ui/toast";
 import { TooltipProvider } from "@/shared/components/ui/tooltip";
+import { PwaUpdate } from "@/features/pwa/update-toast";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -31,6 +32,10 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 function RootComponent() {
   return (
     <TooltipProvider>
+      {/* PWA update toast (2dn.15): registers the SW once, prompts on
+          new deploys. Lives at the root so every route — including the
+          signed-out /login and /share/ack — gets updates. */}
+      <PwaUpdate />
       <Outlet />
       <Toaster />
     </TooltipProvider>
