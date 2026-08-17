@@ -569,43 +569,48 @@ export async function matchFoodsBatched(
   items: BatchedMatchItem[],
   opts: MatchFoodsBatchedOptions,
 ): Promise<BatchedMatchResult[]> {
-  const phase1: Array<BatchedMatchResult | AmbiguousLine | SuggestionLine> =
-    await Promise.all(
-    items.map(async (item) => {
-      const det = await matchFoodDeterministic({
-        tx: opts.tx,
-        rawFoodString: item.rawFoodString,
-        recipeLanguage: opts.recipeLanguage,
-        userId: opts.userId,
-        jobId: opts.jobId,
-        provider: opts.provider,
-        embedInput: opts.embedInput,
-        embeddingsEnabled: opts.embeddingsEnabled,
-      });
-      if (det.foodId !== null) {
-        return {
-          key: item.key,
-          result: mergedResult(
-            det.foodId,
-            det.via as "exact" | "alias" | "trigram" | "vector",
-          ),
-          candidateFoodIds: null,
-          candidateFoodNames: null,
-        };
-      }
-      // No near candidates: nothing to adjudicate — the line enters the
-      // batch for NAME SUGGESTIONS only (breadcrumb-81n): the model proposes
-      // canonical names, the human decides (never auto-attach/auto-create).
-      if (det.candidates.length === 0) {
-        return { key: item.key, rawFoodString: item.rawFoodString };
-      }
-      return {
+  const phase1: Array<BatchedMatchResult | AmbiguousLine | SuggestionLine> = [];
+  // The deterministic half runs SEQUENTIALLY: the caller's tx is ONE
+  // node-pg client, so a Promise.all here never ran queries in parallel —
+  // it only made node-pg queue overlapping calls on that client, the pg@8
+  // deprecation (removed in pg@9). The batching guarantee of this function
+  // is the ONE LLM call in phase 2, which is unchanged.
+  for (const item of items) {
+    const det = await matchFoodDeterministic({
+      tx: opts.tx,
+      rawFoodString: item.rawFoodString,
+      recipeLanguage: opts.recipeLanguage,
+      userId: opts.userId,
+      jobId: opts.jobId,
+      provider: opts.provider,
+      embedInput: opts.embedInput,
+      embeddingsEnabled: opts.embeddingsEnabled,
+    });
+    if (det.foodId !== null) {
+      phase1.push({
         key: item.key,
-        rawFoodString: item.rawFoodString,
-        candidates: det.candidates,
-      };
-    }),
-  );
+        result: mergedResult(
+          det.foodId,
+          det.via as "exact" | "alias" | "trigram" | "vector",
+        ),
+        candidateFoodIds: null,
+        candidateFoodNames: null,
+      });
+      continue;
+    }
+    // No near candidates: nothing to adjudicate — the line enters the
+    // batch for NAME SUGGESTIONS only (breadcrumb-81n): the model proposes
+    // canonical names, the human decides (never auto-attach/auto-create).
+    if (det.candidates.length === 0) {
+      phase1.push({ key: item.key, rawFoodString: item.rawFoodString });
+      continue;
+    }
+    phase1.push({
+      key: item.key,
+      rawFoodString: item.rawFoodString,
+      candidates: det.candidates,
+    });
+  }
 
   const resolved = phase1.filter(
     (entry): entry is BatchedMatchResult => "result" in entry,
