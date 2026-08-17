@@ -73,6 +73,8 @@
     "pageNoRecipe": "The page does not contain a recognisable recipe.",
     "pageTooLarge": "The page is too large to import.",
     "addressNotAllowed": "This address is not allowed.",
-    "parseMismatch": "The ingredient parser returned the wrong number of lines (expected {expected}). You can retry the import from the inbox."
+    "parseMismatch": "The ingredient parser returned the wrong number of lines (expected {expected}). You can retry the import from the inbox.",
+    "translateMismatch": "The translator could not produce a faithful translation. You can retry the import from the inbox.",
+    "translateRace": "The recipe was changed while it was being translated. You can retry the import from the inbox."
   }
 }

@@ -6,6 +6,7 @@ import "./food-canonicalise.js";
 import "./fetch.js";
 import "./structure.js";
 import "./vision-extract.js";
+import "./translate.js";
 import "./parse-ingredients.js";
 import "./match-foods.js";
 import "./suggest-tags.js";

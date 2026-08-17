@@ -4,7 +4,7 @@ import { config } from "../config.js";
 import { AppError } from "../errors.js";
 import { OpenAIProvider, type AiProvider } from "./provider.js";
 
-export type AiTask = "extraction" | "vision" | "cheap";
+export type AiTask = "extraction" | "vision" | "cheap" | "translate";
 
 type ModelConfigKey = "MODEL_EXTRACTION" | "MODEL_VISION" | "MODEL_CHEAP";
 
@@ -12,6 +12,9 @@ const CONFIG_KEY_BY_TASK: Record<AiTask, ModelConfigKey> = {
   extraction: "MODEL_EXTRACTION",
   vision: "MODEL_VISION",
   cheap: "MODEL_CHEAP",
+  // Translation is a full-quality pipeline call (translate step, 2dn.5) — the
+  // extraction-class model, with no separate config knob.
+  translate: "MODEL_EXTRACTION",
 };
 
 export function modelFor(task: AiTask): string {

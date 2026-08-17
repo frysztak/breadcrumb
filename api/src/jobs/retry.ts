@@ -141,6 +141,13 @@ export const IMPORT_ERROR_KEYS = {
   /** The parse_ingredients step (2dn.6): the batch count slipped after the
    * repair retry — the user must retry the import. */
   parseMismatch: "inbox:error.parseMismatch",
+  /** The translate step (2dn.5): the batch count slipped or quantities
+   * changed after the repair retry — nothing was written; the user must
+   * retry the import. */
+  translateMismatch: "inbox:error.translateMismatch",
+  /** The translate step (2dn.5): the recipe row was edited while the model
+   * call was in flight — the translation was discarded, not merged. */
+  translateRace: "inbox:error.translateRace",
 } as const;
 
 /** English prose for each catalogue key — logs and non-UI surfaces only.
@@ -186,6 +193,10 @@ const IMPORT_ERROR_TEXT: Record<
   [IMPORT_ERROR_KEYS.addressNotAllowed]: "This address is not allowed.",
   [IMPORT_ERROR_KEYS.parseMismatch]:
     "The ingredient parser returned the wrong number of lines (expected {expected}). You can retry the import from the inbox.",
+  [IMPORT_ERROR_KEYS.translateMismatch]:
+    "The translator could not produce a faithful translation. You can retry the import from the inbox.",
+  [IMPORT_ERROR_KEYS.translateRace]:
+    "The recipe was changed while it was being translated. You can retry the import from the inbox.",
 };
 
 /**

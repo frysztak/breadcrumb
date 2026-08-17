@@ -138,6 +138,10 @@ describe("worker pipeline contracts", () => {
           readerText: "bigos",
           recipeId: recipe.id,
           step: "translate",
+          // The real translate step (2dn.5) would call a model for this job
+          // (translate defaults to true, recipe language is null); this test
+          // exercises chaining machinery only, so take the skip path.
+          translate: false,
         })
         .returning();
       await jobs.enqueue(tx, "imports.translate", { importJobId: created.id });

@@ -84,6 +84,7 @@ for (const step of PIPELINE_STEPS) {
     step === "fetch" ||
     step === "structure" ||
     step === "vision_extract" ||
+    step === "translate" ||
     step === "parse_ingredients" ||
     step === "match_foods" ||
     step === "suggest_tags" ||

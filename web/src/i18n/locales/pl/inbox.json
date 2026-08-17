@@ -73,6 +73,8 @@
     "pageNoRecipe": "Strona nie zawiera rozpoznawalnego przepisu.",
     "pageTooLarge": "Strona jest zbyt duża, aby ją zaimportować.",
     "addressNotAllowed": "Ten adres jest niedozwolony.",
-    "parseMismatch": "Parser składników zwrócił złą liczbę pozycji (oczekiwano {expected}). Możesz ponowić import ze skrzynki."
+    "parseMismatch": "Parser składników zwrócił złą liczbę pozycji (oczekiwano {expected}). Możesz ponowić import ze skrzynki.",
+    "translateMismatch": "Tłumacz nie mógł przygotować wiernego tłumaczenia. Możesz ponowić import ze skrzynki.",
+    "translateRace": "Przepis został zmieniony podczas tłumaczenia. Możesz ponowić import ze skrzynki."
   }
 }

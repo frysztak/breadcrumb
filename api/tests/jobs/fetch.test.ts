@@ -71,6 +71,11 @@ async function enqueueUrl(url: string) {
         inputKind: "url",
         inputRef: url,
         step: "fetch",
+        // The real translate step (2dn.5) would fire for this Polish page
+        // (translate defaults to true, PRIMARY_LANGUAGE defaults to en) and
+        // consume a fixture entry this test does not record. Translation
+        // has its own acceptance file; fetch exercises the skip path.
+        translate: false,
       })
       .returning();
     await jobs.enqueue(

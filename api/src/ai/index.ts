@@ -8,3 +8,7 @@ export { extractionSystemPrompt } from "./prompts/extraction.js";
 export { structureSystemPrompt } from "./prompts/structure.js";
 export { visionSystemPrompt } from "./prompts/vision.js";
 export { cheapSystemPrompt } from "./prompts/cheap.js";
+export {
+  translateSystemPrompt,
+  translateUserText,
+} from "./prompts/translate.js";
