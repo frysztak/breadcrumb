@@ -231,30 +231,32 @@ describe("candidate suggestions (2dn.22)", () => {
     expect(
       screen.getByRole("button", { name: "red onion" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Unmatched food")).toBeInTheDocument();
+    expect(screen.getByText("1 to match")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "spring onion" }));
 
     expect(
       screen.queryByRole("button", { name: "spring onion" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "red onion" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Unmatched food")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "red onion" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("1 to match")).not.toBeInTheDocument();
     // The same write path as a picker select: the row is now matched and the
     // picker shows the attached food's display name.
     expect(screen.getByDisplayValue("spring onion")).toBeInTheDocument();
   });
 
   it("offers one create-new-food suggestion pre-filled with the parsed food text", () => {
-    renderEditor(
-      suggestionRecipeWithCandidateFoods([]),
-    );
+    renderEditor(suggestionRecipeWithCandidateFoods([]));
 
     expect(
       screen.getByRole("button", { name: "Create food “onion”" }),
     ).toBeInTheDocument();
     // No chips when there are no near candidates.
-    expect(screen.queryByRole("button", { name: "spring onion" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "spring onion" }),
+    ).not.toBeInTheDocument();
   });
 
   function suggestionRecipeWithCandidateFoods(
@@ -306,9 +308,7 @@ describe("candidate suggestions (2dn.22)", () => {
       }),
     );
 
-    expect(
-      screen.getByRole("button", { name: "kurkuma" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "kurkuma" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "kurkuma mielona" }),
     ).toBeInTheDocument();

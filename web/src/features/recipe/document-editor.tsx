@@ -26,6 +26,13 @@ import {
 } from "@/shared/components/ui/alert-dialog";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/shared/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/shared/components/ui/field";
 import { Input } from "@/shared/components/ui/input";
 import {
@@ -90,6 +97,10 @@ export function RecipeDocumentEditor({
   const { t } = useTranslation();
   const updateSteps = (steps: RecipeDocumentDraft["steps"]) =>
     onDraftChange({ steps });
+  const unmatchedCount = draft.ingredients.filter(
+    (ingredient) => ingredient.matchState !== "matched",
+  ).length;
+  const ingredientNs = `${namespace}:ingredients`;
 
   return (
     <div className="flex flex-col gap-5">
@@ -169,35 +180,60 @@ export function RecipeDocumentEditor({
       </FieldGroup>
 
       <section>
-        <h2 className="text-sm font-semibold text-foreground">
-          {t(`${namespace}:ingredients.title`, {
-            count: draft.ingredients.length,
-          })}
-        </h2>
-        <div className="mt-3 flex flex-col gap-3">
-          {draft.ingredients.map((ingredient) => (
-            <IngredientRowEditor
-              key={ingredient.key}
-              id={`${idPrefix}-ingredient-${ingredient.key}`}
-              ingredient={ingredient}
-              units={units}
-              language={draft.language}
-              translationNamespace={namespace}
-              onChange={(patch) => onIngredientChange(ingredient.key, patch)}
-              onRemove={() => onIngredientRemove(ingredient.key)}
-            />
-          ))}
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          className="mt-3"
-          onClick={onAddIngredient}
-        >
-          <Plus data-icon="inline-start" />
-          {t(`${namespace}:ingredients.add`)}
-        </Button>
+        <Card className="gap-0">
+          <CardHeader className="px-4 pb-3">
+            <CardTitle>{t(`${ingredientNs}.heading`)}</CardTitle>
+            <CardAction>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="hidden md:inline">
+                  {t(`${ingredientNs}.lines`, {
+                    count: draft.ingredients.length,
+                  })}
+                </span>
+                {unmatchedCount > 0 ? (
+                  <Badge
+                    variant="outline"
+                    className="border-(--warning) text-(--warning)"
+                  >
+                    <AlertTriangle data-icon="inline-start" />
+                    {t(`${ingredientNs}.toMatch`, { count: unmatchedCount })}
+                  </Badge>
+                ) : null}
+              </div>
+            </CardAction>
+          </CardHeader>
+          <div className="hidden md:grid grid-cols-[200px_1fr_184px_34px] gap-2 border-b border-border px-4 pb-1.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
+            <div>{t(`${ingredientNs}.columnAmount`)}</div>
+            <div>{t(`${ingredientNs}.food`)}</div>
+            <div>{t(`${ingredientNs}.columnPreparation`)}</div>
+            <div />
+          </div>
+          <div>
+            {draft.ingredients.map((ingredient) => (
+              <IngredientRowEditor
+                key={ingredient.key}
+                id={`${idPrefix}-ingredient-${ingredient.key}`}
+                ingredient={ingredient}
+                units={units}
+                language={draft.language}
+                translationNamespace={namespace}
+                onChange={(patch) => onIngredientChange(ingredient.key, patch)}
+                onRemove={() => onIngredientRemove(ingredient.key)}
+              />
+            ))}
+          </div>
+          <CardFooter className="px-4 py-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onAddIngredient}
+            >
+              <Plus data-icon="inline-start" />
+              {t(`${ingredientNs}.add`)}
+            </Button>
+          </CardFooter>
+        </Card>
       </section>
 
       <StepsEditor

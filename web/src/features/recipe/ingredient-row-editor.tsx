@@ -3,6 +3,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronRight,
   LoaderCircle,
   Plus,
   Search,
@@ -11,10 +13,18 @@ import {
 
 import { api } from "@/trpc/client";
 import { cn } from "@/shared/lib/utils";
-import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/shared/components/ui/collapsible";
 import { Field, FieldLabel } from "@/shared/components/ui/field";
 import { Input } from "@/shared/components/ui/input";
+import {
+  InputGroup,
+  InputGroupInput,
+} from "@/shared/components/ui/input-group";
 import {
   Select,
   SelectContent,
@@ -23,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useIsMobile } from "@/shared/hooks/use-mobile";
 
 export type IngredientMatchState = "matched" | "unmatched" | "ambiguous";
 export type IngredientEditorNamespace = "recipe" | "review";
@@ -67,7 +78,11 @@ interface IngredientRowEditorProps {
 
 /** The shared ingredient row used by review now and the recipe editor later.
  * It deliberately owns food search/creation so both surfaces follow the same
- * closed-unit and canonical-food rules instead of growing copied pickers. */
+ * closed-unit and canonical-food rules instead of growing copied pickers.
+ *
+ * Desktop renders one table-like line inside the surrounding Ingredients
+ * card (labels live in the card's column header); below 768px the row
+ * collapses into a one-line summary that expands into a labelled editor. */
 export function IngredientRowEditor({
   id,
   ingredient,
@@ -78,203 +93,400 @@ export function IngredientRowEditor({
   onRemove,
 }: IngredientRowEditorProps) {
   const { t } = useTranslation();
-  const hasNoQuantity =
-    ingredient.quantityMin.trim() === "" &&
-    ingredient.quantityMax.trim() === "";
+  const isMobile = useIsMobile();
+  // Unmatched rows start open so the thing that needs attention is visible.
+  const [open, setOpen] = React.useState(ingredient.matchState !== "matched");
+  const ns = `${translationNamespace}:ingredients`;
   const hasUnmatchedFood = ingredient.matchState !== "matched";
+
+  const attachFood = (food: { id: string; displayName: string }) =>
+    onChange({
+      foodId: food.id,
+      foodName: food.displayName,
+      matchState: "matched",
+      suggestions: [],
+      nameSuggestions: [],
+    });
+
+  const onFoodTextChange = (foodName: string) =>
+    onChange({
+      foodId: null,
+      foodName,
+      matchState: "unmatched",
+      suggestions: [],
+      nameSuggestions: [],
+    });
+
+  const suggestions = (
+    <FoodSuggestions
+      ingredient={ingredient}
+      language={language}
+      translationNamespace={translationNamespace}
+      onAttach={attachFood}
+    />
+  );
+
+  const remove = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={t(`${ns}.remove`)}
+      title={t(`${ns}.remove`)}
+      onClick={onRemove}
+    >
+      <Trash2 />
+    </Button>
+  );
+
+  if (isMobile) {
+    const unitDisplay = units.find(
+      (unit) => unit.code === ingredient.unit,
+    )?.displayName;
+    const quantityPart = [ingredient.quantityMin, ingredient.quantityMax]
+      .filter((part) => part.trim() !== "")
+      .join("–");
+    const amountLabel =
+      [quantityPart, unitDisplay].filter(Boolean).join(" ") || "—";
+    const headline =
+      ingredient.foodName !== ""
+        ? ingredient.prepNote !== ""
+          ? `${ingredient.foodName} · ${ingredient.prepNote}`
+          : ingredient.foodName
+        : t(`${ns}.unmatched`);
+
+    return (
+      <article
+        id={id}
+        className="scroll-mt-6 border-b border-border last:border-b-0"
+      >
+        <Collapsible open={open} onOpenChange={setOpen}>
+          <CollapsibleTrigger
+            render={
+              <button
+                type="button"
+                className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/30"
+              />
+            }
+          >
+            {hasUnmatchedFood ? (
+              <AlertTriangle className="size-4 shrink-0 text-(--warning)" />
+            ) : (
+              <span className="size-4 shrink-0" />
+            )}
+            <span className="font-mono text-sm font-medium whitespace-nowrap text-muted-foreground">
+              {amountLabel}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+              {headline}
+            </span>
+            {open ? (
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            )}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="flex flex-col gap-3 border-t bg-muted/30 px-3 py-3">
+              <Field>
+                <FieldLabel>{t(`${ns}.columnAmount`)}</FieldLabel>
+                <AmountInputGroup
+                  ingredient={ingredient}
+                  units={units}
+                  translationNamespace={translationNamespace}
+                  size="lg"
+                  onChange={onChange}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`${id}-food`}>
+                  {t(`${ns}.food`)}
+                </FieldLabel>
+                <FoodPicker
+                  id={`${id}-food`}
+                  value={ingredient.foodName}
+                  language={language}
+                  translationNamespace={translationNamespace}
+                  inputClassName={cn(
+                    "h-10",
+                    hasUnmatchedFood && "border-[color:var(--warning)]",
+                  )}
+                  onChange={attachFood}
+                  onTextChange={onFoodTextChange}
+                />
+              </Field>
+              {suggestions}
+              <Field>
+                <FieldLabel htmlFor={`${id}-prep-note`}>
+                  {t(`${ns}.prepNote`)}
+                </FieldLabel>
+                <Input
+                  id={`${id}-prep-note`}
+                  className="h-10"
+                  value={ingredient.prepNote}
+                  placeholder={t(`${ns}.prepPlaceholder`)}
+                  onChange={(event) =>
+                    onChange({ prepNote: event.target.value })
+                  }
+                />
+              </Field>
+              <div className="flex items-center justify-between gap-2 border-t pt-3">
+                <SourceCaption
+                  ingredient={ingredient}
+                  translationNamespace={translationNamespace}
+                />
+                <div className="ml-auto">{remove}</div>
+              </div>
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
+      </article>
+    );
+  }
+
+  const sourceText =
+    ingredient.rawText.trim() !== "" ? ingredient.rawText.trim() : null;
 
   return (
     <article
       id={id}
-      className="scroll-mt-6 rounded-xl border border-border bg-card p-3"
+      className="scroll-mt-6 border-b border-border transition-colors last:border-b-0 hover:bg-muted/30"
     >
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_auto]">
-        <div className="grid grid-cols-2 gap-2">
-          <Field>
-            <FieldLabel htmlFor={`${id}-quantity-min`} className="text-xs">
-              {t(`${translationNamespace}:ingredients.quantityMin`)}
-            </FieldLabel>
-            <Input
-              id={`${id}-quantity-min`}
-              inputMode="decimal"
-              value={ingredient.quantityMin}
-              onChange={(event) =>
-                onChange({ quantityMin: event.target.value })
-              }
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={`${id}-quantity-max`} className="text-xs">
-              {t(`${translationNamespace}:ingredients.quantityMax`)}
-            </FieldLabel>
-            <Input
-              id={`${id}-quantity-max`}
-              inputMode="decimal"
-              value={ingredient.quantityMax}
-              onChange={(event) =>
-                onChange({ quantityMax: event.target.value })
-              }
-            />
-          </Field>
-        </div>
-
-        <Field>
-          <FieldLabel className="text-xs">
-            {t(`${translationNamespace}:ingredients.unit`)}
-          </FieldLabel>
-          <Select
-            value={ingredient.unit}
-            onValueChange={(value) =>
-              onChange({ unit: value === null ? null : String(value) })
-            }
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue
-                placeholder={t(`${translationNamespace}:ingredients.noUnit`)}
-              >
-                {/* Base UI renders the selected item's raw VALUE in the trigger
-                 * (its label store only fills while the popup is open) — map
-                 * the code back to the display name, never show the key. */}
-                {(value) =>
-                  value === null
-                    ? t(`${translationNamespace}:ingredients.noUnit`)
-                    : units.find((unit) => unit.code === value)?.displayName ??
-                      value
-                }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={null}>
-                  {t(`${translationNamespace}:ingredients.noUnit`)}
-                </SelectItem>
-                {units.map((unit) => (
-                  <SelectItem key={unit.code} value={unit.code}>
-                    {unit.displayName}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </Field>
-
-        <Field>
-          <FieldLabel htmlFor={`${id}-food`} className="text-xs">
-            {t(`${translationNamespace}:ingredients.food`)}
-          </FieldLabel>
-          <FoodPicker
-            id={`${id}-food`}
-            value={ingredient.foodName}
-            language={language}
-            translationNamespace={translationNamespace}
-            onChange={(food) =>
-              onChange({
-                foodId: food.id,
-                foodName: food.displayName,
-                matchState: "matched",
-                suggestions: [],
-                nameSuggestions: [],
-              })
-            }
-            onTextChange={(foodName) =>
-              onChange({
-                foodId: null,
-                foodName,
-                matchState: "unmatched",
-                suggestions: [],
-                nameSuggestions: [],
-              })
-            }
-          />
-          <FoodSuggestions
-            ingredient={ingredient}
-            language={language}
-            translationNamespace={translationNamespace}
-            onAttach={(food) =>
-              onChange({
-                foodId: food.id,
-                foodName: food.displayName,
-                matchState: "matched",
-                suggestions: [],
-                nameSuggestions: [],
-              })
-            }
-          />
-        </Field>
-
-        <Field>
-          <FieldLabel htmlFor={`${id}-prep-note`} className="text-xs">
-            {t(`${translationNamespace}:ingredients.prepNote`)}
-          </FieldLabel>
-          <Input
-            id={`${id}-prep-note`}
-            value={ingredient.prepNote}
-            onChange={(event) => onChange({ prepNote: event.target.value })}
-          />
-        </Field>
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t(`${translationNamespace}:ingredients.remove`)}
-          title={t(`${translationNamespace}:ingredients.remove`)}
-          className="self-end"
-          onClick={onRemove}
-        >
-          <Trash2 />
-        </Button>
-      </div>
-
-      <Field className="mt-3">
-        <FieldLabel htmlFor={`${id}-raw-text`} className="text-xs">
-          {t(`${translationNamespace}:ingredients.rawText`)}
-        </FieldLabel>
-        <Input
-          id={`${id}-raw-text`}
-          value={ingredient.rawText}
-          className="text-xs text-muted-foreground"
-          onChange={(event) => onChange({ rawText: event.target.value })}
+      <div className="grid grid-cols-[200px_1fr_184px_34px] items-start gap-2 px-4 py-2.5">
+        <AmountInputGroup
+          ingredient={ingredient}
+          units={units}
+          translationNamespace={translationNamespace}
+          onChange={onChange}
         />
-        <span className="text-xs text-muted-foreground">
-          {ingredient.quantityRaw ??
-            t(`${translationNamespace}:ingredients.rawTextHint`)}
-        </span>
-      </Field>
-
-      {hasNoQuantity || hasUnmatchedFood ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {hasNoQuantity ? (
-            <Badge
-              variant="outline"
-              className="border-[color:var(--warning)] text-[color:var(--warning)]"
-            >
-              <AlertTriangle data-icon="inline-start" />
-              {t(`${translationNamespace}:ingredients.noQuantity`)}
-            </Badge>
-          ) : null}
-          {hasUnmatchedFood ? (
-            <Badge
-              variant="outline"
-              className={cn(
-                "border-[color:var(--warning)] text-[color:var(--warning)]",
-                ingredient.matchState === "ambiguous" &&
-                  "border-[color:var(--info)] text-[color:var(--info)]",
-              )}
-            >
-              <AlertTriangle data-icon="inline-start" />
-              {t(
-                `${translationNamespace}:ingredients.${
-                  ingredient.matchState === "ambiguous"
-                    ? "ambiguous"
-                    : "unmatched"
-                }`,
-              )}
-            </Badge>
-          ) : null}
+        <FoodPicker
+          id={`${id}-food`}
+          value={ingredient.foodName}
+          language={language}
+          translationNamespace={translationNamespace}
+          ariaLabel={t(`${ns}.food`)}
+          inputClassName={cn(
+            hasUnmatchedFood && "border-[color:var(--warning)]",
+          )}
+          onChange={attachFood}
+          onTextChange={onFoodTextChange}
+        />
+        <Input
+          aria-label={t(`${ns}.prepNote`)}
+          value={ingredient.prepNote}
+          placeholder={t(`${ns}.prepPlaceholder`)}
+          onChange={(event) => onChange({ prepNote: event.target.value })}
+        />
+        {remove}
+      </div>
+      {hasUnmatchedFood || sourceText !== null ? (
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5">
+          {suggestions}
+          <SourceCaption
+            ingredient={ingredient}
+            translationNamespace={translationNamespace}
+            className="ml-auto"
+          />
         </div>
       ) : null}
     </article>
+  );
+}
+
+/** Joined quantity control: one free-typed amount (ranges as "1–2") and a
+ * unit select in a single bordered group. No dash or placeholder cue — the
+ * range is whatever the user types. */
+function AmountInputGroup({
+  ingredient,
+  units,
+  translationNamespace,
+  size = "default",
+  onChange,
+}: {
+  ingredient: EditableIngredient;
+  units: UnitOption[];
+  translationNamespace: IngredientEditorNamespace;
+  size?: "default" | "lg";
+  onChange: (patch: Partial<EditableIngredient>) => void;
+}) {
+  const large = size === "lg";
+
+  return (
+    <InputGroup
+      className={cn(
+        large ? "h-10" : "h-8",
+        // The unit select sits inside the group; mirror the input focus ring.
+        "has-[[data-slot=select-trigger]:focus-visible]:border-ring has-[[data-slot=select-trigger]:focus-visible]:ring-3 has-[[data-slot=select-trigger]:focus-visible]:ring-ring/50",
+      )}
+    >
+      <QuantityInput
+        ingredient={ingredient}
+        translationNamespace={translationNamespace}
+        className={cn(
+          "h-full flex-none font-mono font-medium text-right",
+          large ? "w-24 text-[15px]" : "w-20 text-[13px]",
+        )}
+        onChange={onChange}
+      />
+      <span
+        aria-hidden="true"
+        className={cn("w-px shrink-0 bg-border", large ? "h-5" : "h-4")}
+      />
+      <UnitSelect
+        ingredient={ingredient}
+        units={units}
+        translationNamespace={translationNamespace}
+        className={cn(
+          "h-full min-w-0 flex-1 rounded-none border-0 bg-transparent py-0 pr-1.5 pl-2 shadow-none focus-visible:ring-0 data-[size=default]:h-full",
+          large && "pl-2.5 text-[15px]",
+        )}
+        onChange={onChange}
+      />
+    </InputGroup>
+  );
+}
+
+const RANGE_SEPARATOR = /[-–—−]/;
+
+/** "100" → { min: "100", max: "" }; "1–2" → { min: "1", max: "2" }. */
+function splitRange(text: string): { min: string; max: string } {
+  const trimmed = text.trim();
+  const separatorIndex = trimmed.search(RANGE_SEPARATOR);
+  if (separatorIndex === -1) return { min: trimmed, max: "" };
+  return {
+    min: trimmed.slice(0, separatorIndex).trim(),
+    max: trimmed.slice(separatorIndex + 1).trim(),
+  };
+}
+
+function joinRange(min: string, max: string): string {
+  return max.trim() !== "" ? `${min}–${max}` : min;
+}
+
+/** Free-typed quantity. Keeps the raw text locally so a range like "1-"
+ * survives while the user is still typing; the parent fields are patched
+ * with the parsed min/max on every keystroke. */
+function QuantityInput({
+  ingredient,
+  translationNamespace,
+  className,
+  onChange,
+}: {
+  ingredient: EditableIngredient;
+  translationNamespace: IngredientEditorNamespace;
+  className?: string;
+  onChange: (patch: Partial<EditableIngredient>) => void;
+}) {
+  const { t } = useTranslation();
+  const [text, setText] = React.useState(() =>
+    joinRange(ingredient.quantityMin, ingredient.quantityMax),
+  );
+  const lastEmitted = React.useRef(
+    joinRange(ingredient.quantityMin, ingredient.quantityMax),
+  );
+
+  // Sync with the parent only when the change came from outside (attach,
+  // add row, ...); our own keystrokes already match what we emitted.
+  React.useEffect(() => {
+    const joined = joinRange(ingredient.quantityMin, ingredient.quantityMax);
+    if (joined !== lastEmitted.current) {
+      setText(joined);
+      lastEmitted.current = joined;
+    }
+  }, [ingredient.quantityMin, ingredient.quantityMax]);
+
+  return (
+    <InputGroupInput
+      aria-label={t(`${translationNamespace}:ingredients.quantity`)}
+      value={text}
+      className={className}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setText(raw);
+        const { min, max } = splitRange(raw);
+        lastEmitted.current = joinRange(min, max);
+        onChange({ quantityMin: min, quantityMax: max });
+      }}
+    />
+  );
+}
+
+function UnitSelect({
+  ingredient,
+  units,
+  translationNamespace,
+  className,
+  onChange,
+}: {
+  ingredient: EditableIngredient;
+  units: UnitOption[];
+  translationNamespace: IngredientEditorNamespace;
+  className?: string;
+  onChange: (patch: Partial<EditableIngredient>) => void;
+}) {
+  const { t } = useTranslation();
+  const ns = `${translationNamespace}:ingredients`;
+  return (
+    <Select
+      value={ingredient.unit}
+      onValueChange={(value) =>
+        onChange({ unit: value === null ? null : String(value) })
+      }
+    >
+      <SelectTrigger aria-label={t(`${ns}.unit`)} className={className}>
+        <SelectValue placeholder={t(`${ns}.noUnit`)}>
+          {/* Base UI renders the selected item's raw VALUE in the trigger
+           * (its label store only fills while the popup is open) — map
+           * the code back to the display name, never show the key. */}
+          {(value) =>
+            value === null
+              ? t(`${ns}.noUnit`)
+              : (units.find((unit) => unit.code === value)?.displayName ??
+                value)
+          }
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        <SelectGroup>
+          <SelectItem value={null}>{t(`${ns}.noUnit`)}</SelectItem>
+          {units.map((unit) => (
+            <SelectItem key={unit.code} value={unit.code}>
+              {unit.displayName}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** The parser's original wording, shown as a caption instead of an input:
+ * the row's editable fields are quantity, food, and preparation. */
+function SourceCaption({
+  ingredient,
+  translationNamespace,
+  className,
+}: {
+  ingredient: EditableIngredient;
+  translationNamespace: IngredientEditorNamespace;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const text =
+    ingredient.rawText.trim() !== "" ? ingredient.rawText.trim() : null;
+  if (text === null) return null;
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 items-center gap-2 text-xs text-muted-foreground leading-4",
+        className,
+      )}
+    >
+      <span className="shrink-0 text-[10px] font-medium tracking-widest uppercase">
+        {t(`${translationNamespace}:ingredients.source`)}
+      </span>
+      <span className="truncate font-mono">{text}</span>
+    </div>
   );
 }
 
@@ -340,11 +552,12 @@ function FoodSuggestions({
   };
 
   return (
-    <div className="mt-2 flex flex-col gap-1.5">
-      <p className="text-xs text-muted-foreground">
-        {t(`${translationNamespace}:ingredients.suggestions`)}
-      </p>
-      <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <p className="flex items-center gap-1.5 text-xs text-(--warning)">
+          <AlertTriangle className="size-3.5" />
+          {t(`${translationNamespace}:ingredients.noMatchYet`)}
+        </p>
         {ingredient.suggestions.map((food) => (
           <Button
             key={food.id}
@@ -356,6 +569,7 @@ function FoodSuggestions({
             })}
             onClick={() => onAttach(food)}
           >
+            <Plus data-icon="inline-start" />
             {food.displayName}
           </Button>
         ))}
@@ -413,6 +627,8 @@ function FoodPicker({
   value,
   language,
   translationNamespace,
+  inputClassName,
+  ariaLabel,
   onChange,
   onTextChange,
 }: {
@@ -420,6 +636,8 @@ function FoodPicker({
   value: string;
   language: string;
   translationNamespace: IngredientEditorNamespace;
+  inputClassName?: string;
+  ariaLabel?: string;
   onChange: (food: { id: string; displayName: string }) => void;
   onTextChange: (value: string) => void;
 }) {
@@ -507,7 +725,7 @@ function FoodPicker({
   };
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <Search
         aria-hidden="true"
         className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -516,6 +734,7 @@ function FoodPicker({
         id={id}
         value={query}
         role="combobox"
+        aria-label={ariaLabel}
         aria-autocomplete="list"
         aria-controls={listId}
         aria-expanded={open}
@@ -523,7 +742,7 @@ function FoodPicker({
           open && optionCount > 0 ? `${listId}-${highlightedIndex}` : undefined
         }
         placeholder={t(`${translationNamespace}:foodPicker.placeholder`)}
-        className="pl-8"
+        className={cn("pl-8", inputClassName)}
         onFocus={() => setOpen(true)}
         onChange={(event) => {
           setQuery(event.target.value);
