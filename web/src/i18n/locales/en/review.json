@@ -25,7 +25,6 @@
     "title": "Needs a look",
     "noQuantity": "{count, plural, one {# ingredient has no quantity} other {# ingredients have no quantity}}",
     "unmatched": "{count, plural, one {# ingredient is not matched to a food} other {# ingredients are not matched to a food}}",
-    "missingServings": "Add servings before saving",
     "noSteps": "Add at least one step"
   },
   "fields": {
@@ -37,7 +36,6 @@
     "languagePl": "Polish"
   },
   "validation": {
-    "servings": "Servings are required before this can be saved.",
     "title": "Add a title before saving.",
     "ingredientText": "Each ingredient needs its original text.",
     "stepText": "Each step needs text before saving."

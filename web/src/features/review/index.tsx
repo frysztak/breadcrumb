@@ -94,7 +94,6 @@ type SaveAction = "draft" | "reviewed";
 interface MissingData {
   quantityCount: number;
   unmatchedCount: number;
-  missingServings: boolean;
   missingSteps: boolean;
   firstQuantityKey: string | null;
   firstUnmatchedKey: string | null;
@@ -113,7 +112,6 @@ export function missingDataFor(draft: ReviewDraft): MissingData {
   return {
     quantityCount: noQuantity.length,
     unmatchedCount: unmatched.length,
-    missingServings: draft.servings.trim() === "",
     missingSteps: draft.steps.length === 0,
     firstQuantityKey: noQuantity[0]?.key ?? null,
     firstUnmatchedKey: unmatched[0]?.key ?? null,
@@ -316,7 +314,6 @@ export function ReviewEditor({
 
   const validate = (): RecipeValidationError | null => {
     if (draft.title.trim() === "") return "title";
-    if (draft.servings.trim() === "") return "servings";
     if (draft.ingredients.some((line) => line.rawText.trim() === "")) {
       return "ingredientText";
     }
@@ -560,9 +557,6 @@ function MissingDataSummary({
 }) {
   const { t } = useTranslation();
   const items = [
-    summary.missingServings
-      ? { id: "review-servings", text: t("review:summary.missingServings") }
-      : null,
     summary.quantityCount > 0 && summary.firstQuantityKey !== null
       ? {
           id: `review-ingredient-${summary.firstQuantityKey}`,

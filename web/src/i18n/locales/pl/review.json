@@ -25,7 +25,6 @@
     "title": "Wymaga uwagi",
     "noQuantity": "{count, plural, one {# składnik nie ma ilości} few {# składniki nie mają ilości} many {# składników nie ma ilości} other {# składnika nie ma ilości}}",
     "unmatched": "{count, plural, one {# składnik nie jest dopasowany do produktu} few {# składniki nie są dopasowane do produktu} many {# składników nie jest dopasowanych do produktu} other {# składnika nie jest dopasowany do produktu}}",
-    "missingServings": "Dodaj liczbę porcji przed zapisem",
     "noSteps": "Dodaj co najmniej jeden krok"
   },
   "fields": {
@@ -37,7 +36,6 @@
     "languagePl": "Polski"
   },
   "validation": {
-    "servings": "Liczba porcji jest wymagana przed zapisem.",
     "title": "Dodaj tytuł przed zapisem.",
     "ingredientText": "Każdy składnik potrzebuje oryginalnego tekstu.",
     "stepText": "Każdy krok potrzebuje tekstu przed zapisem."

@@ -79,14 +79,12 @@ describe("missingDataFor", () => {
       unmatchedCount: 2,
       firstQuantityKey: "a",
       firstUnmatchedKey: "a",
-      missingServings: false,
       missingSteps: false,
     });
   });
 
-  it("flags only genuinely absent servings and steps", () => {
+  it("flags genuinely absent steps", () => {
     expect(missingDataFor(draft({ servings: "", steps: [] }))).toMatchObject({
-      missingServings: true,
       missingSteps: true,
     });
   });
