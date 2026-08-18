@@ -153,8 +153,10 @@ describe("imports.structure", () => {
       "500 g kapusty",
       "300 g kiełbasy",
     ]);
+    expect(line.map((item) => item.section)).toEqual([null, null]);
     expect(line.every((item) => item.matchState === "unmatched")).toBe(true);
     expect(step.map((item) => item.text)).toEqual(["Poszatkuj.", "Duś."]);
+    expect(step.map((item) => item.section)).toEqual([null, null]);
     expect(image).toHaveLength(1);
     expect(recipe!.mainImageId).toBe(image[0]!.id);
   });
@@ -164,7 +166,7 @@ describe("imports.structure", () => {
     await source(importJob.id, {
       structuredData: { name: "Chili sin carne", prepTime: "180M" },
       readerText:
-        "Chili sin carne\n\n## Składniki\n- 1 szklanka fasoli\n- 1 cebula\n\n## Przygotowanie\n1. Duś razem.",
+        "Chili sin carne\n\n## Składniki\n\nCiasto:\n- 1 szklanka fasoli\n\nKrem:\n- 1 cebula\n\n## Przygotowanie\n1. Duś razem.",
     });
     const recording = new RecordingClient(
       new ReplayClient([
@@ -175,10 +177,10 @@ describe("imports.structure", () => {
             servings: null,
             notes: null,
             ingredients: [
-              { rawText: "1 szklanka fasoli" },
-              { rawText: "1 cebula" },
+              { rawText: "1 szklanka fasoli", section: "Ciasto:" },
+              { rawText: "1 cebula", section: "Krem:" },
             ],
-            steps: [{ text: "Duś razem." }],
+            steps: [{ text: "Duś razem.", section: "Przygotowanie" }],
           }),
         ),
       ]),
@@ -192,7 +194,37 @@ describe("imports.structure", () => {
     const userMessage = first.request.messages[1]?.content;
     expect(userMessage).toEqual(expect.any(String));
     expect(userMessage).toContain('"prepTime":"180M"');
+    expect(userMessage).toContain("Ciasto:");
+    expect(userMessage).toContain("Krem:");
     expect(userMessage).toContain("- 1 szklanka fasoli");
+
+    const [savedJob] = await db
+      .select({ recipeId: schema.importJobs.recipeId })
+      .from(schema.importJobs)
+      .where(eq(schema.importJobs.id, importJob.id));
+    const recipeId = savedJob!.recipeId!;
+    const [savedIngredients, savedSteps] = await Promise.all([
+      db
+        .select({
+          rawText: schema.ingredientLines.rawText,
+          section: schema.ingredientLines.section,
+        })
+        .from(schema.ingredientLines)
+        .where(eq(schema.ingredientLines.recipeId, recipeId))
+        .orderBy(schema.ingredientLines.position),
+      db
+        .select({ text: schema.steps.text, section: schema.steps.section })
+        .from(schema.steps)
+        .where(eq(schema.steps.recipeId, recipeId))
+        .orderBy(schema.steps.position),
+    ]);
+    expect(savedIngredients.map((line) => line.section)).toEqual([
+      "Ciasto:",
+      "Krem:",
+    ]);
+    expect(savedSteps).toEqual([
+      { text: "Duś razem.", section: "Przygotowanie" },
+    ]);
   });
 
   it("makes exactly one repair retry, then fails with the recognisable-recipe message", async () => {

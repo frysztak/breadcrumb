@@ -157,11 +157,19 @@ function draftFromMappedData(value: unknown): RecipeDraft | null {
     language: mapped.language,
     servings: mapped.servings,
     notes: mapped.notes,
+    // Keep both the current object shape and old string-only mapped_data
+    // rows readable across deploys. The latter have no section metadata.
     ingredients: Array.isArray(mapped.ingredients)
-      ? mapped.ingredients.map((rawText) => ({ rawText }))
+      ? mapped.ingredients.map((ingredient) =>
+          typeof ingredient === "string"
+            ? { rawText: ingredient, section: null }
+            : ingredient,
+        )
       : mapped.ingredients,
     steps: Array.isArray(mapped.steps)
-      ? mapped.steps.map((text) => ({ text }))
+      ? mapped.steps.map((step) =>
+          typeof step === "string" ? { text: step, section: null } : step,
+        )
       : mapped.steps,
   });
   return parsed.success ? sanitiseRecipeDraft(parsed.data) : null;

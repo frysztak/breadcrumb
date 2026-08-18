@@ -37,10 +37,10 @@ export interface MappedRecipeDraft {
   /** ISO 639-1 (or the raw inLanguage value when it is not 2-letter). */
   language: string | null;
   notes: string | null;
-  /** Raw ingredient lines, verbatim. */
-  ingredients: string[];
-  /** Instruction steps in source order, sections flattened. */
-  steps: string[];
+  /** Raw ingredient lines, verbatim; schema.org has no ingredient sections. */
+  ingredients: Array<{ rawText: string; section: null }>;
+  /** Instruction steps in source order, with HowToSection headings repeated. */
+  steps: Array<{ text: string; section: string | null }>;
   /** Image URLs to download (string / ImageObject forms accepted). */
   imageUrls: string[];
 }
@@ -289,14 +289,18 @@ export function mapRecipeNode(node: unknown): MappedRecipeDraft | null {
 }
 
 /** recipeIngredient must be an array of STRINGS — object entries (e.g.
- * {name}) are the T6 ragged case and route to the LLM. */
-function ingredientLines(value: unknown): string[] | null {
+ * {name}) are the T6 ragged case and route to the LLM. Schema.org has no
+ * ingredient-section field, so every mapped line is explicitly ungrouped.
+ */
+function ingredientLines(
+  value: unknown,
+): Array<{ rawText: string; section: null }> | null {
   if (!Array.isArray(value)) return null;
-  const lines: string[] = [];
+  const lines: Array<{ rawText: string; section: null }> = [];
   for (const item of value) {
     const line = asString(item);
     if (line === null) return null;
-    lines.push(line);
+    lines.push({ rawText: line, section: null });
   }
   return lines;
 }
@@ -307,20 +311,31 @@ function ingredientLines(value: unknown): string[] | null {
  *   - a plain string ("Mix and bake.")
  *   - an array of strings
  *   - HowToStep objects ({ text } or name-only { name })
- *   - HowToSection objects ({ itemListElement: [...] }) — flattened IN
- *     ORDER, section steps inline (no section headings in the draft; the
- *     LLM steps are plain text too)
+ *   - HowToSection objects ({ name, itemListElement: [...] }) — flattened
+ *     IN ORDER, with the section name repeated on every child step
  *
  * Anything else (nested arrays, objects with an @type that is not a step
  * shape — e.g. HowToTip notes, objects without text/name/itemListElement)
  * is ragged -> null.
  */
-function instructionSteps(value: unknown): string[] | null {
-  const steps: string[] = [];
-  const visit = (item: unknown): boolean => {
+const GENERIC_INSTRUCTION_SECTIONS = new Set([
+  "instructions",
+  "recipe instructions",
+  "directions",
+  "recipe directions",
+  "method",
+  "preparation",
+  "preparation method",
+]);
+
+function instructionSteps(
+  value: unknown,
+): Array<{ text: string; section: string | null }> | null {
+  const steps: Array<{ text: string; section: string | null }> = [];
+  const visit = (item: unknown, section: string | null): boolean => {
     if (typeof item === "string") {
       const text = item.trim();
-      if (text !== "") steps.push(text);
+      if (text !== "") steps.push({ text, section });
       return true;
     }
     if (typeof item !== "object" || item === null) return false;
@@ -335,15 +350,36 @@ function instructionSteps(value: unknown): string[] | null {
     ) {
       return false;
     }
+    const isSection = type === "HowToSection";
     const list = obj.itemListElement;
+    if (isSection) {
+      // A HowToSection name is metadata for every child step in its
+      // contiguous run. A section without a child list is not itself a step.
+      const childSection = asString(obj.name) ?? section;
+      if (Array.isArray(list)) {
+        for (const sub of list) if (!visit(sub, childSection)) return false;
+        return true;
+      }
+      if (typeof list === "object" && list !== null) {
+        return visit(list, childSection);
+      }
+      // An empty/malformed section contributes no instruction, but its name
+      // must never fall through as a step of its own.
+      return list === undefined || list === null;
+    }
     if (Array.isArray(list)) {
-      for (const sub of list) if (!visit(sub)) return false;
+      // HowToStep containers and untyped list-shaped objects inherit the
+      // parent section; their own name is not a heading.
+      for (const sub of list) if (!visit(sub, section)) return false;
       return true;
+    }
+    if (typeof list === "object" && list !== null) {
+      return visit(list, section);
     }
     // HowToStep: text is the standard field; name-only steps exist too.
     const text = asString(obj.text) ?? asString(obj.name);
     if (text !== null) {
-      steps.push(text);
+      steps.push({ text, section });
       return true;
     }
     return false;
@@ -351,11 +387,27 @@ function instructionSteps(value: unknown): string[] | null {
 
   if (typeof value === "string") {
     const text = value.trim();
-    return text === "" ? null : [text];
+    return text === "" ? null : [{ text, section: null }];
   }
   if (!Array.isArray(value)) return null;
-  for (const item of value) if (!visit(item)) return null;
-  return steps;
+  for (const item of value) if (!visit(item, null)) return null;
+  return dropGenericWrapperSection(steps);
+}
+
+/**
+ * A single generic HowToSection is commonly a schema wrapper for the whole
+ * instruction list, not a user-visible group. Drop it only when it starts
+ * the list and covers every step; meaningful or interleaved sections remain.
+ */
+function dropGenericWrapperSection(
+  steps: Array<{ text: string; section: string | null }>,
+): Array<{ text: string; section: string | null }> {
+  const first = steps[0];
+  if (first === undefined || first.section === null) return steps;
+  const section = first.section.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!GENERIC_INSTRUCTION_SECTIONS.has(section)) return steps;
+  if (!steps.every((step) => step.section === first.section)) return steps;
+  return steps.map((step) => ({ ...step, section: null }));
 }
 
 /**

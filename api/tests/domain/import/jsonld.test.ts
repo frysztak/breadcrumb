@@ -50,11 +50,15 @@ describe("recipe structured-data contracts", () => {
       servings: 4,
       language: "pl",
       notes: "Klasyczny polski bigos.",
-      ingredients: ["500 g kapusty kiszonej", "300 g kiełbasy", "1 cebula"],
+      ingredients: [
+        { rawText: "500 g kapusty kiszonej", section: null },
+        { rawText: "300 g kiełbasy", section: null },
+        { rawText: "1 cebula", section: null },
+      ],
       steps: [
-        "Poszatkuj kapustę.",
-        "Podsmaż kiełbasę i cebulę.",
-        "Duś wszystko razem 2 godziny.",
+        { text: "Poszatkuj kapustę.", section: null },
+        { text: "Podsmaż kiełbasę i cebulę.", section: null },
+        { text: "Duś wszystko razem 2 godziny.", section: null },
       ],
       imageUrls: [
         "https://img.example.com/bigos-1.jpg",
@@ -114,14 +118,22 @@ describe("recipe structured-data contracts", () => {
       title: "Zupa ogórkowa",
       servings: 4,
       language: "pl",
-      ingredients: ["ogórki", "bulion"],
-      steps: ["Zetrzyj ogórki.", "Zagotuj z bulionem."],
+      ingredients: [
+        { rawText: "ogórki", section: null },
+        { rawText: "bulion", section: null },
+      ],
+      steps: [
+        { text: "Zetrzyj ogórki.", section: null },
+        { text: "Zagotuj z bulionem.", section: null },
+      ],
       imageUrls: ["https://img.example.com/zupa.jpg"],
     });
   });
 
   it("normalizes supported instruction shapes in source order", () => {
-    expect(mapRecipeNode(cleanNode())?.steps).toEqual(["mix"]);
+    expect(mapRecipeNode(cleanNode())?.steps).toEqual([
+      { text: "mix", section: null },
+    ]);
     expect(
       mapRecipeNode(
         cleanNode({
@@ -137,7 +149,107 @@ describe("recipe structured-data contracts", () => {
           ],
         }),
       )?.steps,
-    ).toEqual(["First", "Second", "Third"]);
+    ).toEqual([
+      { text: "First", section: null },
+      { text: "Second", section: null },
+      { text: "Third", section: null },
+    ]);
+  });
+
+  it("repeats HowToSection names without emitting headings as steps", () => {
+    const mapped = mapRecipeNode(
+      cleanNode({
+        recipeInstructions: [
+          { "@type": "HowToStep", text: "Before any heading" },
+          {
+            "@type": "HowToSection",
+            name: "Ciasto",
+            itemListElement: [
+              { "@type": "HowToStep", text: "Zagnieć." },
+              { "@type": "HowToStep", text: "Odstaw." },
+            ],
+          },
+          {
+            "@type": "HowToSection",
+            name: "Krem",
+            itemListElement: [{ "@type": "HowToStep", text: "Utrzyj." }],
+          },
+        ],
+      }),
+    );
+
+    expect(mapped?.steps).toEqual([
+      { text: "Before any heading", section: null },
+      { text: "Zagnieć.", section: "Ciasto" },
+      { text: "Odstaw.", section: "Ciasto" },
+      { text: "Utrzyj.", section: "Krem" },
+    ]);
+    expect(mapped?.ingredients).toEqual([
+      { rawText: "a", section: null },
+      { rawText: "b", section: null },
+    ]);
+  });
+
+  it("handles object-form children without using a HowToStep name as a heading", () => {
+    const mapped = mapRecipeNode(
+      cleanNode({
+        recipeInstructions: [
+          {
+            "@type": "HowToStep",
+            name: "Preheat the oven",
+            itemListElement: [{ text: "Mix the batter." }],
+          },
+          {
+            "@type": "HowToSection",
+            name: "Ciasto",
+            itemListElement: {
+              "@type": "HowToStep",
+              text: "Zagnieć.",
+            },
+          },
+          { "@type": "HowToSection", name: "Empty section" },
+        ],
+      }),
+    );
+
+    expect(mapped?.steps).toEqual([
+      { text: "Mix the batter.", section: null },
+      { text: "Zagnieć.", section: "Ciasto" },
+    ]);
+  });
+
+  it("drops a generic sole wrapper section but keeps real groups", () => {
+    const wrapped = mapRecipeNode(
+      cleanNode({
+        recipeInstructions: [
+          {
+            "@type": "HowToSection",
+            name: "Recipe Instructions",
+            itemListElement: [
+              { "@type": "HowToStep", text: "Mix." },
+              { "@type": "HowToStep", text: "Bake." },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(wrapped?.steps).toEqual([
+      { text: "Mix.", section: null },
+      { text: "Bake.", section: null },
+    ]);
+
+    const grouped = mapRecipeNode(
+      cleanNode({
+        recipeInstructions: [
+          {
+            "@type": "HowToSection",
+            name: "Ciasto",
+            itemListElement: [{ "@type": "HowToStep", text: "Zagnieć." }],
+          },
+        ],
+      }),
+    );
+    expect(grouped?.steps).toEqual([{ text: "Zagnieć.", section: "Ciasto" }]);
   });
 
   it("rejects ragged ingredients, unknown instructions, and incomplete recipes", () => {

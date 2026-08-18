@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { normaliseSection } from "../recipes/schemas.js";
+
 /**
  * The LLM's structure-step response. Deliberately keep this JSON Schema
  * permissive: recipe recognisability is checked separately after parsing so
@@ -14,21 +16,19 @@ export const recipeDraftSchema = z.object({
   ingredients: z.array(
     z.object({
       rawText: z.string(),
-      // Optional named section heading (2dn.23). Permissive here on purpose:
-      // the EXTRACTION task (2dn.24) makes the model emit it and owns its
-      // validation contract; absent/null = ungrouped line. persist-draft
-      // normalises on write (domain/recipes/schemas.normaliseSection), which
-      // TRUNCATES at 200 chars rather than reject: a long heading is
-      // recoverable metadata and must not fail the draft or trigger the
-      // structure step's repair retry.
-      section: z.string().nullable().optional(),
+      // Required nullable field: OpenAI strict structured output requires
+      // every property to appear in the JSON Schema's required list.
+      // Long headings remain permissive here and are truncated by
+      // sanitisation rather than triggering the repair retry.
+      section: z.string().nullable(),
     }),
   ),
   steps: z.array(
     z.object({
       text: z.string(),
-      // Same permissive + truncate-on-write contract as ingredient sections.
-      section: z.string().nullable().optional(),
+      // Same required-nullable + truncate-on-write contract as ingredient
+      // sections.
+      section: z.string().nullable(),
     }),
   ),
 });
@@ -71,5 +71,17 @@ export function sanitiseRecipeDraft(draft: RecipeDraft): RecipeDraft | null {
   ) {
     return null;
   }
-  return { ...draft, title, language };
+  return {
+    ...draft,
+    title,
+    language,
+    ingredients: draft.ingredients.map((ingredient) => ({
+      ...ingredient,
+      section: normaliseSection(ingredient.section),
+    })),
+    steps: draft.steps.map((step) => ({
+      ...step,
+      section: normaliseSection(step.section),
+    })),
+  };
 }

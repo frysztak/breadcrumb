@@ -150,8 +150,14 @@ beforeAll(async () => {
         language: "pl",
         servings: null,
         notes: null,
-        ingredients: [{ rawText: "500 g mąki" }, { rawText: "2 jajka" }],
-        steps: [{ text: "Zagnieć ciasto." }, { text: "Ugotuj pierogi." }],
+        ingredients: [
+          { rawText: "500 g mąki", section: "Ciasto" },
+          { rawText: "2 jajka", section: "Ciasto" },
+        ],
+        steps: [
+          { text: "Zagnieć ciasto.", section: "Ciasto" },
+          { text: "Ugotuj pierogi.", section: "Gotowanie" },
+        ],
       }),
       model: "fixture-vision",
       promptTokens: 1500,
@@ -246,6 +252,29 @@ describe("vision import contracts", () => {
       language: "pl",
       state: "draft",
     });
+    const [savedIngredients, savedSteps] = await Promise.all([
+      db
+        .select({
+          rawText: schema.ingredientLines.rawText,
+          section: schema.ingredientLines.section,
+        })
+        .from(schema.ingredientLines)
+        .where(eq(schema.ingredientLines.recipeId, recipe.id))
+        .orderBy(schema.ingredientLines.position),
+      db
+        .select({ text: schema.steps.text, section: schema.steps.section })
+        .from(schema.steps)
+        .where(eq(schema.steps.recipeId, recipe.id))
+        .orderBy(schema.steps.position),
+    ]);
+    expect(savedIngredients).toEqual([
+      { rawText: "500 g mąki", section: "Ciasto" },
+      { rawText: "2 jajka", section: "Ciasto" },
+    ]);
+    expect(savedSteps).toEqual([
+      { text: "Zagnieć ciasto.", section: "Ciasto" },
+      { text: "Ugotuj pierogi.", section: "Gotowanie" },
+    ]);
     const images = await db
       .select()
       .from(schema.recipeImages)

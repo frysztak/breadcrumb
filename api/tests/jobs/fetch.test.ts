@@ -213,9 +213,24 @@ beforeAll(async () => {
           "1 cebula",
         ],
         recipeInstructions: [
-          { "@type": "HowToStep", text: "Poszatkuj kapustę." },
-          { "@type": "HowToStep", text: "Podsmaż kiełbasę i cebulę." },
-          { "@type": "HowToStep", text: "Duś wszystko razem 2 godziny." },
+          {
+            "@type": "HowToSection",
+            name: "Przygotowanie",
+            itemListElement: [
+              { "@type": "HowToStep", text: "Poszatkuj kapustę." },
+              {
+                "@type": "HowToStep",
+                text: "Podsmaż kiełbasę i cebulę.",
+              },
+            ],
+          },
+          {
+            "@type": "HowToSection",
+            name: "Duszenie",
+            itemListElement: [
+              { "@type": "HowToStep", text: "Duś wszystko razem 2 godziny." },
+            ],
+          },
         ],
         inLanguage: "pl-PL",
         description: "Klasyczny polski bigos.",
@@ -298,11 +313,40 @@ describe("imports.fetch worker acceptance", () => {
       mappedData: expect.objectContaining({
         title: "Bigos staropolski",
         language: "pl",
-        ingredients: ["500 g kapusty kiszonej", "300 g kiełbasy", "1 cebula"],
+        ingredients: [
+          { rawText: "500 g kapusty kiszonej", section: null },
+          { rawText: "300 g kiełbasy", section: null },
+          { rawText: "1 cebula", section: null },
+        ],
+        steps: [
+          { text: "Poszatkuj kapustę.", section: "Przygotowanie" },
+          {
+            text: "Podsmaż kiełbasę i cebulę.",
+            section: "Przygotowanie",
+          },
+          {
+            text: "Duś wszystko razem 2 godziny.",
+            section: "Duszenie",
+          },
+        ],
       }),
     });
     expect(source.contentSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(source.structuredData).toMatchObject({ name: "Bigos staropolski" });
+
+    const savedSteps = await db
+      .select({ text: schema.steps.text, section: schema.steps.section })
+      .from(schema.steps)
+      .where(eq(schema.steps.recipeId, source.recipeId!))
+      .orderBy(schema.steps.position);
+    expect(savedSteps).toEqual([
+      { text: "Poszatkuj kapustę.", section: "Przygotowanie" },
+      {
+        text: "Podsmaż kiełbasę i cebulę.",
+        section: "Przygotowanie",
+      },
+      { text: "Duś wszystko razem 2 godziny.", section: "Duszenie" },
+    ]);
 
     const images = await db
       .select()
