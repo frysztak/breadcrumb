@@ -29,7 +29,8 @@
         "visionUnavailable": "Ta instancja nie ma modelu wizyjnego, więc import zdjęć jest niedostępny. Poproś administratora o skonfigurowanie MODEL_VISION.",
         "tooMany": "Maksymalnie {max} zdjęć na przepis.",
         "oversized": "{name} przekracza 25 MB — każde zdjęcie może mieć najwyżej 25 MB.",
-        "unsupported": "{name} to nieobsługiwany format. Użyj JPEG, PNG, WebP lub HEIC.",
+        "unsupported": "{name} to nieobsługiwany format. Użyj JPEG, PNG lub WebP.",
+        "heic": "{name} ma format HEIC. Przed przesłaniem przekonwertuj go do JPEG lub PNG.",
         "uploadFailed": "Przesyłanie nie powiodło się — serwer odrzucił zdjęcia. Spróbuj ponownie z mniejszą liczbą lub mniejszymi plikami."
       }
     },

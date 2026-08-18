@@ -16,6 +16,11 @@ COPY extension/package.json ./extension/
 RUN bun install --frozen-lockfile
 
 COPY api/ ./api/
+# HEIC is a common iPhone capture format, but sharp's bundled libvips has no
+# HEVC decoder. Verify that limitation against a real fixture: upload.ts
+# rejects image/heic clearly, and a future sharp build with support must force
+# an intentional policy change instead of silently retaining that rejection.
+RUN cd api && bun -e "import { access } from 'node:fs/promises'; import sharp from 'sharp'; const fixture = './tests/fixtures/images/thumbnail.heic'; await access(fixture); try { await sharp(fixture).webp().toBuffer(); } catch (err) { const message = err instanceof Error ? err.message : String(err); if (!message.includes('Support for this compression format has not been built in')) throw err; console.log('HEIC decode unavailable; image/heic uploads are rejected'); process.exit(0); } throw new Error('HEIC decode is now available; update the image/heic upload policy')"
 RUN bun build --compile ./api/src/main.ts --outfile /out/breadcrumb-api \
  && bun build --compile ./api/src/worker.ts --outfile /out/breadcrumb-worker
 

@@ -1,13 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { existsSync } from "node:fs";
 
+import * as schema from "../../src/db/schema/index.js";
 import { useRollback, useTestDb, type Db } from "../harness/db.js";
 import { describeBlobStore, sha256Hex } from "./blob-store.suite.js";
-import { isUniqueViolation } from "../../src/storage/blob-store.js";
 
 /**
  * Local-filesystem backend (raz.11). Acceptance #2: "Files land at
@@ -53,53 +53,29 @@ describe("fs backend layout (raz.11)", () => {
   it("factory defaults to the fs backend when no backend option is given", async () => {
     const { createBlobStore } = await import("../../src/storage/index.js");
     const store = await createBlobStore(db, { fsRoot: root });
-    const result = await store.put(Buffer.from("factory-default-check"), "text/plain");
+    const result = await store.put(
+      Buffer.from("factory-default-check"),
+      "text/plain",
+    );
     expect(result.deduped).toBe(false);
     expect(sha256Hex(Buffer.from("factory-default-check"))).toBe(result.sha256);
   });
 });
 
-describe("findOrCreateBlobRow error handling (raz.11 review)", () => {
-  it("treats only a Postgres unique violation (23505) as a dedupe race", () => {
-    const unique = new Error(
-      'duplicate key value violates unique constraint "blobs_sha256_unique"',
-    ) as Error & { code?: string };
-    unique.code = "23505";
-    expect(isUniqueViolation(unique)).toBe(true);
+describe("blob row transaction (raz.15 review)", () => {
+  it("rethrows a non-unique insert failure", async () => {
+    // A db fake is unavoidable here — a driver failure after the pre-check is
+    // otherwise unreproducible. It must never become a dedupe success.
+    const { findOrCreateBlobRow } =
+      await import("../../src/storage/blob-store.js");
 
-    const fkViolation = new Error("violates foreign key constraint") as Error & {
-      code?: string;
-    };
-    fkViolation.code = "23503";
-    expect(isUniqueViolation(fkViolation)).toBe(false);
-
-    expect(isUniqueViolation(new Error("connection terminated"))).toBe(false);
-    // A non-Error with a pg-style code is still a violation.
-    expect(isUniqueViolation({ code: "23505" })).toBe(true);
-    expect(isUniqueViolation(undefined)).toBe(false);
-  });
-
-  it("rethrows a non-unique insert failure even when a row for the hash exists", async () => {
-    // The masking bug: a row appearing between the check-select and the
-    // insert must NOT turn an unrelated insert failure into deduped:true.
-    // A db fake is unavoidable here — the race is otherwise unreproducible.
-    const { findOrCreateBlobRow } = await import("../../src/storage/blob-store.js");
-
-    let selectCount = 0;
     const fakeDb = {
       select() {
         const chain = {
           from: () => chain,
           where: () => chain,
           limit: () => chain,
-          then: (resolve: (v: unknown) => void) => {
-            // First select (pre-check) misses; the catch re-select finds a row.
-            const rows =
-              selectCount++ === 0
-                ? []
-                : [{ id: "11111111-1111-1111-1111-111111111111" }];
-            resolve(rows);
-          },
+          then: (resolve: (v: unknown) => void) => resolve([]),
         };
         return chain;
       },
@@ -107,6 +83,7 @@ describe("findOrCreateBlobRow error handling (raz.11 review)", () => {
         const connectionError = new Error("connection terminated");
         const chain = {
           values: () => chain,
+          onConflictDoUpdate: () => chain,
           returning: () => chain,
           then: (_resolve: unknown, reject: (e: Error) => void) => {
             reject(connectionError);
@@ -124,6 +101,26 @@ describe("findOrCreateBlobRow error handling (raz.11 review)", () => {
         backendKey: "ff/ff/" + "f".repeat(64),
       }),
     ).rejects.toThrow("connection terminated");
-    expect(selectCount).toBe(1); // no re-select: error was not a race
+  });
+
+  it("rolls back the blob row when its transactional callback fails", async () => {
+    const { createBlobStore } = await import("../../src/storage/index.js");
+    const store = await createBlobStore(db, { backend: "fs", fsRoot: root });
+    const bytes = Buffer.from("callback-rollback-check");
+
+    await expect(
+      store.put(bytes, "image/jpeg", {
+        afterRow: async () => {
+          throw new Error("thumbnail enqueue failed");
+        },
+      }),
+    ).rejects.toThrow("thumbnail enqueue failed");
+
+    expect(
+      await db
+        .select({ id: schema.blobs.id })
+        .from(schema.blobs)
+        .where(eq(schema.blobs.sha256, sha256Hex(bytes))),
+    ).toEqual([]);
   });
 });

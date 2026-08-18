@@ -379,7 +379,7 @@ function ImageManager({
         <input
           ref={inputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic"
+          accept="image/jpeg,image/png,image/webp"
           multiple
           className="sr-only"
           onChange={(event) => {

@@ -3,6 +3,11 @@ import { fileTypeFromBuffer } from "file-type";
 import { db } from "../../db/client.js";
 import { AppError } from "../../errors.js";
 import { IMPORT_ERROR_KEYS } from "../../jobs/retry.js";
+import {
+  needsThumbnail,
+  thumbnailJobKey,
+  thumbnailTask,
+} from "../../jobs/tasks/thumbnail.js";
 import type { BlobStore } from "../../storage/blob-store.js";
 import { advance } from "../jobs/state.js";
 import { createCaptureJob } from "./ingest.js";
@@ -34,9 +39,15 @@ export const ALLOWED_MIME = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
-  "image/heic",
   "video/mp4",
 ]);
+
+// sharp's Linux bundle has no HEVC decoder (the Docker build probes this),
+// so accepting common iPhone HEIC captures would create a job that can never
+// produce a thumbnail. Keep this HTTP error explicit rather than pretending
+// image/heic is a generally supported image type.
+export const HEIC_UPLOAD_ERROR =
+  "HEIC photos are not supported by this server. Convert the photo to JPEG or PNG before uploading.";
 
 export interface UploadFilePart {
   buf: Buffer;
@@ -123,6 +134,9 @@ export async function createUploadJob(
     if (part.buf.length === 0) {
       return { ok: false, status: 400, error: "empty file" };
     }
+    if (part.mime === "image/heic") {
+      return { ok: false, status: 400, error: HEIC_UPLOAD_ERROR };
+    }
     if (!ALLOWED_MIME.has(part.mime)) {
       return {
         ok: false,
@@ -166,21 +180,28 @@ export async function createUploadJob(
     };
   }
 
-  // Store all blobs. The blobs are content-addressed: re-uploads dedupe to
-  // the same row (findOrCreateBlobRow owns the concurrent-identical-bytes
-  // race). The writes are independent, so they run in parallel — Promise.all
-  // keeps the result order aligned with the parts, which is what position
-  // 0..N in import_job_blobs means.
-  const stored: StoredBlobMeta[] = await Promise.all(
-    validated.map(async ({ buf, mime }) => {
-      const { id: blobId, sha256 } = await store.put(buf, mime);
-      return {
-        blobId,
-        sha256,
-        inputKind: mime.startsWith("video/") ? "video" : "image",
-      };
-    }),
-  );
+  // Each put finishes filesystem/S3 I/O BEFORE its short row/enqueue
+  // transaction begins. Keep registrations sequential: DATABASE_POOL_MAX=1
+  // is a supported deployment/test configuration, and parallel transactions
+  // on one connection cannot make progress. No transaction spans byte I/O.
+  const stored: StoredBlobMeta[] = [];
+  for (const { buf, mime } of validated) {
+    const result = await store.put(buf, mime, {
+      afterRow: async (tx, blob) => {
+        if (!needsThumbnail(blob.mime, blob.thumbKey)) return;
+        await thumbnailTask.enqueue(
+          tx,
+          { blobId: blob.id },
+          { jobKey: thumbnailJobKey(blob.id) },
+        );
+      },
+    });
+    stored.push({
+      blobId: result.id,
+      sha256: result.sha256,
+      inputKind: mime.startsWith("video/") ? "video" : "image",
+    });
+  }
 
   if (mode === "recipe-image") {
     return { ok: true, kind: "recipe-image", stored };
@@ -192,15 +213,12 @@ export async function createUploadJob(
     ? "video"
     : "image";
 
-  let importJobId: string;
   try {
-    importJobId = await db.transaction(async (tx) => {
+    const importJobId = await db.transaction(async (tx) => {
       const id = await createJob(tx, {
         userId,
         inputKind,
         // Display only — the first photo's name stands for the batch.
-        // parts.length > 0 is enforced above, so both arrays are non-empty
-        // (noUncheckedIndexedAccess can't see through Promise.all).
         inputRef: validated[0]!.filename,
         blobId: stored[0]!.blobId,
         blobs: stored.map((s) => s.blobId),
@@ -222,6 +240,7 @@ export async function createUploadJob(
       }
       return id;
     });
+    return { ok: true, kind: "capture", importJobId, stored, inputKind };
   } catch (err) {
     // The defensive "insert returned no row" guard in the ingest write:
     // keep the curated 500 body (as the pre-refactor upload route sent)
@@ -235,6 +254,4 @@ export async function createUploadJob(
     }
     throw err;
   }
-
-  return { ok: true, kind: "capture", importJobId, stored, inputKind };
 }

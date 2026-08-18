@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -42,6 +42,9 @@ const PNG = Buffer.from(
 const EXE = Buffer.from(
   "4d5a90000300000004000000ffff0000b8000000000000004000000000000000",
   "hex",
+);
+const HEIC = readFileSync(
+  new URL("../fixtures/images/thumbnail.heic", import.meta.url),
 );
 
 beforeAll(async () => {
@@ -134,9 +137,11 @@ async function insertUser(email: string, defaultTranslate = true) {
 
 let emailCounter = 0;
 
-async function authedHeader(options: {
-  defaultTranslate?: boolean;
-} = {}): Promise<string> {
+async function authedHeader(
+  options: {
+    defaultTranslate?: boolean;
+  } = {},
+): Promise<string> {
   const userId = await insertUser(
     `share-${emailCounter++}@test.local`,
     options.defaultTranslate,
@@ -274,6 +279,19 @@ describe("POST /share (2dn.15)", () => {
     );
     expect(res.statusCode).toBe(303);
     expect(res.headers.location).toBe("/share/ack?error=unsupported");
+  });
+
+  it("maps a shared HEIC photo to conversion guidance", async () => {
+    const res = await share(
+      shareBody({
+        files: [
+          { data: HEIC, filename: "iphone.heic", contentType: "image/heic" },
+        ],
+      }),
+      { cookieHeader: await authedHeader() },
+    );
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toBe("/share/ack?error=heic");
   });
 
   it("redirects to an ack error when there is nothing to import", async () => {

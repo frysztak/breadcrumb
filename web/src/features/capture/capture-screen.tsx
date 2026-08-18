@@ -335,7 +335,7 @@ export function CaptureScreen({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/heic"
+                  accept="image/jpeg,image/png,image/webp"
                   multiple
                   className="sr-only"
                   disabled={!visionAvailable}

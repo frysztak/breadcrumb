@@ -34,6 +34,10 @@ enqueue-noop:
     # `just dev-worker` to pick up.
     bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api enqueue-noop
 
+thumbs-backfill:
+    # Queue thumbnail generation for existing blobs whose thumb_key is NULL.
+    bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api thumbs-backfill
+
 create-admin EMAIL PASSWORD:
     # Operator recipe (breadcrumb-raz.10): create an admin account by hand.
     # Errors (existing email, weak password) exit non-zero.

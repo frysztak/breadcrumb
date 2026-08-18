@@ -11,12 +11,11 @@
 export const MAX_PHOTOS = 4;
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024; // matches ALLOWED_MIME size cap
 
-/** Mirrors api/src/http/blobs.ts ALLOWED_MIME (image side). */
+/** Mirrors api/src/domain/capture/upload.ts ALLOWED_MIME (image side). */
 export const ALLOWED_PHOTO_MIME = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
-  "image/heic",
 ]);
 
 export interface UploadResponse {
@@ -30,6 +29,9 @@ export function photoError(
 ): string | null {
   if (file.size > MAX_PHOTO_BYTES) {
     return t("capture:lanes.photo.errors.oversized", { name: file.name });
+  }
+  if (file.type === "image/heic") {
+    return t("capture:lanes.photo.errors.heic", { name: file.name });
   }
   if (!ALLOWED_PHOTO_MIME.has(file.type)) {
     return t("capture:lanes.photo.errors.unsupported", { name: file.name });

@@ -25,6 +25,7 @@ import { LogoMark } from "@/shared/components/logo";
 export type ShareAckError =
   | "no-input"
   | "unsupported"
+  | "heic"
   | "too-many"
   | "too-large"
   | "network"
@@ -41,6 +42,7 @@ export function ShareAckPage({
   const errorCode: ShareAckError | null =
     error === "no-input" ||
     error === "unsupported" ||
+    error === "heic" ||
     error === "too-many" ||
     error === "too-large" ||
     error === "network" ||
@@ -61,7 +63,9 @@ export function ShareAckPage({
             {isError ? t("share:errorTitle") : t("share:ackTitle")}
           </CardTitle>
           <CardDescription>
-            {isError ? t(`share:errors.${errorCode ?? "server"}`) : t("share:ackDescription")}
+            {isError
+              ? t(`share:errors.${errorCode ?? "server"}`)
+              : t("share:ackDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
@@ -85,11 +89,7 @@ export function ShareAckPage({
             <Inbox data-icon="inline-start" />
             {t("share:openInbox")}
           </Button>
-          <Button
-            variant="outline"
-            render={<a href="/" />}
-            className="w-full"
-          >
+          <Button variant="outline" render={<a href="/" />} className="w-full">
             {t("share:backHome")}
           </Button>
           <p className="pt-1 text-center text-xs text-muted-foreground">

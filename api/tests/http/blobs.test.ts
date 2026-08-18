@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import cookie from "@fastify/cookie";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -63,6 +63,9 @@ const MP4 = Buffer.from(
   "000000186674797069736f6d0000020069736f6d69736f32617663316d7064",
   "hex",
 );
+const HEIC = readFileSync(
+  new URL("../fixtures/images/thumbnail.heic", import.meta.url),
+);
 // Byte-distinct variants of the same format (identical files in ONE request
 // race the sha256-dedupe 23505 path, which the harness cannot survive on its
 // single connection — see the harness-single-conn-failing-statement note).
@@ -71,6 +74,16 @@ const PNG_B = Buffer.concat([PNG, Buffer.from([0x01])]);
 
 function sha256Hex(buf: Buffer): string {
   return createHash("sha256").update(buf).digest("hex");
+}
+
+async function enqueuedForBlob(task: string, blobId: string): Promise<number> {
+  const rows = await db.execute(
+    sql`select count(*)::int as n
+        from graphile_worker._private_jobs j
+        join graphile_worker._private_tasks t on t.id = j.task_id
+        where t.identifier = ${task} and j.payload->>'blobId' = ${blobId}`,
+  );
+  return rows.rows[0].n as number;
 }
 
 /** Queued graphile jobs for a task whose payload names this import job
@@ -268,7 +281,7 @@ describe("POST /api/upload (raz.11)", () => {
     expect(stored).toHaveLength(1);
   });
 
-  it("queues the vision_extract task for an image import (acceptance: blob_id + vision_extract enqueued)", async () => {
+  it("queues vision extraction and a thumbnail for an image import", async () => {
     const userId = await insertUser("queue@example.com");
     const { token } = await createSession(userId);
 
@@ -291,6 +304,27 @@ describe("POST /api/upload (raz.11)", () => {
     expect(
       await enqueuedForJob(db, "imports.vision_extract", importJobId),
     ).toBe(1);
+    expect(await enqueuedForBlob("thumbnail", job.blobId!)).toBe(1);
+  });
+
+  it("does not queue a thumbnail for a deduped blob that already has one", async () => {
+    const existing = await store.put(PNG, "image/png");
+    const existingThumb = await store.put(JPEG, "image/jpeg");
+    await db
+      .update(schema.blobs)
+      .set({ thumbKey: existingThumb.backendKey })
+      .where(eq(schema.blobs.id, existing.id));
+    const userId = await insertUser("already-thumbed@example.com");
+    const { token } = await createSession(userId);
+
+    const res = await upload(
+      PNG,
+      "again.png",
+      "image/png",
+      `${COOKIE_NAME}=${token}`,
+    );
+    expect(res.statusCode).toBe(201);
+    expect(await enqueuedForBlob("thumbnail", existing.id)).toBe(0);
   });
 
   it("rejects a file whose magic bytes do not match the declared type (.exe as .jpg)", async () => {
@@ -305,6 +339,23 @@ describe("POST /api/upload (raz.11)", () => {
     );
     expect(res.statusCode).toBe(400);
     expect(String(res.body)).toContain("content type");
+  });
+
+  it("rejects HEIC with a clear conversion message before storage", async () => {
+    const userId = await insertUser("heic@example.com");
+    const { token } = await createSession(userId);
+
+    const res = await upload(
+      HEIC,
+      "iphone.heic",
+      "image/heic",
+      `${COOKIE_NAME}=${token}`,
+    );
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("HEIC photos are not supported");
+    expect(res.body).toContain("JPEG or PNG");
+    expect(await db.select().from(schema.blobs)).toHaveLength(0);
   });
 
   it("creates ONE job carrying every photo of a multi-file upload (2dn.10 acceptance)", async () => {
@@ -477,6 +528,7 @@ describe("POST /api/upload (raz.11)", () => {
       key: "inbox:error.videoUnavailable",
     });
     expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(0);
+    expect(await enqueuedForBlob("thumbnail", job.blobId!)).toBe(0);
   });
 });
 

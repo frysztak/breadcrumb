@@ -7,6 +7,7 @@
   "errors": {
     "no-input": "There was nothing to import — share a link, text or photos.",
     "unsupported": "This content can't be imported. Share a link, text or photos.",
+    "heic": "HEIC photos are not supported. Convert the photo to JPEG or PNG, then share it again.",
     "too-many": "Too many photos — up to 4 per share.",
     "too-large": "The photo is too large — up to 25 MB per photo.",
     "network": "No connection — the share reached the app but couldn't be saved. Try again online.",

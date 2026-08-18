@@ -11,8 +11,8 @@ import { CaptureScreen } from "./capture-screen";
  * silently dropping the rejected page.
  */
 
-function photo(name: string): File {
-  return new File(["x"], name, { type: "image/jpeg" });
+function photo(name: string, type = "image/jpeg"): File {
+  return new File(["x"], name, { type });
 }
 
 function oversizedPhoto(name: string): File {
@@ -79,6 +79,20 @@ describe("CaptureScreen photo lane — cap errors", () => {
     // silently.
     expect(await screen.findAllByAltText("")).toHaveLength(4);
     expect(screen.getByText("Up to 4 photos per recipe.")).toBeInTheDocument();
+  });
+
+  it("rejects HEIC locally and does not offer it in the file picker", () => {
+    const { input, select } = renderScreen();
+    expect(input).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
+
+    select([photo("iphone.heic", "image/heic")]);
+
+    expect(
+      screen.getByText(
+        "iphone.heic is HEIC. Convert it to JPEG or PNG before uploading.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryAllByAltText("")).toHaveLength(0);
   });
 
   it("clears a previous error when a later selection is fully accepted", async () => {

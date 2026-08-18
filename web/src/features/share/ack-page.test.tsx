@@ -30,6 +30,13 @@ describe("ShareAckPage", () => {
     expect(screen.getByText(/nothing to import/i)).toBeInTheDocument();
   });
 
+  it("renders HEIC conversion guidance", () => {
+    render(<ShareAckPage error="heic" />);
+    expect(
+      screen.getByText(/Convert the photo to JPEG or PNG/i),
+    ).toBeInTheDocument();
+  });
+
   it("renders the network (service-worker) error copy", () => {
     render(<ShareAckPage error="network" />);
     expect(screen.getByText(/No connection/i)).toBeInTheDocument();

@@ -7,6 +7,7 @@
   "errors": {
     "no-input": "Nie było czego zaimportować — udostępnij link, tekst lub zdjęcia.",
     "unsupported": "Tej treści nie da się zaimportować. Udostępnij link, tekst lub zdjęcia.",
+    "heic": "Zdjęcia HEIC nie są obsługiwane. Przekonwertuj zdjęcie do JPEG lub PNG i udostępnij je ponownie.",
     "too-many": "Za dużo zdjęć — maksymalnie 4 na jedno udostępnienie.",
     "too-large": "Zdjęcie jest za duże — maksymalnie 25 MB na zdjęcie.",
     "network": "Brak połączenia — udostępnienie dotarło do aplikacji, ale nie dało się go zapisać. Spróbuj ponownie online.",

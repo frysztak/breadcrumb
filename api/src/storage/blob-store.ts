@@ -1,14 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
+import type { Db, DbTx } from "../db/client.js";
 import { blobs } from "../db/schema/index.js";
-import type { Db } from "../db/client.js";
 
 /**
  * Content-addressed blob store interface (TECH_DESIGN T10, raz.11). Two
@@ -30,8 +30,15 @@ export interface PutResult {
   sha256: string;
   size: number;
   backendKey: string;
-  /** true when the sha256 already existed — the temp file was discarded. */
+  mime: string;
+  thumbKey: string | null;
+  /** true when the sha256 already existed. */
   deduped: boolean;
+}
+
+/** Runs in the same short transaction as the blob-row insert. */
+export interface BlobPutOptions {
+  afterRow?: (tx: DbTx, result: PutResult) => Promise<void>;
 }
 
 /** Inclusive byte range for ranged reads (video playback). */
@@ -47,12 +54,16 @@ export interface BlobHead {
 
 export interface BlobStore {
   /**
-   * Stores bytes, computing sha256 while writing to a temp location, then
-   * moves them to the final content-addressed key. When a blobs row with
-   * that sha256 already exists the temp file is discarded and the existing
-   * row returned with deduped:true.
+   * Stores bytes first, then inserts/dedupes the blob row in a short
+   * transaction. `afterRow` runs in that transaction, allowing callers to
+   * atomically enqueue work for the row without holding a database connection
+   * during filesystem or S3 I/O.
    */
-  put(input: Buffer | Readable, mime: string): Promise<PutResult>;
+  put(
+    input: Buffer | Readable,
+    mime: string,
+    options?: BlobPutOptions,
+  ): Promise<PutResult>;
   /** Streams the stored bytes; null when the key does not exist. */
   get(backendKey: string, range?: BlobRange): Promise<Readable | null>;
   /** Metadata for a stored key; null when it does not exist. */
@@ -73,7 +84,7 @@ export function sha256Hex(buf: Buffer): string {
 /**
  * Streams `input` to a temp file under `dir`, hashing and counting bytes on
  * the way. Returns the temp path, sha256 and size. The caller moves/deletes
- * the temp file once it decides (dedupe check) what to do.
+ * the temp file once it decides what to do.
  */
 export async function writeToTemp(
   input: Buffer | Readable,
@@ -104,55 +115,74 @@ export async function writeToTemp(
 }
 
 /**
- * The blobs-row half of `put`, shared by every backend: content-addressed
- * dedupe. Returns the (possibly pre-existing) row id and whether it was new.
- * Unique-violation on sha256 is handled by re-selecting the winner — two
- * concurrent uploads of the same bytes race here and only one row wins.
+ * The blobs-row half of `put`, shared by every backend. The conflict path
+ * updates only sha256 to its same value and returns the winner directly; it
+ * never relies on a second SELECT from a possibly stale transaction snapshot.
  */
 export async function findOrCreateBlobRow(
-  db: Db,
+  db: Db | DbTx,
   args: { sha256: string; size: number; mime: string; backendKey: string },
-): Promise<{ id: string; deduped: boolean }> {
+): Promise<{
+  id: string;
+  mime: string;
+  thumbKey: string | null;
+  deduped: boolean;
+}> {
   const existing = await db
-    .select({ id: blobs.id })
+    .select({ id: blobs.id, mime: blobs.mime, thumbKey: blobs.thumbKey })
     .from(blobs)
     .where(eq(blobs.sha256, args.sha256))
     .limit(1);
-  if (existing[0]) return { id: existing[0].id, deduped: true };
+  if (existing[0]) return { ...existing[0], deduped: true };
 
-  try {
-    const [row] = await db
-      .insert(blobs)
-      .values(args)
-      .returning({ id: blobs.id });
-    if (row === undefined) throw new Error("blobs insert returned no row");
-    return { id: row.id, deduped: false };
-  } catch (err) {
-    // Only a real sha256-unique race (Postgres 23505) is the dedupe path.
-    // Any other insert failure (FK, connection drop, permissions) must
-    // propagate even when a row for this hash now exists — treating it as a
-    // win would silently mask the error as deduped:true.
-    if (!isUniqueViolation(err)) throw err;
-    const winner = await db
-      .select({ id: blobs.id })
-      .from(blobs)
-      .where(eq(blobs.sha256, args.sha256))
-      .limit(1);
-    if (winner[0]) return { id: winner[0].id, deduped: true };
-    throw err;
-  }
+  // PostgreSQL's xmax is zero for an inserted tuple and nonzero for the
+  // DO UPDATE conflict path. Returning it gives us the winner in one
+  // statement, including under a non-default transaction isolation level.
+  const [row] = await db
+    .insert(blobs)
+    .values(args)
+    .onConflictDoUpdate({
+      target: blobs.sha256,
+      set: { sha256: sql`excluded.sha256` },
+    })
+    .returning({
+      id: blobs.id,
+      mime: blobs.mime,
+      thumbKey: blobs.thumbKey,
+      deduped: sql<boolean>`xmax <> 0`,
+    });
+  if (row === undefined) throw new Error("blobs upsert returned no row");
+  return row;
 }
 
 /**
- * True only for a Postgres unique-constraint violation (SQLSTATE 23505),
- * which is what a concurrent put of the same bytes races on. Everything else
- * is a real failure and must not be mistaken for a dedupe win.
+ * Records a stored object's metadata and optional dependent work together.
+ * Object I/O intentionally happens before this function: database locks only
+ * cover the row upsert plus `afterRow`, never a 25 MB upload or S3 request.
  */
-export function isUniqueViolation(err: unknown): boolean {
-  return (err as { code?: string } | null | undefined)?.code === "23505";
+export async function recordBlobRow(
+  db: Db,
+  args: { sha256: string; size: number; mime: string; backendKey: string },
+  options: BlobPutOptions = {},
+): Promise<PutResult> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await db.transaction(async (tx) => {
+        const row = await findOrCreateBlobRow(tx, args);
+        const result: PutResult = { ...args, ...row };
+        await options.afterRow?.(tx, result);
+        return result;
+      });
+    } catch (err) {
+      // A non-default SERIALIZABLE/REPEATABLE READ deployment can still ask
+      // PostgreSQL to retry a conflicting upsert. This transaction is short
+      // and side-effect-free outside the database, so retry it safely.
+      if (!isRetryableTransactionError(err) || attempt >= 2) throw err;
+    }
+  }
 }
 
-/** Removes a temp file if it exists (dedupe discard path). */
-export async function discardTemp(tempPath: string): Promise<void> {
-  await rm(tempPath, { force: true });
+function isRetryableTransactionError(err: unknown): boolean {
+  const code = (err as { code?: string } | null | undefined)?.code;
+  return code === "40001" || code === "40P01";
 }

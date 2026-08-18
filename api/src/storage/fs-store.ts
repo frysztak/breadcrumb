@@ -9,8 +9,7 @@ import type { Db } from "../db/client.js";
 import { blobs } from "../db/schema/index.js";
 import {
   backendKeyFor,
-  discardTemp,
-  findOrCreateBlobRow,
+  recordBlobRow,
   writeToTemp,
   type BlobHead,
   type BlobStore,
@@ -27,25 +26,17 @@ export function createFsStore(db: Db, root: string): BlobStore {
   const tempDir = path.join(root, ".tmp");
 
   return {
-    async put(input, mime): Promise<PutResult> {
+    async put(input, mime, options): Promise<PutResult> {
       const { tempPath, sha256, size } = await writeToTemp(input, tempDir);
       const backendKey = backendKeyFor(sha256);
-
-      const row = await findOrCreateBlobRow(db, {
-        sha256,
-        size,
-        mime,
-        backendKey,
-      });
-      if (row.deduped) {
-        await discardTemp(tempPath);
-        return { id: row.id, sha256, size, backendKey, deduped: true };
-      }
-
       const finalPath = path.join(root, backendKey);
+
+      // Rename is local and atomic; it happens before the short row/enqueue
+      // transaction so a worker can never observe a committed row without
+      // its object. Concurrent writers have the same content hash and bytes.
       await mkdir(path.dirname(finalPath), { recursive: true });
       await rename(tempPath, finalPath);
-      return { id: row.id, sha256, size, backendKey, deduped: false };
+      return recordBlobRow(db, { sha256, size, mime, backendKey }, options);
     },
 
     async get(backendKey, range): Promise<Readable | null> {

@@ -2,6 +2,7 @@
 // (defineTask at module scope). Import it for its side effect in the worker
 // entrypoint and any script that needs the task registry populated.
 import "./noop.js";
+import "./thumbnail.js";
 import "./food-canonicalise.js";
 import "./fetch.js";
 import "./structure.js";

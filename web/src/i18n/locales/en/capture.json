@@ -29,7 +29,8 @@
         "visionUnavailable": "This instance has no vision model, so image import isn't available. Ask your admin to configure MODEL_VISION.",
         "tooMany": "Up to {max} photos per recipe.",
         "oversized": "{name} is over 25 MB — each photo is limited to 25 MB.",
-        "unsupported": "{name} isn't a supported image. Use JPEG, PNG, WebP or HEIC.",
+        "unsupported": "{name} isn't a supported image. Use JPEG, PNG or WebP.",
+        "heic": "{name} is HEIC. Convert it to JPEG or PNG before uploading.",
         "uploadFailed": "Upload failed — the server rejected the photos. Try again with fewer or smaller files."
       }
     },

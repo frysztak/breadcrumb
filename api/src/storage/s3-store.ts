@@ -19,8 +19,7 @@ import type { Db } from "../db/client.js";
 import { blobs } from "../db/schema/index.js";
 import {
   backendKeyFor,
-  discardTemp,
-  findOrCreateBlobRow,
+  recordBlobRow,
   writeToTemp,
   type BlobHead,
   type BlobStore,
@@ -64,36 +63,27 @@ export async function createS3Store(
   const client = new S3Client(clientConfig);
   const { bucket } = options;
 
-  await client.send(new CreateBucketCommand({ Bucket: bucket })).catch(
-    (err: unknown) => {
+  await client
+    .send(new CreateBucketCommand({ Bucket: bucket }))
+    .catch((err: unknown) => {
       const code = (err as { name?: string }).name ?? "";
       if (code !== BUCKET_ALREADY_EXISTS && code !== BUCKET_ALREADY_OWNED) {
         throw err;
       }
-    },
-  );
+    });
 
   const keyPath = (backendKey: string) => backendKey;
 
   return {
-    async put(input, mime): Promise<PutResult> {
+    async put(input, mime, options): Promise<PutResult> {
       const { tempPath, sha256, size } = await writeToTemp(
         input,
         path.join(tmpdir(), "breadcrumb-uploads"),
       );
       const backendKey = backendKeyFor(sha256);
 
-      const row = await findOrCreateBlobRow(db, {
-        sha256,
-        size,
-        mime,
-        backendKey,
-      });
-      if (row.deduped) {
-        await discardTemp(tempPath);
-        return { id: row.id, sha256, size, backendKey, deduped: true };
-      }
-
+      // Finish the network write before acquiring a database transaction.
+      // Same-hash writers upload identical bytes to the same immutable key.
       await client.send(
         new PutObjectCommand({
           Bucket: bucket,
@@ -104,7 +94,7 @@ export async function createS3Store(
         }),
       );
       await rm(tempPath, { force: true });
-      return { id: row.id, sha256, size, backendKey, deduped: false };
+      return recordBlobRow(db, { sha256, size, mime, backendKey }, options);
     },
 
     async get(backendKey, range): Promise<Readable | null> {
@@ -113,9 +103,7 @@ export async function createS3Store(
           new GetObjectCommand({
             Bucket: bucket,
             Key: keyPath(backendKey),
-            ...(range
-              ? { Range: `bytes=${range.start}-${range.end}` }
-              : {}),
+            ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
           }),
         );
         // In the node runtime the SDK streams via an async iterable or a

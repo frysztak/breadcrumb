@@ -9,6 +9,7 @@ import {
 } from "../domain/capture/ingest.js";
 import {
   createUploadJob,
+  HEIC_UPLOAD_ERROR,
   MAX_UPLOAD_BYTES,
   MAX_UPLOAD_FILES,
   type UploadFilePart,
@@ -44,7 +45,7 @@ import type { BlobStore } from "../storage/blob-store.js";
  * as a friendly message — a raw JSON 4xx would be the only thing visible in
  * the freshly-opened app window. The ack error codes are a closed set
  * (see web/src/routes/share.ack.tsx): too-many, too-large, unsupported,
- * no-input, server.
+ * heic, no-input, server.
  */
 
 export interface ShareRoutesOptions {
@@ -56,11 +57,7 @@ export interface ShareRoutesOptions {
 
 /** The ack screen's closed set of error codes (web share namespace). */
 type ShareErrorCode =
-  | "too-many"
-  | "too-large"
-  | "unsupported"
-  | "no-input"
-  | "server";
+  "too-many" | "too-large" | "unsupported" | "heic" | "no-input" | "server";
 
 const MAX_TEXT_BYTES = 200_000; // matches capture.fromText
 
@@ -186,11 +183,13 @@ export async function shareRoutes(
       });
       if (!result.ok) {
         const code: ShareErrorCode =
-          result.status === 413
-            ? "too-many"
-            : result.status === 500
-              ? "server"
-              : "unsupported";
+          result.error === HEIC_UPLOAD_ERROR
+            ? "heic"
+            : result.status === 413
+              ? "too-many"
+              : result.status === 500
+                ? "server"
+                : "unsupported";
         return redirectToAck(reply, respondJson, { error: code });
       }
       if (result.kind !== "capture") {
@@ -257,9 +256,10 @@ function isHttpUrl(url: string): boolean {
   }
 }
 
-function shareAckUrl(
-  payload: { jobId?: string; error?: ShareErrorCode },
-): string {
+function shareAckUrl(payload: {
+  jobId?: string;
+  error?: ShareErrorCode;
+}): string {
   if (payload.jobId !== undefined) {
     return `/share/ack?jobId=${encodeURIComponent(payload.jobId)}`;
   }
