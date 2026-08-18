@@ -21,6 +21,12 @@
  * The parsed food string is persisted to ingredient_lines.food_text — the
  * structure step's schema has no food column, and match_foods (2dn.7) needs
  * matchFood()'s rawFoodString ("quantity/unit already removed by the parser").
+ *
+ * SECTION HEADINGS (2dn.23 audit decision): ingredient_lines.section is
+ * deliberately NEVER selected or parsed. Headings are display metadata — they
+ * must not leak into food_text, the LLM's parsing input (raw_text only), or
+ * anything the deterministic validator sees. A recipe's parse output must be
+ * identical with or without section headings.
  */
 
 import { asc, eq } from "drizzle-orm";

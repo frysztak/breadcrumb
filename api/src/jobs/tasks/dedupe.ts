@@ -3,6 +3,12 @@
  * normalised web-source URL — never embeddings or recipe content. A duplicate
  * keeps the existing curated recipe intact, deletes this draft, and leaves the
  * import row pointing at the library copy for its notification/UI link.
+ *
+ * SECTION HEADINGS (2dn.23 audit decision): headings are display metadata and
+ * must NOT change dedupe behaviour — not now (URL-only comparison) and not
+ * later: if an ingredient-set comparison ever lands, it must key on the same
+ * content fields as today, so a recipe split into sections dedupes identically
+ * to the same recipe as one flat list.
  */
 
 import { and, asc, eq, ne, sql } from "drizzle-orm";

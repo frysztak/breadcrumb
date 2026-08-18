@@ -21,6 +21,11 @@ import {
  * valid when the outer query joins other tables (collections.byId joins
  * collection_recipes, which has no id/name collision, but the principle
  * holds).
+ *
+ * SECTION HEADINGS (2dn.23 audit decision): no change needed — the card
+ * projection carries NO step or ingredient content at all, so headings can
+ * never leak into the grid. Only the full-document loader (load.ts) selects
+ * section columns.
  */
 export const recipeCardTagsExpr = sql<string[]>`(
   select coalesce(array_agg(${sql.raw(`"tags"."name"`)} order by ${sql.raw(`"tags"."name"`)}), '{}'::text[])

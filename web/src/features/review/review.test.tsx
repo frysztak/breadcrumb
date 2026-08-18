@@ -20,10 +20,11 @@ function draft(overrides: Partial<ReviewDraft> = {}): ReviewDraft {
     language: "en",
     notes: "",
     tags: [],
-    steps: [{ key: "step", text: "Cook" }],
+    steps: [{ key: "step", text: "Cook", section: null }],
     ingredients: [
       {
         key: "a",
+        section: null,
         quantityMin: "",
         quantityMax: "",
         quantityRaw: null,
@@ -39,6 +40,7 @@ function draft(overrides: Partial<ReviewDraft> = {}): ReviewDraft {
       },
       {
         key: "b",
+        section: null,
         quantityMin: "1",
         quantityMax: "2",
         quantityRaw: null,
@@ -54,6 +56,7 @@ function draft(overrides: Partial<ReviewDraft> = {}): ReviewDraft {
       },
       {
         key: "c",
+        section: null,
         quantityMin: "3",
         quantityMax: "",
         quantityRaw: null,
@@ -104,6 +107,7 @@ function recipe(overrides: Partial<ReviewRecipe> = {}): ReviewRecipe {
       {
         id: "00000000-0000-0000-0000-000000000002",
         position: 0,
+        section: null,
         text: "Cook until tender.",
       },
     ],
@@ -111,6 +115,7 @@ function recipe(overrides: Partial<ReviewRecipe> = {}): ReviewRecipe {
       {
         id: "00000000-0000-0000-0000-000000000003",
         position: 0,
+        section: null,
         quantityMin: "1",
         quantityMax: null,
         quantityRaw: "1 piece",
@@ -185,6 +190,7 @@ describe("candidate suggestions (2dn.22)", () => {
         {
           id: "00000000-0000-0000-0000-000000000003",
           position: 0,
+          section: null,
           quantityMin: "1",
           quantityMax: null,
           quantityRaw: "1 piece",
@@ -265,6 +271,7 @@ describe("candidate suggestions (2dn.22)", () => {
         {
           id: "00000000-0000-0000-0000-000000000003",
           position: 0,
+          section: null,
           quantityMin: "1",
           quantityMax: null,
           quantityRaw: "1 piece",
@@ -289,6 +296,7 @@ describe("candidate suggestions (2dn.22)", () => {
           {
             id: "00000000-0000-0000-0000-000000000003",
             position: 0,
+            section: null,
             quantityMin: "1",
             quantityMax: null,
             quantityRaw: "1 piece",
@@ -325,6 +333,7 @@ describe("candidate suggestions (2dn.22)", () => {
               {
                 id: "00000000-0000-0000-0000-000000000003",
                 position: 0,
+                section: null,
                 quantityMin: null,
                 quantityMax: null,
                 quantityRaw: null,

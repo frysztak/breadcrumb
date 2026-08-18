@@ -25,6 +25,7 @@ function recipe(overrides: Partial<ReviewRecipe> = {}): ReviewRecipe {
       {
         id: "00000000-0000-0000-0000-000000000003",
         position: 0,
+        section: null,
         text: "Cook until tender.",
       },
     ],
@@ -32,6 +33,7 @@ function recipe(overrides: Partial<ReviewRecipe> = {}): ReviewRecipe {
       {
         id: "00000000-0000-0000-0000-000000000004",
         position: 0,
+        section: null,
         quantityMin: "200",
         quantityMax: null,
         quantityRaw: "200 g",
@@ -95,6 +97,7 @@ export const FiveUnmatchedFoods: Story = {
       ingredientLines: Array.from({ length: 5 }, (_, index) => ({
         id: `00000000-0000-0000-0000-00000000001${index}`,
         position: index,
+        section: null,
         quantityMin: null,
         quantityMax: null,
         quantityRaw: null,

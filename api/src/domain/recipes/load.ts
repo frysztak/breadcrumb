@@ -42,10 +42,18 @@ export interface FullRecipe {
   /** The blob thumb route for the main image; null when none/absent thumb. */
   mainImageThumbUrl: string | null;
   tags: Array<{ id: string; name: string }>;
-  steps: Array<{ id: string; position: number; text: string }>;
+  steps: Array<{
+    id: string;
+    position: number;
+    text: string;
+    /** Named section heading (2dn.23); null = ungrouped step. */
+    section: string | null;
+  }>;
   ingredientLines: Array<{
     id: string;
     position: number;
+    /** Named section heading (2dn.23); null = ungrouped line. */
+    section: string | null;
     quantityMin: string | null;
     quantityMax: string | null;
     quantityRaw: string | null;
@@ -132,6 +140,7 @@ export async function loadRecipe(
       .select({
         id: ingredientLines.id,
         position: ingredientLines.position,
+        section: ingredientLines.section,
         quantityMin: ingredientLines.quantityMin,
         quantityMax: ingredientLines.quantityMax,
         quantityRaw: ingredientLines.quantityRaw,

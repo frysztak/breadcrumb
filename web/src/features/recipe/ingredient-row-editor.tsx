@@ -42,6 +42,9 @@ export type IngredientEditorNamespace = "recipe" | "review";
  * its `foodId` and match state, while raw text stays visible as provenance. */
 export interface EditableIngredient {
   key: string;
+  /** Named section heading (2dn.23); null = ungrouped line. Round-tripped
+   * but not editable yet — the heading editor is 2dn.26. */
+  section: string | null;
   quantityMin: string;
   quantityMax: string;
   quantityRaw: string | null;

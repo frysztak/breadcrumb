@@ -6,6 +6,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -91,6 +92,13 @@ export const ingredientLines = pgTable(
       .notNull()
       .references(() => recipes.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
+    // Optional named section heading (2dn.23), e.g. "Ingredients (sauce)".
+    // NULL = ungrouped line, rendered with no heading. A group is a
+    // CONTIGUOUS run of equal section over position order; two non-adjacent
+    // runs with the same heading are two groups (never deduped/merged).
+    // Normalised on write (trim, collapse inner whitespace, "" -> NULL,
+    // max 200 chars). Existing rows stay NULL — no backfill.
+    section: text("section"),
     // max NULL = single value; both NULL = "to taste".
     quantityMin: numeric("quantity_min"),
     quantityMax: numeric("quantity_max"),
@@ -123,6 +131,12 @@ export const ingredientLines = pgTable(
       table.position,
     ),
     index("ingredient_lines_food_id_idx").on(table.foodId),
+    // The 200-char cap is the storage backstop behind the two write paths
+    // (CRUD rejects, persist-draft truncates — see normaliseSection).
+    check(
+      "ingredient_lines_section_length_check",
+      sql`char_length(${table.section}) <= 200`,
+    ),
   ],
 );
 
@@ -134,12 +148,22 @@ export const steps = pgTable(
       .notNull()
       .references(() => recipes.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
+    // Optional named section heading (2dn.23), e.g. "Preparation (topping)".
+    // Same model as ingredient_lines.section: NULL = ungrouped; a group is a
+    // contiguous run of equal section over position order. Normalised on
+    // write; existing rows stay NULL — no backfill.
+    section: text("section"),
     text: text("text").notNull(),
   },
   (table) => [
     unique("steps_recipe_id_position_unique").on(
       table.recipeId,
       table.position,
+    ),
+    // Same storage backstop as ingredient_lines.section.
+    check(
+      "steps_section_length_check",
+      sql`char_length(${table.section}) <= 200`,
     ),
   ],
 );

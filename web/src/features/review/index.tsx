@@ -369,6 +369,7 @@ export function ReviewEditor({
         ...draft.ingredients,
         {
           key,
+          section: null,
           quantityMin: "",
           quantityMax: "",
           quantityRaw: null,

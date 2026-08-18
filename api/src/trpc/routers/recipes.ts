@@ -30,6 +30,7 @@ import {
 } from "../../domain/recipes/card.js";
 import { loadRecipe } from "../../domain/recipes/load.js";
 import {
+  normaliseSection,
   recipeInputSchema,
   type RecipeInput,
 } from "../../domain/recipes/schemas.js";
@@ -126,6 +127,7 @@ async function writeDocument(
         recipeId,
         position: s.position,
         text: s.text,
+        section: normaliseSection(s.section),
       })),
     );
   }
@@ -144,6 +146,7 @@ async function writeDocument(
         matchState: l.matchState,
         candidateFoodIds: l.candidateFoodIds ?? null,
         candidateFoodNames: l.candidateFoodNames ?? null,
+        section: normaliseSection(l.section),
       })),
     );
   }

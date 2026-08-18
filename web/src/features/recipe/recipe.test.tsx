@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import i18n from "@/i18n";
 import { RecipeDetail } from "./recipe-detail";
+import { draftFromRecipe, patchFromDraft } from "./recipe-document";
 import {
   blankRecipeDraft,
-  patchFromDraft,
   type RecipeRecord,
 } from "./recipe-editor";
 
@@ -32,12 +32,14 @@ function recipe(overrides: Partial<RecipeRecord> = {}): RecipeRecord {
         id: "00000000-0000-0000-0000-000000000004",
         position: 0,
         text: "Simmer until tender.",
+        section: null,
       },
     ],
     ingredientLines: [
       {
         id: "00000000-0000-0000-0000-000000000005",
         position: 0,
+        section: null,
         quantityMin: null,
         quantityMax: null,
         quantityRaw: null,
@@ -102,6 +104,7 @@ describe("recipe editor patch", () => {
         ingredients: [
           {
             key: "line",
+            section: null,
             quantityMin: "",
             quantityMax: "",
             quantityRaw: null,
@@ -132,5 +135,93 @@ describe("recipe editor patch", () => {
         },
       ],
     });
+  });
+
+  it("round-trips section headings so an editor save never wipes them (2dn.23)", () => {
+    // Regression: patchFromDraft once rebuilt steps/ingredients without
+    // section, and updateRecipeDocument deletes + reinserts every child row
+    // — the first save from the editor or review screen silently dropped
+    // every heading.
+    const draft = draftFromRecipe({
+      title: "Sectioned",
+      language: "en",
+      servings: null,
+      notes: null,
+      tags: [],
+      steps: [
+        {
+          id: "s1",
+          position: 1,
+          text: "Make the base",
+          section: "Preparation (base)",
+        },
+        { id: "s2", position: 2, text: "Standalone", section: null },
+      ],
+      ingredientLines: [
+        {
+          id: "l1",
+          position: 1,
+          section: "Ingredients (base)",
+          quantityMin: null,
+          quantityMax: null,
+          quantityRaw: null,
+          unit: null,
+          foodId: null,
+          prepNote: null,
+          rawText: "200 g flour",
+          matchState: "unmatched",
+          foodName: null,
+          foodText: null,
+          candidateFoods: [],
+          candidateFoodNames: [],
+        },
+        {
+          id: "l2",
+          position: 2,
+          section: null,
+          quantityMin: null,
+          quantityMax: null,
+          quantityRaw: null,
+          unit: null,
+          foodId: null,
+          prepNote: null,
+          rawText: "salt",
+          matchState: "unmatched",
+          foodName: null,
+          foodText: null,
+          candidateFoods: [],
+          candidateFoodNames: [],
+        },
+      ],
+    });
+
+    expect(draft.steps.map((s) => s.section)).toEqual([
+      "Preparation (base)",
+      null,
+    ]);
+    expect(draft.ingredients.map((l) => l.section)).toEqual([
+      "Ingredients (base)",
+      null,
+    ]);
+
+    const patch = patchFromDraft(draft, "draft");
+    expect(patch.steps.map((s) => s.section)).toEqual([
+      "Preparation (base)",
+      null,
+    ]);
+    expect(patch.ingredients.map((l) => l.section)).toEqual([
+      "Ingredients (base)",
+      null,
+    ]);
+
+    // Whitespace-only headings normalise to null, matching the server.
+    const patch2 = patchFromDraft(
+      {
+        ...draft,
+        steps: [{ key: "s1", text: "Step", section: "   " }],
+      },
+      "draft",
+    );
+    expect(patch2.steps[0]!.section).toBeNull();
   });
 });

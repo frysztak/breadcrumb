@@ -11,8 +11,26 @@ export const recipeDraftSchema = z.object({
   language: z.string(),
   servings: z.number().nullable(),
   notes: z.string().nullable(),
-  ingredients: z.array(z.object({ rawText: z.string() })),
-  steps: z.array(z.object({ text: z.string() })),
+  ingredients: z.array(
+    z.object({
+      rawText: z.string(),
+      // Optional named section heading (2dn.23). Permissive here on purpose:
+      // the EXTRACTION task (2dn.24) makes the model emit it and owns its
+      // validation contract; absent/null = ungrouped line. persist-draft
+      // normalises on write (domain/recipes/schemas.normaliseSection), which
+      // TRUNCATES at 200 chars rather than reject: a long heading is
+      // recoverable metadata and must not fail the draft or trigger the
+      // structure step's repair retry.
+      section: z.string().nullable().optional(),
+    }),
+  ),
+  steps: z.array(
+    z.object({
+      text: z.string(),
+      // Same permissive + truncate-on-write contract as ingredient sections.
+      section: z.string().nullable().optional(),
+    }),
+  ),
 });
 export type RecipeDraft = z.infer<typeof recipeDraftSchema>;
 

@@ -32,11 +32,13 @@ function recipe(overrides: Partial<RecipeRecord> = {}): RecipeRecord {
       {
         id: "00000000-0000-0000-0000-000000000005",
         position: 0,
+        section: null,
         text: "Simmer until tender.",
       },
       {
         id: "00000000-0000-0000-0000-000000000006",
         position: 1,
+        section: null,
         text: "Taste and serve.",
       },
     ],
@@ -44,6 +46,7 @@ function recipe(overrides: Partial<RecipeRecord> = {}): RecipeRecord {
       {
         id: "00000000-0000-0000-0000-000000000007",
         position: 0,
+        section: null,
         quantityMin: "200",
         quantityMax: null,
         quantityRaw: "200 g",
@@ -60,6 +63,7 @@ function recipe(overrides: Partial<RecipeRecord> = {}): RecipeRecord {
       {
         id: "00000000-0000-0000-0000-000000000009",
         position: 1,
+        section: null,
         quantityMin: null,
         quantityMax: null,
         quantityRaw: null,

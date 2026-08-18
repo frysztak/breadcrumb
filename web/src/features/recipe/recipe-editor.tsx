@@ -132,6 +132,7 @@ export function RecipeEditor({
         ...draft.ingredients,
         {
           key: `new-${crypto.randomUUID()}`,
+          section: null,
           quantityMin: "",
           quantityMax: "",
           quantityRaw: null,

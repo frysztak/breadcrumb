@@ -60,7 +60,7 @@ export interface RecipeDocumentDraft {
   language: string;
   notes: string;
   tags: string[];
-  steps: Array<{ key: string; text: string }>;
+  steps: Array<{ key: string; text: string; section: string | null }>;
   ingredients: EditableIngredient[];
 }
 
@@ -347,7 +347,12 @@ function StepsEditor({
         size="sm"
         className="mt-3"
         onClick={() =>
-          onChange([...steps, { key: `new-${crypto.randomUUID()}`, text: "" }])
+          onChange([
+            ...steps,
+            // section: null — a brand-new step is ungrouped (no editor
+            // field for headings until 2dn.26).
+            { key: `new-${crypto.randomUUID()}`, text: "", section: null },
+          ])
         }
       >
         <Plus data-icon="inline-start" />

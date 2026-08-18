@@ -161,6 +161,84 @@ describe("recipes.create + byId round-trip (acceptance)", () => {
   });
 });
 
+describe("section headings (2dn.23 acceptance)", () => {
+  it("round-trips grouped ingredients and grouped steps, preserving runs and order", async () => {
+    const created = await caller.recipes.create(
+      doc({
+        title: "Sectioned",
+        steps: [
+          { position: 1, text: "Make the base", section: "Preparation (base)" },
+          { position: 2, text: "Make the topping", section: "Preparation (topping)" },
+          // Two non-adjacent runs with the same heading are TWO groups —
+          // never deduped or merged (model rule).
+          { position: 3, text: "Back to the base", section: "Preparation (base)" },
+          { position: 4, text: "Standalone final step" },
+        ],
+        ingredients: [
+          { position: 1, rawText: "200 g flour", matchState: "unmatched", section: "Ingredients (base)" },
+          { position: 2, rawText: "100 g sugar", matchState: "unmatched", section: "Ingredients (topping)" },
+          { position: 3, rawText: "salt", matchState: "unmatched" },
+        ],
+      }),
+    );
+
+    expect(created.steps.map((s) => ({ text: s.text, section: s.section }))).toEqual([
+      { text: "Make the base", section: "Preparation (base)" },
+      { text: "Make the topping", section: "Preparation (topping)" },
+      { text: "Back to the base", section: "Preparation (base)" },
+      { text: "Standalone final step", section: null },
+    ]);
+    expect(
+      created.ingredientLines.map((l) => ({ rawText: l.rawText, section: l.section })),
+    ).toEqual([
+      { rawText: "200 g flour", section: "Ingredients (base)" },
+      { rawText: "100 g sugar", section: "Ingredients (topping)" },
+      { rawText: "salt", section: null },
+    ]);
+
+    // byId returns the identical document.
+    const fetched = await caller.recipes.byId({ id: created.id });
+    expect(fetched.steps).toEqual(created.steps);
+    expect(fetched.ingredientLines).toEqual(created.ingredientLines);
+  });
+
+  it("normalises section on write: trim, inner-whitespace collapse, empty -> NULL", async () => {
+    const created = await caller.recipes.create(
+      doc({
+        steps: [
+          { position: 1, text: "Step", section: "  Preparation  (sauce)   " },
+          { position: 2, text: "Step two", section: "   " },
+        ],
+        ingredients: [
+          { position: 1, rawText: "x", matchState: "unmatched", section: "" },
+          { position: 2, rawText: "y", matchState: "unmatched", section: null },
+        ],
+      }),
+    );
+
+    expect(created.steps.map((s) => s.section)).toEqual([
+      "Preparation (sauce)",
+      null, // whitespace-only -> NULL
+    ]);
+    expect(created.ingredientLines.map((l) => l.section)).toEqual([null, null]);
+
+    // The stored rows agree with the document (nothing reconstructs a
+    // heading at read time).
+    const stepRows = await db
+      .select({ section: schema.steps.section })
+      .from(schema.steps)
+      .where(eq(schema.steps.recipeId, created.id))
+      .orderBy(schema.steps.position);
+    expect(stepRows.map((r) => r.section)).toEqual(["Preparation (sauce)", null]);
+  });
+
+  it("rejects a section longer than 200 chars", async () => {
+    await expect(
+      caller.recipes.create(doc({ steps: [{ position: 1, text: "Step", section: "x".repeat(201) }] })),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
 describe("tag resolution (acceptance)", () => {
   it('reuses ONE tag row for ["Obiad"] then ["obiad "]', async () => {
     await caller.recipes.create(doc({ tags: ["Obiad"] }));

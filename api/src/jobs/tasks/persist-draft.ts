@@ -12,6 +12,7 @@ import {
   type Source,
 } from "../../db/schema/index.js";
 import type { RecipeDraft } from "../../domain/import/schemas.js";
+import { normaliseSection } from "../../domain/recipes/schemas.js";
 import { chain } from "../../domain/jobs/state.js";
 
 /**
@@ -58,6 +59,9 @@ export async function persistDraft(opts: {
       recipeId: recipe.id,
       position,
       text: step.text,
+      // Section headings persist like any other draft field; their EXTRACTION
+      // from sources is 2dn.24's job.
+      section: normaliseSection(step.section),
     })),
   );
   await tx.insert(ingredientLines).values(
@@ -65,6 +69,7 @@ export async function persistDraft(opts: {
       recipeId: recipe.id,
       position,
       rawText: ingredient.rawText,
+      section: normaliseSection(ingredient.section),
       quantityMin: null,
       quantityMax: null,
       quantityRaw: null,

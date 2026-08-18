@@ -14,6 +14,40 @@ import { z } from "zod";
 
 const numericish = z.union([z.string(), z.number()]).transform(String);
 
+/**
+ * Section-heading normalisation (2dn.23 model). Server-side contract, shared
+ * by BOTH write paths (recipe CRUD here and jobs/tasks/persist-draft.ts, whose
+ * draft shape is not validated against recipeInputSchema):
+ * trim, collapse inner whitespace, "" -> null, cap at 200 chars. Undefined/
+ * null -> null.
+ *
+ * The 200 cap differs by path on purpose: the CRUD schema REJECTS a longer
+ * heading (client bug, typed by zod BEFORE this function runs), while the
+ * draft path TRUNCATES — a long LLM heading is recoverable metadata and must
+ * not fail the draft or burn a structure-step repair retry. Both paths
+ * therefore never store > 200 chars, which the CHECK constraints backstop.
+ */
+export function normaliseSection(
+  value: string | null | undefined,
+): string | null {
+  if (value === null || value === undefined) return null;
+  const collapsed = value.trim().replace(/\s+/g, " ");
+  return collapsed === "" ? null : collapsed.slice(0, 200);
+}
+
+/** Optional named section heading (2dn.23), e.g. "Ingredients (sauce)".
+ * null/undefined both persist as NULL (ungrouped line, no heading). The
+ * transform normalises (trim, collapse inner whitespace, "" -> null) BEFORE
+ * max(200), so a too-long raw value that collapses under the limit is
+ * accepted; a still-too-long heading is rejected. */
+const sectionText = z
+  .string()
+  .trim()
+  .transform((value) => value.replace(/\s+/g, " "))
+  .transform((value) => (value === "" ? null : value))
+  .pipe(z.string().max(200).nullable())
+  .nullish();
+
 export const ingredientLineInputSchema = z.object({
   position: z.number().int().min(0),
   // max NULL = single value; BOTH NULL = "to taste" — these MUST persist
@@ -36,12 +70,16 @@ export const ingredientLineInputSchema = z.object({
     .max(3)
     .nullable()
     .optional(),
+  // Section heading (2dn.23): NULL = ungrouped line.
+  section: sectionText,
 });
 export type IngredientLineInput = z.infer<typeof ingredientLineInputSchema>;
 
 export const stepInputSchema = z.object({
   position: z.number().int().min(0),
   text: z.string().min(1),
+  // Section heading (2dn.23): NULL = ungrouped step.
+  section: sectionText,
 });
 export type StepInput = z.infer<typeof stepInputSchema>;
 

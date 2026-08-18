@@ -34,6 +34,13 @@
  *
  * Cost: one extra LLM call per import, recorded in ai_usage under
  * task='translate'.
+ *
+ * SECTION HEADINGS (2dn.23 audit decision): DELIBERATELY EXCLUDED from the
+ * translate contract for now — only steps.text and ingredient_lines.raw_text
+ * are translated, so a translated recipe renders source-language headings
+ * above translated content. Translating headings with index-echo alignment
+ * is its own task (2dn.25); until it lands, keep section OUT of the
+ * translate call so this step's alignment/length contract stays unchanged.
  */
 
 import { asc, eq } from "drizzle-orm";

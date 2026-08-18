@@ -8,6 +8,12 @@
  *
  * This gives retrieval title/topic signals, ingredient semantics, and enough
  * preparation context without embedding an unbounded recipe document.
+ *
+ * SECTION HEADINGS (2dn.23 audit decision): EXCLUDED from the embedding
+ * input. Headings are display structure, not content — folding them in would
+ * change vectors for every existing recipe and force a full backfill for no
+ * retrieval gain. If the composition ever changes, it must be a deliberate
+ * contract change (see recipe docs), not an incidental side effect.
  */
 
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -149,6 +155,8 @@ export async function embeddingInput(recipeId: string): Promise<string> {
       )
       .orderBy(asc(foods.displayName)),
     db
+      // Section headings (2dn.23) are deliberately NOT selected: metadata,
+      // excluded from the embedding input (see module contract).
       .select({ text: steps.text })
       .from(steps)
       .where(eq(steps.recipeId, recipeId))

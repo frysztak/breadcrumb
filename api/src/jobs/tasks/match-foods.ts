@@ -25,6 +25,12 @@
  * Per-line via counters (exact/alias/trigram/vector/llm/created/none) are
  * aggregated and logged per import — the eval harness (2dn.17) drives the
  * matchFoodsBatched seam directly for per-import attribution.
+ *
+ * SECTION HEADINGS (2dn.23 audit decision): ingredient_lines.section is
+ * deliberately never selected. matchFood()'s rawFoodString is food_text ONLY
+ * — a heading must never leak into matching input, or the same recipe would
+ * match differently when sectioned. Matching output is unaffected by the
+ * presence of headings.
  */
 
 import { and, asc, eq, isNotNull } from "drizzle-orm";
