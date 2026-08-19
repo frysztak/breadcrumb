@@ -5,10 +5,16 @@ import {
   KeyboardSensor,
   PointerSensor,
   closestCenter,
+  useDraggable,
+  useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
+  type DraggableAttributes,
+  type DraggableSyntheticListeners,
+  type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -79,6 +85,66 @@ export interface RecipeDocumentDraft {
   ingredients: EditableIngredient[];
 }
 
+interface SectionDragHandleProps {
+  setActivatorNodeRef: (element: HTMLElement | null) => void;
+  attributes: DraggableAttributes;
+  listeners: DraggableSyntheticListeners;
+}
+
+const editorCollisionDetection: CollisionDetection = (args) => {
+  const type = args.active.data.current?.type;
+  if (type === undefined) return closestCenter(args);
+  return closestCenter({
+    ...args,
+    droppableContainers: args.droppableContainers.filter(
+      (container) => container.data.current?.type === type,
+    ),
+  });
+};
+
+const editorKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+  const activeType = args.context.active?.data.current?.type;
+  if (activeType !== "section") {
+    return sortableKeyboardCoordinates(event, args);
+  }
+  if (event.code !== "ArrowDown" && event.code !== "ArrowUp") return;
+  event.preventDefault();
+
+  const { active, collisionRect, droppableContainers, droppableRects } =
+    args.context;
+  if (active === null || collisionRect === null) return;
+  const movingDown = event.code === "ArrowDown";
+  const candidates = droppableContainers
+    .getEnabled()
+    .filter(
+      (container) =>
+        container.id !== args.active &&
+        container.data.current?.type === "section",
+    )
+    .filter((container) => {
+      const rect = droppableRects.get(container.id);
+      if (rect === undefined) return false;
+      return movingDown
+        ? collisionRect.top < rect.top
+        : collisionRect.top > rect.top;
+    });
+  if (candidates.length === 0) return;
+
+  const collisions = closestCenter({
+    active,
+    collisionRect,
+    droppableRects,
+    droppableContainers: candidates,
+    pointerCoordinates: null,
+  });
+  const target = collisions[0]?.id;
+  const targetRect =
+    target === undefined ? undefined : droppableRects.get(target);
+  return targetRect === undefined
+    ? undefined
+    : { x: targetRect.left, y: targetRect.top };
+};
+
 interface RecipeDocumentEditorProps {
   draft: RecipeDocumentDraft;
   units: UnitOption[];
@@ -122,23 +188,65 @@ export function RecipeDocumentEditor({
       activationConstraint: { distance: 8 },
     }),
     useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
+      coordinateGetter: editorKeyboardCoordinates,
     }),
   );
   const [activeIngredientKey, setActiveIngredientKey] = React.useState<
     string | null
   >(null);
+  const [activeIngredientSectionId, setActiveIngredientSectionId] =
+    React.useState<string | null>(null);
   const activeIngredient = draft.ingredients.find(
     (ingredient) => ingredient.key === activeIngredientKey,
   );
-  const handleIngredientDragStart = ({ active }: DragStartEvent) =>
-    setActiveIngredientKey(String(active.id));
+  const activeIngredientSection = ingredientRuns.find(
+    (run) =>
+      run.section !== null &&
+      sectionIdForRun(run) === activeIngredientSectionId,
+  );
+  const handleIngredientDragStart = ({ active }: DragStartEvent) => {
+    if (active.data.current?.type === "section") {
+      setActiveIngredientSectionId(String(active.id));
+      setActiveIngredientKey(null);
+    } else {
+      setActiveIngredientKey(String(active.id));
+      setActiveIngredientSectionId(null);
+    }
+  };
   const handleIngredientDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over !== null && active.id !== over.id) {
+    if (
+      active.data.current?.type === "section" &&
+      over !== null &&
+      active.id !== over.id
+    ) {
+      const next = moveSectionRun(
+        draft.ingredients,
+        String(active.id),
+        String(over.id),
+      );
+      if (next !== null) onDraftChange({ ingredients: next });
+    } else if (over !== null && active.id !== over.id) {
       moveIngredient(String(active.id), String(over.id));
     }
     setActiveIngredientKey(null);
+    setActiveIngredientSectionId(null);
   };
+  const cancelIngredientDrag = () => {
+    setActiveIngredientKey(null);
+    setActiveIngredientSectionId(null);
+  };
+  const renderIngredientRow = (ingredient: EditableIngredient) => (
+    <SortableIngredientRow
+      key={ingredient.key}
+      id={`${idPrefix}-ingredient-${ingredient.key}`}
+      ingredient={ingredient}
+      units={units}
+      language={draft.language}
+      translationNamespace={namespace}
+      onChange={(patch) => onIngredientChange(ingredient.key, patch)}
+      onRemove={() => onIngredientRemove(ingredient.key)}
+    />
+  );
   const ingredientNs = `${namespace}:ingredients`;
 
   return (
@@ -232,9 +340,9 @@ export function RecipeDocumentEditor({
         </div>
         <DndContext
           sensors={ingredientSensors}
-          collisionDetection={closestCenter}
+          collisionDetection={editorCollisionDetection}
           onDragStart={handleIngredientDragStart}
-          onDragCancel={() => setActiveIngredientKey(null)}
+          onDragCancel={cancelIngredientDrag}
           onDragEnd={handleIngredientDragEnd}
         >
           <SortableContext
@@ -242,55 +350,53 @@ export function RecipeDocumentEditor({
             strategy={verticalListSortingStrategy}
           >
             <div>
-              {ingredientRuns.map((run) => (
-                <React.Fragment key={`ingredient-run-${run.start}`}>
-                  {run.section !== null ? (
-                    <SectionHeadingEditor
-                      namespace={namespace}
-                      kind="ingredients"
-                      section={run.section}
-                      onChange={(section) =>
-                        onDraftChange({
-                          ingredients: updateSectionRange(
-                            draft.ingredients,
-                            run.start,
-                            run.end,
-                            section,
-                          ),
-                        })
-                      }
-                      onRemove={() =>
-                        onDraftChange({
-                          ingredients: updateSectionRange(
-                            draft.ingredients,
-                            run.start,
-                            run.end,
-                            null,
-                          ),
-                        })
-                      }
-                    />
-                  ) : null}
-                  {run.items.map((ingredient) => (
-                    <SortableIngredientRow
-                      key={ingredient.key}
-                      id={`${idPrefix}-ingredient-${ingredient.key}`}
-                      ingredient={ingredient}
-                      units={units}
-                      language={draft.language}
-                      translationNamespace={namespace}
-                      onChange={(patch) =>
-                        onIngredientChange(ingredient.key, patch)
-                      }
-                      onRemove={() => onIngredientRemove(ingredient.key)}
-                    />
-                  ))}
-                </React.Fragment>
-              ))}
+              {ingredientRuns.map((run) => {
+                const rows = run.items.map(renderIngredientRow);
+                if (run.section === null) return rows;
+                return (
+                  <SortableSection
+                    key={sectionIdForRun(run)}
+                    id={sectionIdForRun(run)}
+                    namespace={namespace}
+                    kind="ingredients"
+                    section={run.section}
+                    onChange={(section) =>
+                      onDraftChange({
+                        ingredients: updateSectionRange(
+                          draft.ingredients,
+                          run.start,
+                          run.end,
+                          section,
+                        ),
+                      })
+                    }
+                    onRemove={() =>
+                      onDraftChange({
+                        ingredients: updateSectionRange(
+                          draft.ingredients,
+                          run.start,
+                          run.end,
+                          null,
+                        ),
+                      })
+                    }
+                  >
+                    {rows}
+                  </SortableSection>
+                );
+              })}
             </div>
           </SortableContext>
           <DragOverlay>
-            {activeIngredient !== undefined ? (
+            {activeIngredientSection !== undefined ? (
+              <SectionDragPreview section={activeIngredientSection.section!}>
+                {activeIngredientSection.items.map((ingredient) => (
+                  <div key={ingredient.key} className="truncate">
+                    {ingredient.foodName || ingredient.rawText || "—"}
+                  </div>
+                ))}
+              </SectionDragPreview>
+            ) : activeIngredient !== undefined ? (
               <IngredientDragPreview
                 ingredient={activeIngredient}
                 units={units}
@@ -368,7 +474,10 @@ function SortableIngredientRow({
   onChange,
   onRemove,
 }: SortableIngredientRowProps) {
-  const sortable = useSortable({ id: ingredient.key });
+  const sortable = useSortable({
+    id: ingredient.key,
+    data: { type: "row" },
+  });
   const sortableProps: IngredientSortableProps = {
     setNodeRef: sortable.setNodeRef,
     setActivatorNodeRef: sortable.setActivatorNodeRef,
@@ -392,6 +501,82 @@ function SortableIngredientRow({
       onRemove={onRemove}
       sortable={sortableProps}
     />
+  );
+}
+
+function SortableSection({
+  id,
+  namespace,
+  kind,
+  section,
+  onChange,
+  onRemove,
+  children,
+}: {
+  id: string;
+  namespace: EditorNamespace;
+  kind: "ingredients" | "steps";
+  section: string;
+  onChange: (section: string) => void;
+  onRemove: () => void;
+  children: React.ReactNode;
+}) {
+  const draggable = useDraggable({ id, data: { type: "section" } });
+  const droppable = useDroppable({ id, data: { type: "section" } });
+  const setNodeRef = React.useCallback(
+    (node: HTMLElement | null) => {
+      draggable.setNodeRef(node);
+      droppable.setNodeRef(node);
+    },
+    [draggable.setNodeRef, droppable.setNodeRef],
+  );
+
+  return (
+    <div
+      ref={setNodeRef}
+      data-section-id={id}
+      style={{
+        transform: CSS.Transform.toString(draggable.transform),
+      }}
+      className={cn(draggable.isDragging && "opacity-40")}
+    >
+      <SectionHeadingEditor
+        namespace={namespace}
+        kind={kind}
+        section={section}
+        onChange={onChange}
+        onRemove={onRemove}
+        dragHandle={{
+          setActivatorNodeRef: draggable.setActivatorNodeRef,
+          attributes: draggable.attributes,
+          listeners: draggable.listeners,
+        }}
+      />
+      {children}
+    </div>
+  );
+}
+
+function SectionDragPreview({
+  section,
+  children,
+}: {
+  section: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="w-[calc(100vw-2rem)] max-w-[640px] rounded-lg border bg-card p-3 shadow-xl">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <GripVertical
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+        <span className="truncate">{section}</span>
+      </div>
+      <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -446,25 +631,64 @@ function StepsEditor({
       activationConstraint: { distance: 8 },
     }),
     useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
+      coordinateGetter: editorKeyboardCoordinates,
     }),
   );
   const runs = contiguousSectionRuns(steps);
   const [activeStepKey, setActiveStepKey] = React.useState<string | null>(null);
+  const [activeStepSectionId, setActiveStepSectionId] = React.useState<
+    string | null
+  >(null);
   const activeStep = steps.find((step) => step.key === activeStepKey);
   const activeStepIndex = steps.findIndex((step) => step.key === activeStepKey);
+  const activeStepSection = runs.find(
+    (run) =>
+      run.section !== null && sectionIdForRun(run) === activeStepSectionId,
+  );
   const move = (fromKey: string, toKey: string) => {
     const next = moveSectionedRow(steps, fromKey, toKey);
     if (next !== null) onChange(next);
   };
-  const handleStepDragStart = ({ active }: DragStartEvent) =>
-    setActiveStepKey(String(active.id));
+  const handleStepDragStart = ({ active }: DragStartEvent) => {
+    if (active.data.current?.type === "section") {
+      setActiveStepSectionId(String(active.id));
+      setActiveStepKey(null);
+    } else {
+      setActiveStepKey(String(active.id));
+      setActiveStepSectionId(null);
+    }
+  };
   const handleStepDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over !== null && active.id !== over.id) {
+    if (
+      active.data.current?.type === "section" &&
+      over !== null &&
+      active.id !== over.id
+    ) {
+      const next = moveSectionRun(steps, String(active.id), String(over.id));
+      if (next !== null) onChange(next);
+    } else if (over !== null && active.id !== over.id) {
       move(String(active.id), String(over.id));
     }
     setActiveStepKey(null);
+    setActiveStepSectionId(null);
   };
+  const cancelStepDrag = () => {
+    setActiveStepKey(null);
+    setActiveStepSectionId(null);
+  };
+  const renderStepRow = (
+    step: RecipeDocumentDraft["steps"][number],
+    index: number,
+  ) => (
+    <SortableStepRow
+      key={step.key}
+      step={step}
+      index={index}
+      namespace={namespace}
+      steps={steps}
+      onChange={onChange}
+    />
+  );
 
   return (
     <section id={id}>
@@ -473,9 +697,9 @@ function StepsEditor({
       </h2>
       <DndContext
         sensors={stepSensors}
-        collisionDetection={closestCenter}
+        collisionDetection={editorCollisionDetection}
         onDragStart={handleStepDragStart}
-        onDragCancel={() => setActiveStepKey(null)}
+        onDragCancel={cancelStepDrag}
         onDragEnd={handleStepDragEnd}
       >
         <SortableContext
@@ -483,41 +707,45 @@ function StepsEditor({
           strategy={verticalListSortingStrategy}
         >
           <div className="mt-3 flex flex-col gap-3">
-            {runs.map((run) => (
-              <React.Fragment key={`step-run-${run.start}`}>
-                {run.section !== null ? (
-                  <SectionHeadingEditor
-                    namespace={namespace}
-                    kind="steps"
-                    section={run.section}
-                    onChange={(section) =>
-                      onChange(
-                        updateSectionRange(steps, run.start, run.end, section),
-                      )
-                    }
-                    onRemove={() =>
-                      onChange(
-                        updateSectionRange(steps, run.start, run.end, null),
-                      )
-                    }
-                  />
-                ) : null}
-                {run.items.map((step, itemIndex) => (
-                  <SortableStepRow
-                    key={step.key}
-                    step={step}
-                    index={run.start + itemIndex}
-                    namespace={namespace}
-                    steps={steps}
-                    onChange={onChange}
-                  />
-                ))}
-              </React.Fragment>
-            ))}
+            {runs.map((run) => {
+              const rows = run.items.map((step, itemIndex) =>
+                renderStepRow(step, run.start + itemIndex),
+              );
+              if (run.section === null) return rows;
+              return (
+                <SortableSection
+                  key={sectionIdForRun(run)}
+                  id={sectionIdForRun(run)}
+                  namespace={namespace}
+                  kind="steps"
+                  section={run.section}
+                  onChange={(section) =>
+                    onChange(
+                      updateSectionRange(steps, run.start, run.end, section),
+                    )
+                  }
+                  onRemove={() =>
+                    onChange(
+                      updateSectionRange(steps, run.start, run.end, null),
+                    )
+                  }
+                >
+                  {rows}
+                </SortableSection>
+              );
+            })}
           </div>
         </SortableContext>
         <DragOverlay>
-          {activeStep !== undefined ? (
+          {activeStepSection !== undefined ? (
+            <SectionDragPreview section={activeStepSection.section!}>
+              {activeStepSection.items.map((step) => (
+                <div key={step.key} className="truncate">
+                  {step.text || "—"}
+                </div>
+              ))}
+            </SectionDragPreview>
+          ) : activeStep !== undefined ? (
             <StepDragPreview step={activeStep} index={activeStepIndex} />
           ) : null}
         </DragOverlay>
@@ -574,7 +802,10 @@ function SortableStepRow({
   onChange: (steps: RecipeDocumentDraft["steps"]) => void;
 }) {
   const { t } = useTranslation();
-  const sortable = useSortable({ id: step.key });
+  const sortable = useSortable({
+    id: step.key,
+    data: { type: "row" },
+  });
   return (
     <div
       ref={sortable.setNodeRef}
@@ -659,21 +890,30 @@ function SectionHeadingEditor({
   section,
   onChange,
   onRemove,
+  dragHandle,
 }: {
   namespace: EditorNamespace;
   kind: "ingredients" | "steps";
   section: string;
   onChange: (section: string) => void;
   onRemove: () => void;
+  dragHandle: SectionDragHandleProps;
 }) {
   const { t } = useTranslation();
   const headingNs = `${namespace}:${kind}`;
   return (
     <div className="flex items-center gap-2 border-t px-4 pt-3">
-      <GripVertical
-        aria-hidden="true"
-        className="hidden size-4 shrink-0 text-muted-foreground md:block"
-      />
+      <button
+        ref={dragHandle.setActivatorNodeRef}
+        type="button"
+        data-drag-handle
+        aria-label={t(`${headingNs}.move`)}
+        className="flex size-8 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground active:cursor-grabbing md:size-4"
+        {...dragHandle.attributes}
+        {...dragHandle.listeners}
+      >
+        <GripVertical aria-hidden="true" className="size-4" />
+      </button>
       <Input
         value={section}
         maxLength={200}
@@ -709,6 +949,33 @@ function updateSectionRange<T extends { section: string | null }>(
   return items.map((item, index) =>
     index >= start && index < end ? { ...item, section } : item,
   );
+}
+
+function sectionIdForRun<T extends { key: string }>(run: {
+  items: T[];
+}): string {
+  return `section:${run.items[0]!.key}`;
+}
+
+function moveSectionRun<T extends { key: string; section: string | null }>(
+  items: T[],
+  fromId: string,
+  toId: string,
+): T[] | null {
+  const runs = contiguousSectionRuns(items);
+  const from = runs.findIndex(
+    (run) => run.section !== null && sectionIdForRun(run) === fromId,
+  );
+  const to = runs.findIndex(
+    (run) => run.section !== null && sectionIdForRun(run) === toId,
+  );
+  if (from < 0 || to < 0 || from === to) return null;
+  const nextRuns = [...runs];
+  const [moved] = nextRuns.splice(from, 1);
+  if (moved === undefined) return null;
+  const insertionIndex = from < to ? to - 1 : to;
+  nextRuns.splice(insertionIndex, 0, moved);
+  return nextRuns.flatMap((run) => run.items);
 }
 
 function moveSectionedRow<T extends { key: string; section: string | null }>(

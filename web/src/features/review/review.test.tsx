@@ -375,6 +375,99 @@ describe("section row reordering", () => {
       "Garnish",
     ]);
   });
+
+  it("moves a named section as a block", async () => {
+    const base = recipe();
+    const initialRecipe = recipe({
+      ingredientLines: [
+        {
+          ...base.ingredientLines[0]!,
+          id: "salt",
+          rawText: "salt",
+          section: null,
+        },
+        {
+          ...base.ingredientLines[0]!,
+          id: "sauce",
+          rawText: "sauce",
+          section: "Sauce",
+        },
+        {
+          ...base.ingredientLines[0]!,
+          id: "garnish",
+          rawText: "garnish",
+          section: "Garnish",
+        },
+      ],
+    });
+    let saved: ReviewDraft | null = null;
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReviewEditor
+          initialRecipe={initialRecipe}
+          units={[]}
+          disableNavigationGuard
+          onDiscard={async () => {}}
+          onSave={async (draft) => {
+            saved = draft;
+            return { recipe: initialRecipe, stale: false };
+          }}
+        />
+      </QueryClientProvider>,
+    );
+
+    const garnishHandle = document.querySelector(
+      '[data-section-id="section:garnish"] [data-drag-handle]',
+    );
+    expect(garnishHandle).not.toBeNull();
+    const sectionOrder = ["sauce", "garnish"];
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const sectionId = this.getAttribute("data-section-id");
+        const index = sectionOrder.findIndex(
+          (key) => sectionId === `section:${key}`,
+        );
+        const top = Math.max(index, 0) * 120;
+        return {
+          bottom: top + 100,
+          height: 100,
+          left: 0,
+          right: 600,
+          top,
+          width: 600,
+          x: 0,
+          y: top,
+          toJSON: () => ({}),
+        };
+      });
+    try {
+      fireEvent.keyDown(garnishHandle!, { key: " ", code: "Space" });
+      expect(garnishHandle).toHaveAttribute("aria-pressed", "true");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fireEvent.keyDown(garnishHandle!, {
+        key: "ArrowUp",
+        code: "ArrowUp",
+      });
+      fireEvent.keyDown(garnishHandle!, { key: " ", code: "Space" });
+    } finally {
+      rectSpy.mockRestore();
+    }
+
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!.ingredients.map((line) => line.key)).toEqual([
+      "salt",
+      "garnish",
+      "sauce",
+    ]);
+    expect(saved!.ingredients.map((line) => line.section)).toEqual([
+      null,
+      "Garnish",
+      "Sauce",
+    ]);
+  });
 });
 
 describe("candidate suggestions (2dn.22)", () => {
