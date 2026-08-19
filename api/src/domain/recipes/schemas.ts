@@ -6,13 +6,14 @@ import { z } from "zod";
  * validate its structured output, so they are the single definition of a
  * recipe document — keep them here, not inline in the router.
  *
- * Types note: quantities/servings are `numeric` columns, which drizzle maps
- * to strings (no precision loss). The schemas accept string OR number and
- * normalise to the stored string form, so both the UI editor and the LLM
- * (which emits numbers) can post the same shape.
+ * Types note: ingredient quantities are numeric columns, which drizzle maps
+ * to strings (no precision loss). Servings are free-form text because sources
+ * commonly provide ranges or units (for example, "8 - 10 kotletów"). Numeric
+ * callers are still stringified for compatibility.
  */
 
 const numericish = z.union([z.string(), z.number()]).transform(String);
+const textish = z.union([z.string(), z.number()]).transform(String);
 
 /**
  * Section-heading normalisation (2dn.23 model). Server-side contract, shared
@@ -102,7 +103,7 @@ export const recipeInputSchema = z.object({
     )
     .nullable()
     .optional(),
-  servings: numericish.nullable().optional(),
+  servings: textish.nullable().optional(),
   notes: z.string().nullable().optional(),
   state: z.enum(["draft", "reviewed"]).default("draft"),
   /** Raw tag names — resolved to tag rows (normalised match, raz.16 rule). */

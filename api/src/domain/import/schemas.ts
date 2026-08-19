@@ -11,7 +11,10 @@ export const recipeDraftSchema = z.object({
   title: z.string(),
   /** Source-language ISO 639-1 code, detected by the extraction model. */
   language: z.string(),
-  servings: z.number().nullable(),
+  // Preserve source wording such as "8 - 10 kotletów". Numeric model
+  // responses remain accepted for compatibility and are stringified at the
+  // recipe persistence boundary.
+  servings: z.union([z.string(), z.number()]).nullable(),
   notes: z.string().nullable(),
   ingredients: z.array(
     z.object({

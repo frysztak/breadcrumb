@@ -1,13 +1,23 @@
 {
   "name": "@breadcrumb/extension",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "echo 'extension stub — no code yet (T12)'",
+    "dev": "vite",
+    "build": "vite build && node scripts/package-extension.mjs",
+    "build:firefox": "EXTENSION_BROWSER=firefox vite build && EXTENSION_BROWSER=firefox node scripts/package-extension.mjs",
+    "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint src --no-error-on-unmatched-pattern --max-warnings 0"
   },
+  "dependencies": {
+    "@breadcrumb/api": "*",
+    "@trpc/client": "^11.18.0"
+  },
   "devDependencies": {
-    "typescript": "^5.5.0"
+    "@crxjs/vite-plugin": "^2.7.1",
+    "@types/chrome": "^0.0.321",
+    "typescript": "^5.5.0",
+    "vite": "^8.2.1"
   }
 }

@@ -72,10 +72,16 @@ interface InjectResponse {
   json(): unknown;
 }
 
-async function bearerMe(token: string): Promise<InjectResponse> {
+async function bearerMe(
+  token: string,
+  diagnostic = false,
+): Promise<InjectResponse> {
+  const input = diagnostic
+    ? `?input=${encodeURIComponent(JSON.stringify({ diagnostic: true }))}`
+    : "";
   const res = (await app.inject({
     method: "GET",
-    url: "/trpc/auth.me",
+    url: `/trpc/auth.me${input}`,
     headers: { authorization: `Bearer ${token}` },
   })) as unknown as InjectResponse;
   return res;
@@ -126,9 +132,11 @@ describe("tokens (caller level)", () => {
     const other = await makeUser(db, { email: "other-owner@example.com" });
     const otherCaller = callAs(other, db);
     const theirs = await otherCaller.tokens.create({ name: "theirs" });
-    await expect(caller.tokens.revoke({ id: theirs.id })).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
+    await expect(caller.tokens.revoke({ id: theirs.id })).rejects.toMatchObject(
+      {
+        code: "NOT_FOUND",
+      },
+    );
   });
 });
 
@@ -161,15 +169,25 @@ describe("bearer auth over HTTP (acceptance)", () => {
     const nullBody = garbage.json() as { result: { data: null } };
     expect(nullBody.result.data).toBeNull();
 
+    const garbageDiagnostic = await bearerMe("bcp_not-a-real-token", true);
+    expect(garbageDiagnostic.statusCode).toBe(401);
+    expect(
+      (garbageDiagnostic.json() as { error: { data: { appCode: string } } })
+        .error.data.appCode,
+    ).toBe("UNAUTHORIZED");
+
     // Disabling the owner invalidates the token on the per-request path.
-    const disabledUser = await makeUser(db, { email: "soon-disabled@example.com" });
+    const disabledUser = await makeUser(db, {
+      email: "soon-disabled@example.com",
+    });
     const { token } = await callAs(disabledUser, db).tokens.create({
       name: "doomed",
     });
     const before = await bearerMe(token);
-    expect((before.json() as { result: { data: { email: string } | null } }).result.data?.email).toBe(
-      "soon-disabled@example.com",
-    );
+    expect(
+      (before.json() as { result: { data: { email: string } | null } }).result
+        .data?.email,
+    ).toBe("soon-disabled@example.com");
 
     await db
       .update(schema.users)
@@ -178,7 +196,15 @@ describe("bearer auth over HTTP (acceptance)", () => {
 
     const after = await bearerMe(token);
     expect(
-      (after.json() as { result: { data: { email: string } | null } }).result.data,
+      (after.json() as { result: { data: { email: string } | null } }).result
+        .data,
     ).toBeNull();
+
+    const afterDiagnostic = await bearerMe(token, true);
+    expect(afterDiagnostic.statusCode).toBe(403);
+    expect(
+      (afterDiagnostic.json() as { error: { data: { appCode: string } } }).error
+        .data.appCode,
+    ).toBe("FORBIDDEN");
   });
 });

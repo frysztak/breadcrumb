@@ -22,7 +22,7 @@ export function visionSystemPrompt(): string {
     "- Copy each printed instruction group heading into section on EVERY step under it; repeat the same heading for the whole contiguous run. Steps before any heading use null. Do not emit a heading as a step, invent headings, translate headings, or add a trailing colon.",
     "- Read numbers and units exactly as printed (e.g. 1/2, 250 g, łyżka).",
     "- Detect the language of the recipe (including handwriting) and set language to its ISO 639-1 code.",
-    "- Use null for servings when the source does not state them; never invent servings.",
+    "- Transcribe the servings/yield wording exactly as printed, including ranges and units; use null when absent and never invent servings.",
     "- If the image does not show a recipe, return the closest schema-conforming empty fields rather than inventing one.",
     `prompt_version=${PROMPT_VERSION}`,
   ].join("\n");

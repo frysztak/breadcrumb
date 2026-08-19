@@ -403,6 +403,10 @@ const RecipeCardView = React.forwardRef<
 >(function RecipeCardView({ card, tabIndex, onFocus, onOpen }, ref) {
   const { t } = useTranslation();
   const draft = card.state === "draft";
+  const numericServings =
+    card.servings === null || card.servings.trim() === ""
+      ? null
+      : Number(card.servings);
   return (
     <a
       ref={ref}
@@ -456,9 +460,11 @@ const RecipeCardView = React.forwardRef<
           {card.title}
         </h3>
         <p className="h-4 text-xs text-muted-foreground">
-          {card.servings !== null
-            ? t("library:servings", { count: Number(card.servings) })
-            : ""}
+          {card.servings === null || card.servings.trim() === ""
+            ? ""
+            : numericServings !== null && Number.isFinite(numericServings)
+              ? t("library:servings", { count: numericServings })
+              : card.servings}
         </p>
       </div>
     </a>

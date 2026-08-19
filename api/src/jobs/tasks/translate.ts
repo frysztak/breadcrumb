@@ -64,7 +64,7 @@ import { importJobPayloadSchema, loadImportJob } from "./imports.js";
 
 /** The model's response for one recipe — the RecipeDraft shape minus the
  * fields this step never touches (language is forced by the step itself,
- * servings are numbers and never translated). Every line carries the
+ * servings remain source text and are never translated). Every line carries the
  * ECHOED input index (1-based), which the per-call schema checks against
  * its array position. */
 export interface TranslatedFields {

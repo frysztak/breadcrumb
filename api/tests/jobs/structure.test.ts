@@ -92,7 +92,7 @@ describe("imports.structure", () => {
       mappedData: {
         title: "Bigos",
         language: "pl",
-        servings: 4,
+        servings: "8 - 10 kotletów",
         notes: "Klasyczny.",
         ingredients: ["500 g kapusty", "300 g kiełbasy"],
         steps: ["Poszatkuj.", "Duś."],
@@ -124,7 +124,7 @@ describe("imports.structure", () => {
     expect(recipe).toMatchObject({
       title: "Bigos",
       language: "pl",
-      servings: "4",
+      servings: "8 - 10 kotletów",
       state: "draft",
       importedByUserId: importJob.createdByUserId,
     });

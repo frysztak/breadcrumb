@@ -32,8 +32,8 @@
  * jsonb on sources.mapped_data). */
 export interface MappedRecipeDraft {
   title: string;
-  /** Servings as a number; null when the yield did not parse. */
-  servings: number | null;
+  /** Source yield wording; null when the field is absent or blank. */
+  servings: string | null;
   /** ISO 639-1 (or the raw inLanguage value when it is not 2-letter). */
   language: string | null;
   notes: string | null;
@@ -411,25 +411,18 @@ function dropGenericWrapperSection(
 }
 
 /**
- * recipeYield -> servings. Accepts a number, a numeric string, or a phrase
- * with a leading number ("4 servings", "4-6", "4 to 6", "4 porcje", "Serves
- * 4"). Ranges take their FIRST number — deterministic, and the review
- * screen can correct. Returns null when nothing parses.
+ * recipeYield -> servings. Preserve the source wording ("4 servings",
+ * "4-6", "4 porcje", "a few") so review can correct or keep it. Numeric
+ * values are stringified for the text-backed recipe field; blank/unsupported
+ * values become NULL.
  */
-export function parseServings(value: unknown): number | null {
+export function parseServings(value: unknown): string | null {
   if (typeof value === "number") {
-    return Number.isFinite(value) && value > 0 ? Math.round(value) : null;
+    return Number.isFinite(value) ? String(value) : null;
   }
   if (typeof value !== "string") return null;
-  // The FIRST number anywhere in the phrase: "4 servings", "Serves 8",
-  // "4-6" (range -> its first bound, deterministic; the review screen can
-  // correct), "4 to 6 servings", "4 porcje".
-  const match = /(\d+(?:[.,]\d+)?)/.exec(value);
-  if (match === null) return null;
-  const n = Number(match[1].replace(",", "."));
-  if (!Number.isFinite(n) || n <= 0) return null;
-  // Fractions like "4½" or "4 1/2" — take the integer part only.
-  return Math.floor(n);
+  const text = value.trim();
+  return text === "" ? null : text;
 }
 
 /** inLanguage -> language. Takes the leading 2-letter code when the value

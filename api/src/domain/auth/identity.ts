@@ -20,9 +20,13 @@ import { setSessionCookie } from "./cookies.js";
 // request — same discipline as sessions' last_seen_at.
 const LAST_USED_THROTTLE_MS = 60_000;
 
+export type ApiTokenFailure = "invalid-token" | "disabled-user";
+
 export interface ResolvedIdentity {
   user: User | null;
   session: Session | null;
+  /** Set only when a Bearer token was presented but could not authenticate. */
+  apiTokenFailure?: ApiTokenFailure;
 }
 
 /**
@@ -45,8 +49,10 @@ export async function resolveIdentity(
 
   const bearer = bearerToken(req.headers.authorization);
   if (bearer) {
-    const fromToken = await lookupApiToken(bearer);
-    if (fromToken) return fromToken;
+    // Keep the reason private to the request context. The normal auth.me
+    // contract remains null-for-unauthenticated; the extension's explicit
+    // diagnostic probe can distinguish a bad token from a disabled owner.
+    return lookupApiToken(bearer);
   }
 
   return { user: null, session: null };
@@ -78,7 +84,7 @@ async function lookupSession(
   return { user: resolved.user, session: resolved.session };
 }
 
-async function lookupApiToken(token: string): Promise<ResolvedIdentity | null> {
+async function lookupApiToken(token: string): Promise<ResolvedIdentity> {
   const rows = await db
     .select({ user: users, token: apiTokens })
     .from(apiTokens)
@@ -87,14 +93,32 @@ async function lookupApiToken(token: string): Promise<ResolvedIdentity | null> {
     .limit(1);
 
   const row = rows[0];
+  if (!row) {
+    return {
+      user: null,
+      session: null,
+      apiTokenFailure: "invalid-token",
+    };
+  }
+
   // A disabled user's tokens must not authenticate (acceptance: disabling
   // invalidates sessions AND tokens immediately — the check lives here, on
-  // the per-request path, so there is nothing to sweep).
-  if (!row || row.user.disabledAt !== null) return null;
+  // the per-request path, so there is nothing to sweep). Keep the reason in
+  // the request context only so the extension can give a useful setup error.
+  if (row.user.disabledAt !== null) {
+    return {
+      user: null,
+      session: null,
+      apiTokenFailure: "disabled-user",
+    };
+  }
 
   // Throttled last_used_at for tokens.list (at most once per 60s).
   const lastUsed = row.token.lastUsedAt;
-  if (lastUsed === null || Date.now() - lastUsed.getTime() > LAST_USED_THROTTLE_MS) {
+  if (
+    lastUsed === null ||
+    Date.now() - lastUsed.getTime() > LAST_USED_THROTTLE_MS
+  ) {
     await db
       .update(apiTokens)
       .set({ lastUsedAt: new Date() })

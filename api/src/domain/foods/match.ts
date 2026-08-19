@@ -452,12 +452,29 @@ async function lazyCreateFood(
       language,
       displayName: decision.displayName.trim(),
     })
+    .onConflictDoNothing({
+      target: [foods.canonicalKey, foods.language],
+    })
     .returning({ id: foods.id });
-  if (created === undefined) return null;
-  // TODO(raz.12): enqueue food_enrichment (background fetch + LLM localised
-  // display names) once the jobs layer lands; the cascade creates the row,
-  // enrichment fills data_state.
-  return mergedResult(created.id, "created");
+  if (created !== undefined) {
+    // TODO(raz.12): enqueue food_enrichment (background fetch + LLM localised
+    // display names) once the jobs layer lands; the cascade creates the row,
+    // enrichment fills data_state.
+    return mergedResult(created.id, "created");
+  }
+
+  // Another line, import, or picker request already owns this canonical key.
+  // Reuse it instead of turning a deterministic unique-key collision into a
+  // retryable job failure. This also handles duplicate new_food decisions in
+  // one batch: the first insert is visible to this transaction's re-select.
+  const [existing] = await tx
+    .select({ id: foods.id })
+    .from(foods)
+    .where(and(eq(foods.canonicalKey, canonicalKey), eq(foods.language, language)))
+    .limit(1);
+  return existing === undefined
+    ? null
+    : mergedResult(existing.id, "llm");
 }
 
 async function disambiguate(

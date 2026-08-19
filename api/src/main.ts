@@ -5,7 +5,10 @@ import path from "node:path";
 import cookie from "@fastify/cookie";
 import proxy, { type FastifyHttpProxyOptions } from "@fastify/http-proxy";
 import fastifyStatic from "@fastify/static";
-import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
+import {
+  fastifyTRPCPlugin,
+  type FastifyTRPCPluginOptions,
+} from "@trpc/server/adapters/fastify";
 import Fastify, {
   LogController,
   type FastifyReply,
@@ -30,6 +33,21 @@ import { appRouter } from "./trpc/router.js";
 import "./jobs/tasks/index.js";
 
 logger.info({ config: configForLog }, "config loaded");
+
+function rootCauseDetails(error: unknown): Record<string, unknown> | undefined {
+  let current = error;
+  while (current instanceof Error && current.cause instanceof Error) {
+    current = current.cause;
+  }
+  if (!(current instanceof Error)) return undefined;
+  return {
+    ...Object.fromEntries(
+      Object.entries(current).filter(([key]) => key !== "cause"),
+    ),
+    name: current.name,
+    message: current.message,
+  };
+}
 
 await runMigrations();
 
@@ -98,9 +116,27 @@ if (isDev) {
 
 await app.register(cookie);
 
+const trpcOptions = {
+  router: appRouter,
+  createContext,
+  onError({ error, path, type, req }) {
+    // Pino's error serializer follows `cause`, so this records the original
+    // PostgreSQL/Drizzle error as well as the tRPC wrapper.
+    req.log.error(
+      {
+        err: error,
+        rootCause: rootCauseDetails(error),
+        trpcPath: path,
+        trpcType: type,
+      },
+      "tRPC request failed",
+    );
+  },
+} satisfies FastifyTRPCPluginOptions<typeof appRouter>["trpcOptions"];
+
 await app.register(fastifyTRPCPlugin, {
   prefix: "/trpc",
-  trpcOptions: { router: appRouter, createContext },
+  trpcOptions,
 });
 
 // Blob routes (raz.11): multipart upload + authorised blob/thumb serving.

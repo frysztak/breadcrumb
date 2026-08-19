@@ -26,6 +26,18 @@ describe("RecipeDraft", () => {
     });
   });
 
+  it("preserves free-form serving wording", () => {
+    expect(
+      recipeDraftSchema.parse({
+        ...valid(),
+        servings: "8 - 10 kotletów",
+      }).servings,
+    ).toBe("8 - 10 kotletów");
+    expect(recipeDraftSchema.parse({ ...valid(), servings: 4 }).servings).toBe(
+      4,
+    );
+  });
+
   it("validates real ISO 639-1 language codes rather than just two letters", () => {
     expect(normaliseIso6391Language("pl")).toBe("pl");
     expect(normaliseIso6391Language("EN")).toBe("en");

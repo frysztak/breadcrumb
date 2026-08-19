@@ -5,6 +5,12 @@
 build:
     bun --elide-lines=0 --filter '*' build
 
+build-extension:
+    cd extension && npx --no-install vite build && node scripts/package-extension.mjs
+
+build-extension-firefox:
+    cd extension && EXTENSION_BROWSER=firefox npx --no-install vite build && EXTENSION_BROWSER=firefox node scripts/package-extension.mjs
+
 test:
     # Backend + frontend suites (breadcrumb-raz.27).
     # Backend tests use testcontainers Postgres — Docker MUST be running

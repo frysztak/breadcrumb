@@ -39,7 +39,8 @@ export const recipes = pgTable(
     // ISO 639-1; NULL is legal (manual entry before the import pipeline sets
     // a language).
     language: text("language"),
-    servings: numeric("servings"),
+    // Free-form source wording is valid (e.g. "8 - 10 kotletów").
+    servings: text("servings"),
     notes: text("notes"),
     state: recipeState("state").notNull().default("draft"),
     authorUserId: uuid("author_user_id").references(() => users.id),

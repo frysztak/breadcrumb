@@ -66,7 +66,10 @@ describe("recipes.saveReview", () => {
       jobId: job.id,
       version: recipe.version,
       action: "reviewed",
-      patch: document({ title: "Checked recipe" }),
+      patch: document({
+        title: "Checked recipe",
+        servings: "8 - 10 kotletów",
+      }),
     });
 
     expect(result).toMatchObject({
@@ -74,6 +77,7 @@ describe("recipes.saveReview", () => {
       recipe: { state: "reviewed" },
     });
     expect(result.recipe.title).toBe("Checked recipe");
+    expect(result.recipe.servings).toBe("8 - 10 kotletów");
     const [savedJob] = await db
       .select({ status: schema.importJobs.status })
       .from(schema.importJobs)

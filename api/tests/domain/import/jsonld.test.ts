@@ -47,7 +47,7 @@ describe("recipe structured-data contracts", () => {
     const mapped = mapRecipeNode(found!.node) as MappedRecipeDraft;
     expect(mapped).toMatchObject({
       title: "Bigos staropolski",
-      servings: 4,
+      servings: "4 servings",
       language: "pl",
       notes: "Klasyczny polski bigos.",
       ingredients: [
@@ -116,7 +116,7 @@ describe("recipe structured-data contracts", () => {
     expect(findMicrodataRecipe(document)).toEqual(found?.node);
     expect(mapRecipeNode(found!.node)).toMatchObject({
       title: "Zupa ogórkowa",
-      servings: 4,
+      servings: "4 porcje",
       language: "pl",
       ingredients: [
         { rawText: "ogórki", section: null },
@@ -274,7 +274,7 @@ describe("recipe structured-data contracts", () => {
         ],
       }),
     );
-    expect(mapped).toMatchObject({ servings: 6, language: "en" });
+    expect(mapped).toMatchObject({ servings: "6", language: "en" });
     expect(mapped?.imageUrls).toEqual(["https://img.example.com/x.jpg"]);
   });
 
@@ -296,19 +296,22 @@ describe("recipe structured-data contracts", () => {
 });
 
 describe("structured-data scalar parsing", () => {
-  it("parses conservative serving counts and rejects prose", () => {
+  it("preserves non-empty serving text and stringifies numeric values", () => {
     for (const [input, expected] of [
-      ["4 servings", 4],
-      ["4-6", 4],
-      ["4 to 6 servings", 4],
-      ["4 porcje", 4],
-      ["Serves 8", 8],
-      ["4.5", 4],
-      [6, 6],
+      ["4 servings", "4 servings"],
+      ["4-6", "4-6"],
+      ["4 to 6 servings", "4 to 6 servings"],
+      ["4 porcje", "4 porcje"],
+      ["Serves 8", "Serves 8"],
+      ["a few", "a few"],
+      ["do smaku", "do smaku"],
+      ["  8 - 10 kotletów  ", "8 - 10 kotletów"],
+      ["4.5", "4.5"],
+      [6, "6"],
     ] as const) {
       expect(parseServings(input), String(input)).toBe(expected);
     }
-    for (const input of ["", "a few", "do smaku", null, undefined, {}]) {
+    for (const input of ["", "   ", null, undefined, {}]) {
       expect(parseServings(input), String(input)).toBeNull();
     }
   });

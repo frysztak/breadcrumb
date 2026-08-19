@@ -17,6 +17,8 @@ export interface Context {
   user: User | null;
   /** Session row when identity came from a cookie; null for API-token auth. */
   session: Session | null;
+  /** Diagnostic-only reason a presented API token failed authentication. */
+  apiTokenFailure?: "invalid-token" | "disabled-user";
   requestId: string;
   req: FastifyRequest;
   res: FastifyReply;
@@ -27,11 +29,19 @@ export async function createContext(opts: {
   res: FastifyReply;
 }): Promise<Context> {
   const { req, res } = opts;
-  const { user, session } = await resolveIdentity(req, res);
+  const { user, session, apiTokenFailure } = await resolveIdentity(req, res);
 
   // Attach the resolved identity to the request-scoped logger so access and
   // error logs carry it (pino child binding; safe to call once per request).
   req.log = req.log.child({ userId: user?.id ?? null });
 
-  return { db, user, session, requestId: req.id, req, res };
+  return {
+    db,
+    user,
+    session,
+    apiTokenFailure,
+    requestId: req.id,
+    req,
+    res,
+  };
 }

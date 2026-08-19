@@ -93,10 +93,23 @@ export const authRouter = t.router({
     return { ok: true };
   }),
 
-  /** Current user or null — the client's "am I signed in?" probe. */
-  me: publicProcedure.query(({ ctx }) =>
-    ctx.user === null ? null : toPublicUser(ctx.user),
-  ),
+  /**
+   * Current user or null — the client's "am I signed in?" probe. The optional
+   * diagnostic flag is used only by the browser extension setup screen: it
+   * preserves the normal null contract while making a presented invalid
+   * token distinguishable from a disabled token owner.
+   */
+  me: publicProcedure
+    .input(z.object({ diagnostic: z.boolean().optional() }).optional())
+    .query(({ ctx, input }) => {
+      if (ctx.user === null && input?.diagnostic === true) {
+        if (ctx.apiTokenFailure === "disabled-user") {
+          throw new AppError("FORBIDDEN", "account is disabled");
+        }
+        throw new AppError("UNAUTHORIZED", "invalid API token");
+      }
+      return ctx.user === null ? null : toPublicUser(ctx.user);
+    }),
 
   /** Verifies the current password, rehashes, and revokes every other
    * session. The current session stays signed in. */

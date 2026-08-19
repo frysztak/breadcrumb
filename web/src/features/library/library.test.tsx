@@ -130,6 +130,14 @@ describe("LibraryGrid rendering", () => {
     expect(screen.getAllByText("Draft")).toHaveLength(1);
   });
 
+  it("renders free-form servings text verbatim", () => {
+    renderGrid({
+      cards: [card(2, { servings: "8 - 10 kotletów" })],
+      loadedCount: 1,
+    });
+    expect(screen.getByText("8 - 10 kotletów")).toBeInTheDocument();
+  });
+
   it("only ever renders thumb derivative URLs, never full blobs", () => {
     renderGrid({ cards: [card(1), card(2)], loadedCount: 2 });
     const images = screen.getAllByRole("img");

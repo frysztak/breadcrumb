@@ -36,6 +36,7 @@ const CREAM_CHEESE = ID(3);
 const COTTAGE_CHEESE = ID(4);
 const ONION = ID(5);
 const TOMATO = ID(6);
+const KETCHUP = ID(7);
 
 /** 1024-dim synthetic vector; dim 0 carries the signal, the rest is a base. */
 function vec(dim0: number, base = 0.1): number[] {
@@ -330,6 +331,35 @@ describe("step 6 — lazy create", () => {
       canonicalKey: "ketchup pomidorowy", // normalised
       language: "en", // recipe language, not the model's guess ("pl")
     });
+  });
+
+  it("reuses an existing food when new_food collides on canonical key and language", async () => {
+    await seedFood(CREAM_CHEESE, "cream cheese", "en", "cream cheese");
+    await seedFood(COTTAGE_CHEESE, "cottage cheese", "en", "cottage cheese");
+    await seedFood(KETCHUP, "ketchup pomidorowy", "en", "Ketchup pomidorowy");
+
+    const out = await matchFood(
+      opts({
+        rawFoodString: "cheese",
+        recipeLanguage: "en",
+        recipeContext: "sos serowy",
+        embeddingsEnabled: false,
+        provider: new ReplayClient(
+          fixture("../../fixtures/ai/disambiguate-new-food.json") as never,
+        ),
+      }) as never,
+    );
+
+    expect(out).toEqual({
+      foodId: KETCHUP,
+      matchState: "matched",
+      via: "llm",
+    });
+    const rows = await db
+      .select({ id: foods.id })
+      .from(foods)
+      .where(eq(foods.canonicalKey, "ketchup pomidorowy"));
+    expect(rows).toEqual([{ id: KETCHUP }]);
   });
 
   it("stays unmatched (never guesses) when new_food lacks a language and the recipe language is unknown", async () => {
