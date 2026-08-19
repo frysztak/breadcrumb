@@ -18,8 +18,8 @@ const numericish = z.union([z.string(), z.number()]).transform(String);
  * Section-heading normalisation (2dn.23 model). Server-side contract, shared
  * by BOTH write paths (recipe CRUD here and jobs/tasks/persist-draft.ts, whose
  * draft shape is not validated against recipeInputSchema):
- * trim, collapse inner whitespace, "" -> null, cap at 200 chars. Undefined/
- * null -> null.
+ * trim, collapse inner whitespace, remove terminal colons, "" -> null, cap
+ * at 200 chars. Undefined/null -> null.
  *
  * The 200 cap differs by path on purpose: the CRUD schema REJECTS a longer
  * heading (client bug, typed by zod BEFORE this function runs), while the
@@ -27,24 +27,31 @@ const numericish = z.union([z.string(), z.number()]).transform(String);
  * not fail the draft or burn a structure-step repair retry. Both paths
  * therefore never store > 200 chars, which the CHECK constraints backstop.
  */
+function cleanSection(value: string): string | null {
+  const cleaned = value
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/(?:\s*:)+\s*$/, "")
+    .trim();
+  return cleaned === "" ? null : cleaned;
+}
+
 export function normaliseSection(
   value: string | null | undefined,
 ): string | null {
   if (value === null || value === undefined) return null;
-  const collapsed = value.trim().replace(/\s+/g, " ");
-  return collapsed === "" ? null : collapsed.slice(0, 200);
+  return cleanSection(value)?.slice(0, 200) ?? null;
 }
 
 /** Optional named section heading (2dn.23), e.g. "Ingredients (sauce)".
  * null/undefined both persist as NULL (ungrouped line, no heading). The
- * transform normalises (trim, collapse inner whitespace, "" -> null) BEFORE
- * max(200), so a too-long raw value that collapses under the limit is
- * accepted; a still-too-long heading is rejected. */
+ * transform normalises (trim, collapse inner whitespace, remove terminal
+ * colons, "" -> null) BEFORE max(200), so a too-long raw value that
+ * collapses under the limit is accepted; a still-too-long heading is
+ * rejected. */
 const sectionText = z
   .string()
-  .trim()
-  .transform((value) => value.replace(/\s+/g, " "))
-  .transform((value) => (value === "" ? null : value))
+  .transform(cleanSection)
   .pipe(z.string().max(200).nullable())
   .nullish();
 
@@ -60,7 +67,9 @@ export const ingredientLineInputSchema = z.object({
   foodId: z.string().uuid().nullable().optional(),
   prepNote: z.string().nullable().optional(),
   rawText: z.string().min(1),
-  matchState: z.enum(["matched", "unmatched", "ambiguous"]).default("unmatched"),
+  matchState: z
+    .enum(["matched", "unmatched", "ambiguous"])
+    .default("unmatched"),
   // Display-only suggestion data from match_foods (2dn.22) — round-tripped
   // so a draft save keeps the review screen's chips on the next open.
   candidateFoodIds: z.array(z.string().uuid()).max(3).nullable().optional(),

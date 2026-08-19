@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -91,6 +91,21 @@ describe("missingDataFor", () => {
       missingSteps: true,
     });
   });
+
+  it("counts ingredient rows, not their section metadata", () => {
+    const sectioned = draft({
+      ingredients: draft().ingredients.map((line, index) => ({
+        ...line,
+        section: index === 0 ? "Sauce" : "Garnish",
+      })),
+      steps: [{ key: "step", text: "Cook", section: "Method" }],
+    });
+    expect(missingDataFor(sectioned)).toMatchObject({
+      quantityCount: 1,
+      unmatchedCount: 2,
+      missingSteps: false,
+    });
+  });
 });
 
 function recipe(overrides: Partial<ReviewRecipe> = {}): ReviewRecipe {
@@ -180,6 +195,147 @@ describe("reviewed save", () => {
     expect(
       screen.getByText(/changed elsewhere while you were editing/i),
     ).toBeInTheDocument();
+  });
+});
+
+describe("section headings", () => {
+  it("renames every row in a run and removes only its heading", async () => {
+    const user = userEvent.setup();
+    const initialRecipe = recipe({
+      ingredientLines: [
+        {
+          ...recipe().ingredientLines[0]!,
+          id: "ingredient-a",
+          section: "Sauce",
+        },
+        {
+          ...recipe().ingredientLines[0]!,
+          id: "ingredient-b",
+          section: "Sauce",
+          rawText: "two onions",
+        },
+      ],
+      steps: [
+        { ...recipe().steps[0]!, id: "step-a", section: "Method" },
+        {
+          ...recipe().steps[0]!,
+          id: "step-b",
+          section: "Method",
+          text: "Serve.",
+        },
+      ],
+    });
+    let saved: ReviewDraft | null = null;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReviewEditor
+          initialRecipe={initialRecipe}
+          units={[]}
+          disableNavigationGuard
+          onDiscard={async () => {}}
+          onSave={async (draft) => {
+            saved = draft;
+            return { recipe: initialRecipe, stale: false };
+          }}
+        />
+      </QueryClientProvider>,
+    );
+
+    const headings = screen.getAllByRole("textbox", {
+      name: "Section heading",
+    });
+    expect(headings).toHaveLength(2);
+    expect(headings[0]).toHaveAttribute("maxLength", "200");
+    await user.clear(headings[0]!);
+    await user.type(headings[0]!, "Base");
+
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!.ingredients.map((line) => line.section)).toEqual([
+      "Base",
+      "Base",
+    ]);
+
+    await user.click(
+      screen.getAllByRole("button", { name: "Remove section" })[0]!,
+    );
+    expect(
+      screen.getAllByRole("textbox", { name: "Section heading" }),
+    ).toHaveLength(1);
+    expect(screen.getByText("one onion")).toBeInTheDocument();
+    expect(screen.getByText("two onions")).toBeInTheDocument();
+  });
+});
+
+describe("section row reordering", () => {
+  it("inserts a forward drop before the destination and adopts its section", async () => {
+    const base = recipe();
+    const initialRecipe = recipe({
+      ingredientLines: [
+        {
+          ...base.ingredientLines[0]!,
+          id: "salt",
+          rawText: "salt",
+          section: null,
+        },
+        {
+          ...base.ingredientLines[0]!,
+          id: "pepper",
+          rawText: "pepper",
+          section: null,
+        },
+        {
+          ...base.ingredientLines[0]!,
+          id: "sauce",
+          rawText: "sauce",
+          section: "Sauce",
+        },
+        {
+          ...base.ingredientLines[0]!,
+          id: "garnish",
+          rawText: "garnish",
+          section: "Garnish",
+        },
+      ],
+    });
+    let saved: ReviewDraft | null = null;
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReviewEditor
+          initialRecipe={initialRecipe}
+          units={[]}
+          disableNavigationGuard
+          onDiscard={async () => {}}
+          onSave={async (draft) => {
+            saved = draft;
+            return { recipe: initialRecipe, stale: false };
+          }}
+        />
+      </QueryClientProvider>,
+    );
+
+    const source = document.getElementById("review-ingredient-salt");
+    const destination = document.getElementById("review-ingredient-sauce");
+    expect(source).not.toBeNull();
+    expect(destination).not.toBeNull();
+    fireEvent.dragStart(source!);
+    fireEvent.drop(destination!);
+
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!.ingredients.map((line) => line.key)).toEqual([
+      "pepper",
+      "salt",
+      "sauce",
+      "garnish",
+    ]);
+    expect(saved!.ingredients.map((line) => line.section)).toEqual([
+      null,
+      "Sauce",
+      "Sauce",
+      "Garnish",
+    ]);
   });
 });
 

@@ -74,12 +74,12 @@ describe("RecipeDraft", () => {
 
     expect(sane).toMatchObject({
       ingredients: [
-        { rawText: "500 g mąki", section: "Ciasto:" },
+        { rawText: "500 g mąki", section: "Ciasto" },
         { rawText: "2 jajka", section: null },
         { rawText: "szczypta soli", section: null },
       ],
       steps: [
-        { text: "Zagnieć.", section: "Ciasto:" },
+        { text: "Zagnieć.", section: "Ciasto" },
         { text: "Odstaw.", section: "x".repeat(200) },
       ],
     });

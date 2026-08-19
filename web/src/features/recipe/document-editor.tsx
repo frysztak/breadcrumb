@@ -49,6 +49,7 @@ import {
   type EditableIngredient,
   type UnitOption,
 } from "./ingredient-row-editor";
+import { contiguousSectionRuns, normaliseSection } from "./recipe-document";
 
 export type EditorNamespace = "recipe" | "review";
 export type RecipeValidationError =
@@ -74,7 +75,7 @@ interface RecipeDocumentEditorProps {
   onDraftChange: (patch: Partial<RecipeDocumentDraft>) => void;
   onIngredientChange: (key: string, patch: Partial<EditableIngredient>) => void;
   onIngredientRemove: (key: string) => void;
-  onAddIngredient: () => void;
+  onAddIngredient: (section?: string | null) => void;
 }
 
 /**
@@ -97,6 +98,14 @@ export function RecipeDocumentEditor({
   const { t } = useTranslation();
   const updateSteps = (steps: RecipeDocumentDraft["steps"]) =>
     onDraftChange({ steps });
+  const [draggedIngredientKey, setDraggedIngredientKey] = React.useState<
+    string | null
+  >(null);
+  const ingredientRuns = contiguousSectionRuns(draft.ingredients);
+  const moveIngredient = (fromKey: string, toKey: string) => {
+    const next = moveSectionedRow(draft.ingredients, fromKey, toKey);
+    if (next !== null) onDraftChange({ ingredients: next });
+  };
   const unmatchedCount = draft.ingredients.filter(
     (ingredient) => ingredient.matchState !== "matched",
   ).length;
@@ -209,28 +218,82 @@ export function RecipeDocumentEditor({
             <div />
           </div>
           <div>
-            {draft.ingredients.map((ingredient) => (
-              <IngredientRowEditor
-                key={ingredient.key}
-                id={`${idPrefix}-ingredient-${ingredient.key}`}
-                ingredient={ingredient}
-                units={units}
-                language={draft.language}
-                translationNamespace={namespace}
-                onChange={(patch) => onIngredientChange(ingredient.key, patch)}
-                onRemove={() => onIngredientRemove(ingredient.key)}
-              />
+            {ingredientRuns.map((run) => (
+              <React.Fragment key={`ingredient-run-${run.start}`}>
+                {run.section !== null ? (
+                  <SectionHeadingEditor
+                    namespace={namespace}
+                    kind="ingredients"
+                    section={run.section}
+                    onChange={(section) =>
+                      onDraftChange({
+                        ingredients: updateSectionRange(
+                          draft.ingredients,
+                          run.start,
+                          run.end,
+                          section,
+                        ),
+                      })
+                    }
+                    onRemove={() =>
+                      onDraftChange({
+                        ingredients: updateSectionRange(
+                          draft.ingredients,
+                          run.start,
+                          run.end,
+                          null,
+                        ),
+                      })
+                    }
+                  />
+                ) : null}
+                {run.items.map((ingredient) => (
+                  <IngredientRowEditor
+                    key={ingredient.key}
+                    id={`${idPrefix}-ingredient-${ingredient.key}`}
+                    ingredient={ingredient}
+                    units={units}
+                    language={draft.language}
+                    translationNamespace={namespace}
+                    onChange={(patch) =>
+                      onIngredientChange(ingredient.key, patch)
+                    }
+                    onRemove={() => onIngredientRemove(ingredient.key)}
+                    draggable
+                    onDragStart={() => setDraggedIngredientKey(ingredient.key)}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={() => {
+                      if (draggedIngredientKey !== null) {
+                        moveIngredient(draggedIngredientKey, ingredient.key);
+                      }
+                      setDraggedIngredientKey(null);
+                    }}
+                    onDragEnd={() => setDraggedIngredientKey(null)}
+                  />
+                ))}
+              </React.Fragment>
             ))}
           </div>
-          <CardFooter className="px-4 py-3">
+          <CardFooter className="flex flex-wrap gap-2 px-4 py-3">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={onAddIngredient}
+              onClick={() =>
+                onAddIngredient(ingredientRuns.at(-1)?.section ?? null)
+              }
             >
               <Plus data-icon="inline-start" />
               {t(`${ingredientNs}.add`)}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => onAddIngredient("")}
+            >
+              <Plus data-icon="inline-start" />
+              {t(`${ingredientNs}.addSection`)}
             </Button>
           </CardFooter>
         </Card>
@@ -276,14 +339,10 @@ function StepsEditor({
 }) {
   const { t } = useTranslation();
   const [draggedKey, setDraggedKey] = React.useState<string | null>(null);
+  const runs = contiguousSectionRuns(steps);
   const move = (fromKey: string, toKey: string) => {
-    const from = steps.findIndex((step) => step.key === fromKey);
-    const to = steps.findIndex((step) => step.key === toKey);
-    if (from < 0 || to < 0 || from === to) return;
-    const next = [...steps];
-    const [moved] = next.splice(from, 1);
-    if (moved !== undefined) next.splice(to, 0, moved);
-    onChange(next);
+    const next = moveSectionedRow(steps, fromKey, toKey);
+    if (next !== null) onChange(next);
   };
 
   return (
@@ -292,74 +351,184 @@ function StepsEditor({
         {t(`${namespace}:steps.title`, { count: steps.length })}
       </h2>
       <div className="mt-3 flex flex-col gap-3">
-        {steps.map((step, index) => (
-          <div
-            key={step.key}
-            draggable
-            className="flex items-start gap-2 rounded-xl border bg-card p-3"
-            onDragStart={() => setDraggedKey(step.key)}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={() => {
-              if (draggedKey !== null) move(draggedKey, step.key);
-              setDraggedKey(null);
-            }}
-          >
-            <GripVertical
-              aria-label={t(`${namespace}:steps.move`)}
-              className="mt-2 size-4 shrink-0 text-muted-foreground"
-            />
-            <span className="mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs text-muted-foreground">
-              {index + 1}
-            </span>
-            <Textarea
-              value={step.text}
-              placeholder={t(`${namespace}:steps.placeholder`)}
-              onChange={(event) =>
-                onChange(
-                  steps.map((candidate) =>
-                    candidate.key === step.key
-                      ? { ...candidate, text: event.target.value }
-                      : candidate,
-                  ),
-                )
-              }
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t(`${namespace}:steps.remove`)}
-              title={t(`${namespace}:steps.remove`)}
-              onClick={() =>
-                onChange(
-                  steps.filter((candidate) => candidate.key !== step.key),
-                )
-              }
-            >
-              <Trash2 />
-            </Button>
-          </div>
+        {runs.map((run) => (
+          <React.Fragment key={`step-run-${run.start}`}>
+            {run.section !== null ? (
+              <SectionHeadingEditor
+                namespace={namespace}
+                kind="steps"
+                section={run.section}
+                onChange={(section) =>
+                  onChange(
+                    updateSectionRange(steps, run.start, run.end, section),
+                  )
+                }
+                onRemove={() =>
+                  onChange(updateSectionRange(steps, run.start, run.end, null))
+                }
+              />
+            ) : null}
+            {run.items.map((step, itemIndex) => {
+              const index = run.start + itemIndex;
+              return (
+                <div
+                  key={step.key}
+                  draggable
+                  className="flex items-start gap-2 rounded-xl border bg-card p-3"
+                  onDragStart={() => setDraggedKey(step.key)}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => {
+                    if (draggedKey !== null) move(draggedKey, step.key);
+                    setDraggedKey(null);
+                  }}
+                  onDragEnd={() => setDraggedKey(null)}
+                >
+                  <GripVertical
+                    aria-label={t(`${namespace}:steps.move`)}
+                    className="mt-2 size-4 shrink-0 text-muted-foreground"
+                  />
+                  <span className="mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs text-muted-foreground">
+                    {index + 1}
+                  </span>
+                  <Textarea
+                    value={step.text}
+                    placeholder={t(`${namespace}:steps.placeholder`)}
+                    onChange={(event) =>
+                      onChange(
+                        steps.map((candidate) =>
+                          candidate.key === step.key
+                            ? { ...candidate, text: event.target.value }
+                            : candidate,
+                        ),
+                      )
+                    }
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t(`${namespace}:steps.remove`)}
+                    title={t(`${namespace}:steps.remove`)}
+                    onClick={() =>
+                      onChange(
+                        steps.filter((candidate) => candidate.key !== step.key),
+                      )
+                    }
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+              );
+            })}
+          </React.Fragment>
         ))}
       </div>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        className="mt-3"
-        onClick={() =>
-          onChange([
-            ...steps,
-            // section: null — a brand-new step is ungrouped (no editor
-            // field for headings until 2dn.26).
-            { key: `new-${crypto.randomUUID()}`, text: "", section: null },
-          ])
-        }
-      >
-        <Plus data-icon="inline-start" />
-        {t(`${namespace}:steps.add`)}
-      </Button>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() =>
+            onChange([
+              ...steps,
+              {
+                key: `new-${crypto.randomUUID()}`,
+                text: "",
+                section: steps.at(-1)?.section ?? null,
+              },
+            ])
+          }
+        >
+          <Plus data-icon="inline-start" />
+          {t(`${namespace}:steps.add`)}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            onChange([
+              ...steps,
+              { key: `new-${crypto.randomUUID()}`, text: "", section: "" },
+            ])
+          }
+        >
+          <Plus data-icon="inline-start" />
+          {t(`${namespace}:steps.addSection`)}
+        </Button>
+      </div>
     </section>
   );
+}
+
+function SectionHeadingEditor({
+  namespace,
+  kind,
+  section,
+  onChange,
+  onRemove,
+}: {
+  namespace: EditorNamespace;
+  kind: "ingredients" | "steps";
+  section: string;
+  onChange: (section: string) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  const headingNs = `${namespace}:${kind}`;
+  return (
+    <div className="flex items-center gap-2 border-t px-4 pt-3">
+      <Input
+        value={section}
+        maxLength={200}
+        aria-label={t(`${headingNs}.headingPlaceholder`)}
+        placeholder={t(`${headingNs}.headingPlaceholder`)}
+        className="max-w-md font-semibold"
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={() => {
+          const normalized = normaliseSection(section);
+          if (normalized !== section) onChange(normalized ?? "");
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t(`${headingNs}.removeSection`)}
+        title={t(`${headingNs}.removeSection`)}
+        onClick={onRemove}
+      >
+        <Minus />
+      </Button>
+    </div>
+  );
+}
+
+function updateSectionRange<T extends { section: string | null }>(
+  items: T[],
+  start: number,
+  end: number,
+  section: string | null,
+): T[] {
+  return items.map((item, index) =>
+    index >= start && index < end ? { ...item, section } : item,
+  );
+}
+
+function moveSectionedRow<T extends { key: string; section: string | null }>(
+  items: T[],
+  fromKey: string,
+  toKey: string,
+): T[] | null {
+  const from = items.findIndex((item) => item.key === fromKey);
+  const to = items.findIndex((item) => item.key === toKey);
+  if (from < 0 || to < 0 || from === to) return null;
+  const next = [...items];
+  const [moved] = next.splice(from, 1);
+  if (moved === undefined) return null;
+  const insertionIndex = from < to ? to - 1 : to;
+  next.splice(insertionIndex, 0, { ...moved, section: items[to]!.section });
+  return next;
 }
 
 function TagEditor({

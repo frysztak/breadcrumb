@@ -101,7 +101,8 @@ interface MissingData {
 
 /** Pure summary counts let the UI and tests agree on the exact data rule:
  * a gap comes from the two stored quantity fields and match_state, not from a
- * guessed display name. */
+ * a guessed display name. Section headings are row metadata, never summary
+ * rows themselves. */
 export function missingDataFor(draft: ReviewDraft): MissingData {
   const noQuantity = draft.ingredients.filter(
     (line) => line.quantityMin.trim() === "" && line.quantityMax.trim() === "",
@@ -362,14 +363,14 @@ export function ReviewEditor({
     }
   };
 
-  const addIngredient = () => {
+  const addIngredient = (section: string | null = null) => {
     const key = `new-${crypto.randomUUID()}`;
     updateDraft({
       ingredients: [
         ...draft.ingredients,
         {
           key,
-          section: null,
+          section,
           quantityMin: "",
           quantityMax: "",
           quantityRaw: null,

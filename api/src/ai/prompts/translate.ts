@@ -3,10 +3,11 @@ import { PROMPT_VERSION } from "./index.js";
 /**
  * Translate task (TECH_DESIGN T6 "translate", breadcrumb-2dn.5, DESIGN
  * §3/§7): the optional translate-at-import step. One structured call
- * translates title, notes, ingredient lines and steps into the instance
- * primary language; the response schema mirrors the input shape with array
- * lengths validated against the input, so a dropped/merged line is a schema
- * violation the repair retry engages on.
+ * translates title, notes, ingredient lines, steps, and (when present) the
+ * distinct section headings into the instance primary language; the response
+ * schema mirrors the input shape with array lengths validated against the
+ * input, so a dropped/merged line is a schema violation the repair retry
+ * engages on.
  */
 export function translateSystemPrompt(targetLanguage: string): string {
   return [
@@ -18,7 +19,8 @@ export function translateSystemPrompt(targetLanguage: string): string {
     "- Keep quantities and units in their ORIGINAL text form: never convert units, never restyle or recalculate numbers ('2 tbsp' must never become '30 ml').",
     "- Keep ingredient count and order identical; keep step count and order identical. Never merge, split, or reorder lines.",
     "- Output position i MUST correspond to input position i, and every line echoes its input position as index.",
-    "- Translate the title, notes, every ingredient line, and every step text.",
+    "- Section headings are short labels: translate each heading once, preserve heading count and order, and echo its input position as index. Do not add sentence punctuation or a trailing colon to a heading.",
+    "- Translate the title, notes, every ingredient line, every step text, and every provided section heading.",
     "- notes must be null when the source has no notes.",
     `prompt_version=${PROMPT_VERSION}`,
   ].join("\n");
@@ -36,6 +38,7 @@ export function translateUserText(
     notes: string | null;
     ingredients: string[];
     steps: string[];
+    sections?: string[];
     targetLanguage: string;
   },
   repairHint?: string,
@@ -46,6 +49,15 @@ export function translateUserText(
       : input.notes;
   const numbered = (items: string[]): string =>
     items.map((item, index) => `${index + 1}. ${item}`).join("\n");
+  const sections = input.sections ?? [];
+  const sectionBatch =
+    sections.length === 0
+      ? []
+      : [
+          "",
+          `Section headings (short labels): return exactly ${sections.length} headings, each echoing its input position as index.`,
+          numbered(sections),
+        ];
   const base = [
     `Target language (ISO 639-1): ${input.targetLanguage}`,
     `Return exactly ${input.ingredients.length} ingredient lines and exactly ${input.steps.length} steps, each echoing its input position as index.`,
@@ -58,6 +70,7 @@ export function translateUserText(
     "",
     "Steps:",
     numbered(input.steps),
+    ...sectionBatch,
   ].join("\n");
   if (repairHint === undefined) return base;
   return `${base}\n\nYour previous response did not match the requirements.\n${repairHint}\nRespond with corrected JSON that conforms exactly to the schema.`;

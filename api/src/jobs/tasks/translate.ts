@@ -5,9 +5,10 @@
  * recipe language differs from config.PRIMARY_LANGUAGE; either condition
  * false means the step is SKIPPED entirely (chained past, never failed).
  *
- * One structured call translates title, notes, every step text and every
- * ingredient line's raw_text into the instance primary language. The
- * response schema mirrors the input shape exactly and enforces, per call:
+ * One structured call translates title, notes, every step text, every
+ * ingredient line's raw_text, and distinct section headings (when present)
+ * into the instance primary language. The response schema mirrors the input
+ * shape exactly and enforces, per call:
  *
  *  - array lengths equal to the input counts (a merge/drop is a schema
  *    violation, so the gateway's repair retry engages);
@@ -35,24 +36,26 @@
  * Cost: one extra LLM call per import, recorded in ai_usage under
  * task='translate'.
  *
- * SECTION HEADINGS (2dn.23 audit decision): DELIBERATELY EXCLUDED from the
- * translate contract for now — only steps.text and ingredient_lines.raw_text
- * are translated, so a translated recipe renders source-language headings
- * above translated content. Translating headings with index-echo alignment
- * is its own task (2dn.25); until it lands, keep section OUT of the
- * translate call so this step's alignment/length contract stays unchanged.
+ * SECTION HEADINGS (2dn.25): distinct non-null headings are sent once in a
+ * third index-echo batch. They are mapped back to every ingredient/step row
+ * by their original trimmed string. Numeric-token validation deliberately
+ * applies only to ingredient and step prose, never to short headings.
  */
 
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { translateSystemPrompt, translateUserText } from "../../ai/prompts/translate.js";
+import {
+  translateSystemPrompt,
+  translateUserText,
+} from "../../ai/prompts/translate.js";
 import type { AiProvider } from "../../ai/provider.js";
 import { callStructured } from "../../ai/structured.js";
 import { config } from "../../config.js";
 import { db, type DbTx } from "../../db/client.js";
 import { ingredientLines, recipes, steps } from "../../db/schema/index.js";
 import { chain } from "../../domain/jobs/state.js";
+import { normaliseSection } from "../../domain/recipes/schemas.js";
 import { AppError } from "../../errors.js";
 import { logger } from "../../logger.js";
 import { defineTask } from "../index.js";
@@ -69,6 +72,8 @@ export interface TranslatedFields {
   notes: string | null;
   ingredients: Array<{ index: number; rawText: string }>;
   steps: Array<{ index: number; text: string }>;
+  /** Present only when the input contains one or more section headings. */
+  sections?: Array<{ index: number; text: string }>;
 }
 
 /**
@@ -154,12 +159,16 @@ export async function translateImport(
 
   const [stepRows, lineRows] = await Promise.all([
     db
-      .select({ id: steps.id, text: steps.text })
+      .select({ id: steps.id, text: steps.text, section: steps.section })
       .from(steps)
       .where(eq(steps.recipeId, recipeId))
       .orderBy(asc(steps.position)),
     db
-      .select({ id: ingredientLines.id, rawText: ingredientLines.rawText })
+      .select({
+        id: ingredientLines.id,
+        rawText: ingredientLines.rawText,
+        section: ingredientLines.section,
+      })
       .from(ingredientLines)
       .where(eq(ingredientLines.recipeId, recipeId))
       .orderBy(asc(ingredientLines.position)),
@@ -183,12 +192,17 @@ export async function translateImport(
   // row with no steps/lines (title and notes are still translated, and the
   // language stamped). Partially stamping the language without translating
   // the visible text would corrupt the library.
+  const sectionNames = distinctSectionNames(
+    lineRows.map((line) => line.section),
+    stepRows.map((step) => step.section),
+  );
   const translated = await translateRecipe(
     {
       title: recipe.title,
       notes: recipe.notes,
       ingredients: lineRows.map((line) => line.rawText),
       steps: stepRows.map((step) => step.text),
+      sections: sectionNames,
     },
     config.PRIMARY_LANGUAGE,
     {
@@ -198,18 +212,35 @@ export async function translateImport(
     },
   );
 
+  const translatedSectionBySource = new Map<string, string | null>();
+  for (const [index, source] of sectionNames.entries()) {
+    const translatedSection = translated.sections?.[index];
+    if (translatedSection !== undefined) {
+      translatedSectionBySource.set(
+        source,
+        normaliseSection(translatedSection.text),
+      );
+    }
+  }
+
   await db.transaction(async (tx) => {
     await setTranslatedRecipe(tx, recipeId, translated, recipe.version);
     for (const [index, step] of stepRows.entries()) {
       await tx
         .update(steps)
-        .set({ text: translated.steps[index]!.text })
+        .set({
+          text: translated.steps[index]!.text,
+          section: translatedSection(step.section, translatedSectionBySource),
+        })
         .where(eq(steps.id, step.id));
     }
     for (const [index, line] of lineRows.entries()) {
       await tx
         .update(ingredientLines)
-        .set({ rawText: translated.ingredients[index]!.rawText })
+        .set({
+          rawText: translated.ingredients[index]!.rawText,
+          section: translatedSection(line.section, translatedSectionBySource),
+        })
         .where(eq(ingredientLines.id, line.id));
     }
     await chain(tx, job.id, "parse_ingredients", { importJobId: job.id });
@@ -234,12 +265,14 @@ export async function translateRecipe(
     notes: string | null;
     ingredients: string[];
     steps: string[];
+    sections?: string[];
   },
   targetLanguage: string,
   opts: { provider?: AiProvider; userId?: string; jobId?: string } = {},
 ): Promise<TranslatedFields> {
-  const schema = translateSchema(input);
-  const user = translateUserText({ ...input, targetLanguage });
+  const recipeInput = { ...input, sections: input.sections ?? [] };
+  const schema = translateSchema(recipeInput);
+  const user = translateUserText({ ...recipeInput, targetLanguage });
   const system = translateSystemPrompt(targetLanguage);
 
   let result: TranslatedFields;
@@ -272,7 +305,10 @@ export async function translateRecipe(
       task: "translate",
       schema,
       system,
-      user: translateUserText({ ...input, targetLanguage }, quantityIssue),
+      user: translateUserText(
+        { ...recipeInput, targetLanguage },
+        quantityIssue,
+      ),
       userId: opts.userId,
       jobId: opts.jobId,
       provider: opts.provider,
@@ -301,6 +337,10 @@ export const translatedStepSchema = z.object({
   index: z.number().int().positive(),
   text: z.string().trim().min(1),
 });
+export const translatedSectionSchema = z.object({
+  index: z.number().int().positive(),
+  text: z.string().trim().min(1).max(200),
+});
 
 /**
  * The per-call schema. Lengths and echoed indices are schema-level so the
@@ -313,6 +353,7 @@ function translateSchema(input: {
   notes: string | null;
   ingredients: string[];
   steps: string[];
+  sections: string[];
 }): z.ZodType<TranslatedFields> {
   const hasNotes = input.notes !== null && input.notes.trim() !== "";
   const schema = z.object({
@@ -320,6 +361,14 @@ function translateSchema(input: {
     notes: hasNotes ? z.string().trim().min(1) : z.null(),
     ingredients: indexedBatch(translatedLineSchema, input.ingredients.length),
     steps: indexedBatch(translatedStepSchema, input.steps.length),
+    ...(input.sections.length > 0
+      ? {
+          sections: indexedBatch(
+            translatedSectionSchema,
+            input.sections.length,
+          ),
+        }
+      : {}),
   });
   return schema as z.ZodType<TranslatedFields>;
 }
@@ -342,11 +391,47 @@ function indexedBatch<T extends z.ZodTypeAny>(line: T, count: number) {
     });
 }
 
-function schemaMismatch(input: { ingredients: string[]; steps: string[] }): PermanentError {
+function schemaMismatch(input: {
+  ingredients: string[];
+  steps: string[];
+  sections?: string[];
+}): PermanentError {
+  const sectionCount = input.sections?.length ?? 0;
+  const sections =
+    sectionCount === 0 ? "" : ` and ${sectionCount} section headings`;
   return new PermanentError(
-    `the translator returned the wrong number of lines (expected ${input.ingredients.length} ingredients and ${input.steps.length} steps) — nothing was changed; retry the import`,
+    `the translator returned the wrong number of lines (expected ${input.ingredients.length} ingredients and ${input.steps.length} steps${sections}) — nothing was changed; retry the import`,
     { key: IMPORT_ERROR_KEYS.translateMismatch },
   );
+}
+
+/**
+ * Distinct headings are ordered by first appearance in ingredient rows, then
+ * first appearance in step rows. A shared heading is therefore sent once.
+ */
+function distinctSectionNames(
+  ingredientSections: Array<string | null>,
+  stepSections: Array<string | null>,
+): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const section of [...ingredientSections, ...stepSections]) {
+    const name = normaliseSection(section);
+    if (name === null || seen.has(name)) continue;
+    seen.add(name);
+    names.push(name);
+  }
+  return names;
+}
+
+function translatedSection(
+  section: string | null,
+  translations: Map<string, string | null>,
+): string | null {
+  const source = normaliseSection(section);
+  if (source === null) return null;
+  const translated = translations.get(source);
+  return translated === undefined ? source : translated;
 }
 
 /**

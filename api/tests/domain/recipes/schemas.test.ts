@@ -8,9 +8,10 @@ import {
 
 /**
  * Section-heading contract (2dn.23): normalise on write — trim, collapse
- * inner whitespace, "" -> null, max 200 chars. The zod transform runs
- * normalisation BEFORE max(200), so a raw value that collapses under the
- * limit is accepted; a still-too-long heading is rejected.
+ * inner whitespace, remove terminal colons, "" -> null, max 200 chars. The
+ * zod transform runs normalisation BEFORE max(200), so a raw value that
+ * collapses under the limit is accepted; a still-too-long heading is
+ * rejected.
  */
 
 describe("normaliseSection", () => {
@@ -19,6 +20,13 @@ describe("normaliseSection", () => {
       "Preparation (sauce)",
     );
     expect(normaliseSection("a\tb\n c")).toBe("a b c");
+  });
+
+  it("removes terminal colons without changing internal colons", () => {
+    expect(normaliseSection(" Sauce: ")).toBe("Sauce");
+    expect(normaliseSection("Sauce: :")).toBe("Sauce");
+    expect(normaliseSection("Time: 10")).toBe("Time: 10");
+    expect(normaliseSection(":")).toBeNull();
   });
 
   it("maps empty and whitespace-only to null", () => {
@@ -59,6 +67,15 @@ describe("ingredientLineInputSchema.section", () => {
       section: null,
     });
     expect(parsed.section).toBeNull();
+  });
+
+  it("normalises a trailing colon in the CRUD schema", () => {
+    const parsed = ingredientLineInputSchema.parse({
+      position: 1,
+      rawText: "x",
+      section: "  Sauce:  ",
+    });
+    expect(parsed.section).toBe("Sauce");
   });
 
   it("accepts a raw heading that collapses under 200 chars", () => {

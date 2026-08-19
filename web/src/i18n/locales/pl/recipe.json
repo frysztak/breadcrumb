@@ -42,7 +42,10 @@
     "unmatched": "Niedopasowany produkt",
     "ambiguous": "Niejednoznaczny produkt",
     "suggestions": "Podpowiedzi",
-    "attach": "Dopasuj „{name}”"
+    "attach": "Dopasuj „{name}”",
+    "headingPlaceholder": "Nagłówek sekcji",
+    "addSection": "Dodaj sekcję",
+    "removeSection": "Usuń sekcję"
   },
   "foodPicker": {
     "placeholder": "Szukaj produktów",
@@ -56,7 +59,10 @@
     "add": "Dodaj krok",
     "remove": "Usuń krok",
     "move": "Przeciągnij, aby zmienić kolejność",
-    "placeholder": "Opisz ten krok"
+    "placeholder": "Opisz ten krok",
+    "headingPlaceholder": "Nagłówek sekcji",
+    "addSection": "Dodaj sekcję",
+    "removeSection": "Usuń sekcję"
   },
   "tags": {
     "title": "Tagi",

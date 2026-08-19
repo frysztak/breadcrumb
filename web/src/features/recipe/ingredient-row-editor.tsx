@@ -42,8 +42,8 @@ export type IngredientEditorNamespace = "recipe" | "review";
  * its `foodId` and match state, while raw text stays visible as provenance. */
 export interface EditableIngredient {
   key: string;
-  /** Named section heading (2dn.23); null = ungrouped line. Round-tripped
-   * but not editable yet — the heading editor is 2dn.26. */
+  /** Named section heading (2dn.23); null = ungrouped line. Edited by the
+   * shared document editor's section heading input. */
   section: string | null;
   quantityMin: string;
   quantityMax: string;
@@ -77,6 +77,11 @@ interface IngredientRowEditorProps {
   translationNamespace?: IngredientEditorNamespace;
   onChange: (patch: Partial<EditableIngredient>) => void;
   onRemove: () => void;
+  draggable?: boolean;
+  onDragStart?: React.DragEventHandler<HTMLElement>;
+  onDragOver?: React.DragEventHandler<HTMLElement>;
+  onDrop?: React.DragEventHandler<HTMLElement>;
+  onDragEnd?: React.DragEventHandler<HTMLElement>;
 }
 
 /** The shared ingredient row used by review now and the recipe editor later.
@@ -94,6 +99,11 @@ export function IngredientRowEditor({
   translationNamespace = "review",
   onChange,
   onRemove,
+  draggable = false,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
 }: IngredientRowEditorProps) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
@@ -161,6 +171,11 @@ export function IngredientRowEditor({
     return (
       <article
         id={id}
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
         className="scroll-mt-6 border-b border-border last:border-b-0"
       >
         <Collapsible open={open} onOpenChange={setOpen}>
@@ -253,6 +268,11 @@ export function IngredientRowEditor({
   return (
     <article
       id={id}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
       className="scroll-mt-6 border-b border-border transition-colors last:border-b-0 hover:bg-muted/30"
     >
       <div className="grid grid-cols-[200px_1fr_184px_34px] items-start gap-2 px-4 py-2.5">

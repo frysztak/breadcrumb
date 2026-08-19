@@ -219,8 +219,8 @@ describe("imports.structure", () => {
         .orderBy(schema.steps.position),
     ]);
     expect(savedIngredients.map((line) => line.section)).toEqual([
-      "Ciasto:",
-      "Krem:",
+      "Ciasto",
+      "Krem",
     ]);
     expect(savedSteps).toEqual([
       { text: "Duś razem.", section: "Przygotowanie" },

@@ -131,6 +131,48 @@ type Story = StoryObj<typeof meta>;
 
 export const ReviewedDetail: Story = {};
 
+export const GroupedDetail: Story = {
+  args: {
+    recipe: groupedRecipe(),
+  },
+};
+
+function groupedRecipe(): RecipeRecord {
+  const base = recipe();
+  return recipe({
+    ingredientLines: [
+      {
+        ...base.ingredientLines[0]!,
+        id: "ingredient-ungrouped",
+        section: null,
+      },
+      {
+        ...base.ingredientLines[0]!,
+        id: "ingredient-sauce-1",
+        section: "Sauce",
+        rawText: "200 g carrots, chopped",
+      },
+      {
+        ...base.ingredientLines[1]!,
+        id: "ingredient-sauce-2",
+        section: "Sauce",
+        rawText: "mystery spice",
+      },
+      {
+        ...base.ingredientLines[1]!,
+        id: "ingredient-garnish",
+        section: "Garnish",
+        rawText: "fresh herbs",
+      },
+    ],
+    steps: [
+      { ...base.steps[0]!, id: "step-ungrouped", section: null },
+      { ...base.steps[0]!, id: "step-sauce", section: "Sauce" },
+      { ...base.steps[1]!, id: "step-garnish", section: "Garnish" },
+    ],
+  });
+}
+
 export const PhotoSource: Story = {
   args: {
     recipe: recipe({

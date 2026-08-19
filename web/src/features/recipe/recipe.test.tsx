@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import i18n from "@/i18n";
 import { RecipeDetail } from "./recipe-detail";
-import { draftFromRecipe, patchFromDraft } from "./recipe-document";
 import {
-  blankRecipeDraft,
-  type RecipeRecord,
-} from "./recipe-editor";
+  draftFromRecipe,
+  normaliseSection,
+  patchFromDraft,
+  type RecipeDocumentSource,
+} from "./recipe-document";
+import { blankRecipeDraft, type RecipeRecord } from "./recipe-editor";
 
 function recipe(overrides: Partial<RecipeRecord> = {}): RecipeRecord {
   return {
@@ -142,7 +144,7 @@ describe("recipe editor patch", () => {
     // section, and updateRecipeDocument deletes + reinserts every child row
     // — the first save from the editor or review screen silently dropped
     // every heading.
-    const draft = draftFromRecipe({
+    const source: RecipeDocumentSource = {
       title: "Sectioned",
       language: "en",
       servings: null,
@@ -193,7 +195,8 @@ describe("recipe editor patch", () => {
           candidateFoodNames: [],
         },
       ],
-    });
+    };
+    const draft = draftFromRecipe(source);
 
     expect(draft.steps.map((s) => s.section)).toEqual([
       "Preparation (base)",
@@ -223,5 +226,66 @@ describe("recipe editor patch", () => {
       "draft",
     );
     expect(patch2.steps[0]!.section).toBeNull();
+
+    const patch3 = patchFromDraft(
+      {
+        ...draft,
+        steps: [{ key: "s1", text: "Step", section: "  Sauce  " }],
+      },
+      "draft",
+    );
+    expect(patch3.steps[0]!.section).toBe("Sauce");
+    expect(normaliseSection("Sauce: :")).toBe("Sauce");
+    expect(normaliseSection("Time: 10")).toBe("Time: 10");
+
+    const loaded = draftFromRecipe({
+      ...source,
+      steps: [{ id: "s1", position: 0, text: "Step", section: "Sauce:" }],
+    });
+    expect(loaded.steps[0]!.section).toBe("Sauce");
+  });
+
+  it("renders contiguous ingredient and step section runs", () => {
+    const base = recipe();
+    render(
+      <RecipeDetail
+        recipe={recipe({
+          ingredientLines: [
+            { ...base.ingredientLines[0]!, id: "line-0", section: null },
+            { ...base.ingredientLines[0]!, id: "line-1", section: "Sauce" },
+            { ...base.ingredientLines[0]!, id: "line-2", section: "Sauce" },
+            { ...base.ingredientLines[0]!, id: "line-3", section: "Garnish" },
+          ],
+          steps: [
+            { ...base.steps[0]!, id: "step-0", section: null },
+            { ...base.steps[0]!, id: "step-1", section: "Prep" },
+            { ...base.steps[0]!, id: "step-2", section: "Finish" },
+          ],
+        })}
+        units={[]}
+        canDelete={false}
+        onEdit={() => {}}
+        onArchive={async () => {}}
+        onDelete={async () => {}}
+      />,
+    );
+
+    // Desktop and mobile surfaces each render the same grouped document.
+    const sauceHeadings = screen.getAllByRole("heading", { name: "Sauce" });
+    expect(sauceHeadings).toHaveLength(2);
+    expect(sauceHeadings[0]!.parentElement).toHaveClass(
+      "recipe-print-section",
+      "break-inside-avoid",
+    );
+    expect(sauceHeadings[0]).toHaveClass("recipe-print-section-heading");
+    expect(screen.getAllByRole("heading", { name: "Garnish" })).toHaveLength(2);
+    expect(screen.getAllByRole("heading", { name: "Prep" })).toHaveLength(1);
+    expect(screen.getAllByRole("heading", { name: "Finish" })).toHaveLength(1);
+    expect(
+      screen.getAllByRole("checkbox", { name: "Check step 2" }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole("checkbox", { name: "Check step 3" }),
+    ).toHaveLength(1);
   });
 });

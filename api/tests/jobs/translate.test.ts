@@ -33,12 +33,15 @@ function chat(content: string): FixtureEntry {
 }
 
 /** The well-formed Polish translation fixture for the default recipe. */
-function translatedFixture(overrides: {
-  title?: string;
-  notes?: string | null;
-  ingredients?: Array<{ index: number; rawText: string }>;
-  steps?: Array<{ index: number; text: string }>;
-} = {}) {
+function translatedFixture(
+  overrides: {
+    title?: string;
+    notes?: string | null;
+    ingredients?: Array<{ index: number; rawText: string }>;
+    steps?: Array<{ index: number; text: string }>;
+    sections?: Array<{ index: number; text: string }>;
+  } = {},
+) {
   return JSON.stringify({
     title: "Bigos",
     notes: "Zimowy klasyk.",
@@ -46,17 +49,22 @@ function translatedFixture(overrides: {
       { index: 1, rawText: "500 g kapusty" },
       { index: 2, rawText: "300 g kiełbasy" },
     ],
-    steps: [{ index: 1, text: "Poszatkuj kapustę." }, { index: 2, text: "Duś powoli." }],
+    steps: [
+      { index: 1, text: "Poszatkuj kapustę." },
+      { index: 2, text: "Duś powoli." },
+    ],
     ...overrides,
   });
 }
 
 /** An English recipe ready for translation, plus its import job at the
  * translate step. */
-async function fixture(overrides: {
-  translate?: boolean;
-  language?: string | null;
-} = {}) {
+async function fixture(
+  overrides: {
+    translate?: boolean;
+    language?: string | null;
+  } = {},
+) {
   const user = await makeUser(db, {
     email: `translate-${randomUUID()}@example.com`,
   });
@@ -96,25 +104,31 @@ async function fixture(overrides: {
 }
 
 async function recipeWithContent() {
+  return recipeWithSections([null, null], [null, null]);
+}
+
+async function recipeWithSections(
+  ingredientSections: Array<string | null>,
+  stepSections: Array<string | null>,
+) {
   const base = await fixture();
-  await db.insert(schema.ingredientLines).values([
-    {
+  await db.insert(schema.ingredientLines).values(
+    ingredientSections.map((section, position) => ({
       recipeId: base.recipe.id,
-      position: 0,
-      rawText: "500 g cabbage",
-      matchState: "unmatched",
-    },
-    {
+      position,
+      rawText: position === 0 ? "500 g cabbage" : "300 g sausage",
+      matchState: "unmatched" as const,
+      section,
+    })),
+  );
+  await db.insert(schema.steps).values(
+    stepSections.map((section, position) => ({
       recipeId: base.recipe.id,
-      position: 1,
-      rawText: "300 g sausage",
-      matchState: "unmatched",
-    },
-  ]);
-  await db.insert(schema.steps).values([
-    { recipeId: base.recipe.id, position: 0, text: "Shred the cabbage." },
-    { recipeId: base.recipe.id, position: 1, text: "Simmer slowly." },
-  ]);
+      position,
+      text: position === 0 ? "Shred the cabbage." : "Simmer slowly.",
+      section,
+    })),
+  );
   return base;
 }
 
@@ -129,12 +143,18 @@ async function readTranslated(recipeId: string) {
     .where(eq(schema.recipes.id, recipeId));
   const [lines, stepRows] = await Promise.all([
     db
-      .select({ rawText: schema.ingredientLines.rawText })
+      .select({
+        rawText: schema.ingredientLines.rawText,
+        section: schema.ingredientLines.section,
+      })
       .from(schema.ingredientLines)
       .where(eq(schema.ingredientLines.recipeId, recipeId))
       .orderBy(asc(schema.ingredientLines.position)),
     db
-      .select({ text: schema.steps.text })
+      .select({
+        text: schema.steps.text,
+        section: schema.steps.section,
+      })
       .from(schema.steps)
       .where(eq(schema.steps.recipeId, recipeId))
       .orderBy(asc(schema.steps.position)),
@@ -156,9 +176,8 @@ beforeAll(async () => {
   }));
   await installGraphileWorkerSchema();
   ({ makeUser } = await import("../harness/factories.js"));
-  ({ translateImport, numericTokens } = await import(
-    "../../src/jobs/tasks/translate.js"
-  ));
+  ({ translateImport, numericTokens } =
+    await import("../../src/jobs/tasks/translate.js"));
   // translate chains to imports.parse_ingredients inside its transaction;
   // the registry must know the task name for the enqueue.
   await import("../../src/jobs/tasks/parse-ingredients.js");
@@ -225,6 +244,108 @@ describe("imports.translate", () => {
     expect(userMessage).toContain("2. 300 g sausage");
     expect(userMessage).toContain("1. Shred the cabbage.");
     expect(userMessage).toContain("2. Simmer slowly.");
+    expect(userMessage).not.toContain("Section headings");
+  });
+
+  it("translates each distinct ingredient and step heading once and maps it to every row", async () => {
+    const base = await recipeWithSections(
+      ["Sauce", "Garnish"],
+      ["Prep", "Finish"],
+    );
+    const recording = new RecordingClient(
+      new ReplayClient([
+        chat(
+          translatedFixture({
+            sections: [
+              { index: 1, text: "Sos:" },
+              { index: 2, text: "Dekoracja" },
+              { index: 3, text: "Przygotowanie" },
+              { index: 4, text: "Finisz" },
+            ],
+          }),
+        ),
+      ]),
+    );
+
+    await translateImport(base.job.id, { provider: recording });
+
+    const { lines, stepRows } = await readTranslated(base.recipe.id);
+    expect(lines.map((line) => line.section)).toEqual(["Sos", "Dekoracja"]);
+    expect(stepRows.map((step) => step.section)).toEqual([
+      "Przygotowanie",
+      "Finisz",
+    ]);
+    const first = recording.entries[0];
+    if (first?.kind !== "chat") throw new Error("expected a chat request");
+    const userMessage = first.request.messages[1]?.content;
+    expect(userMessage).toEqual(expect.any(String));
+    expect(userMessage).toContain("return exactly 4 headings");
+    expect(userMessage).toContain("1. Sauce");
+    expect(userMessage).toContain("2. Garnish");
+    expect(userMessage).toContain("3. Prep");
+    expect(userMessage).toContain("4. Finish");
+    expect(recording.entries).toHaveLength(1);
+  });
+
+  it("sends a shared heading once and applies it across ingredients and steps", async () => {
+    const base = await recipeWithSections(
+      ["Sauce", "Garnish"],
+      ["Sauce", "Garnish"],
+    );
+    const recording = new RecordingClient(
+      new ReplayClient([
+        chat(
+          translatedFixture({
+            sections: [
+              { index: 1, text: "Sos" },
+              { index: 2, text: "Dekoracja" },
+            ],
+          }),
+        ),
+      ]),
+    );
+
+    await translateImport(base.job.id, { provider: recording });
+
+    const { lines, stepRows } = await readTranslated(base.recipe.id);
+    expect(lines.map((line) => line.section)).toEqual(["Sos", "Dekoracja"]);
+    expect(stepRows.map((step) => step.section)).toEqual(["Sos", "Dekoracja"]);
+    const first = recording.entries[0];
+    if (first?.kind !== "chat") throw new Error("expected a chat request");
+    const userMessage = first.request.messages[1]?.content;
+    expect(userMessage).toEqual(expect.any(String));
+    expect(userMessage).toContain("return exactly 2 headings");
+    expect(userMessage).toContain("1. Sauce");
+    expect(userMessage).not.toContain("2. Sauce");
+  });
+
+  it("validates section count and echoed indexes through the same repair contract", async () => {
+    const base = await recipeWithSections(
+      ["Sauce", "Garnish"],
+      ["Prep", "Finish"],
+    );
+    const invalidSections = [
+      { index: 2, text: "Sos" },
+      { index: 3, text: "Dekoracja" },
+      { index: 4, text: "Przygotowanie" },
+      { index: 5, text: "Finisz" },
+    ];
+    const replay = new ReplayClient([
+      chat(translatedFixture({ sections: invalidSections })),
+      chat(translatedFixture({ sections: invalidSections })),
+    ]);
+
+    const error = await translateImport(base.job.id, {
+      provider: replay,
+    }).catch((err: unknown) => err);
+    expect(error).toMatchObject({ name: "PermanentError" });
+    expect(error).toMatchObject({
+      message: expect.stringContaining("4 section headings"),
+    });
+    const { recipe, lines, stepRows } = await readTranslated(base.recipe.id);
+    expect(recipe).toMatchObject({ title: "Hunter's stew", language: "en" });
+    expect(lines.map((line) => line.section)).toEqual(["Sauce", "Garnish"]);
+    expect(stepRows.map((step) => step.section)).toEqual(["Prep", "Finish"]);
   });
 
   it("skips entirely when translate is off: no model call, source language kept", async () => {
@@ -236,7 +357,8 @@ describe("imports.translate", () => {
 
     await translateImport(base.job.id, {
       provider: {
-        chat: () => Promise.reject(new Error("translate=off must not call chat")),
+        chat: () =>
+          Promise.reject(new Error("translate=off must not call chat")),
         embed: () => Promise.reject(new Error("not used")),
       },
     });
@@ -280,7 +402,10 @@ describe("imports.translate", () => {
       .where(eq(schema.importJobs.id, base.job.id));
     expect(job).toMatchObject({ step: "parse_ingredients" });
     const [recipe] = await db
-      .select({ language: schema.recipes.language, title: schema.recipes.title })
+      .select({
+        language: schema.recipes.language,
+        title: schema.recipes.title,
+      })
       .from(schema.recipes)
       .where(eq(schema.recipes.id, base.recipe.id));
     expect(recipe).toMatchObject({ language: "pl", title: "Hunter's stew" });
@@ -294,8 +419,13 @@ describe("imports.translate", () => {
         JSON.stringify({
           title: "Bigos",
           notes: null,
-          ingredients: [{ index: 1, rawText: "500 g kapusty i 300 g kiełbasy" }],
-          steps: [{ index: 1, text: "Poszatkuj." }, { index: 2, text: "Duś." }],
+          ingredients: [
+            { index: 1, rawText: "500 g kapusty i 300 g kiełbasy" },
+          ],
+          steps: [
+            { index: 1, text: "Poszatkuj." },
+            { index: 2, text: "Duś." },
+          ],
         }),
       ),
       chat(
@@ -463,7 +593,10 @@ describe("imports.translate", () => {
         // changed and version bumped, exactly like recipes.update.
         await db
           .update(schema.recipes)
-          .set({ title: "Edited while translating", version: sql`${schema.recipes.version} + 1` })
+          .set({
+            title: "Edited while translating",
+            version: sql`${schema.recipes.version} + 1`,
+          })
           .where(eq(schema.recipes.id, base.recipe.id));
         return {
           content: translatedFixture(),
@@ -485,7 +618,10 @@ describe("imports.translate", () => {
 
     // The concurrent edit won; the translation wrote nothing.
     const [recipe] = await db
-      .select({ title: schema.recipes.title, language: schema.recipes.language })
+      .select({
+        title: schema.recipes.title,
+        language: schema.recipes.language,
+      })
       .from(schema.recipes)
       .where(eq(schema.recipes.id, base.recipe.id));
     expect(recipe).toMatchObject({
@@ -552,13 +688,14 @@ describe("imports.translate", () => {
   });
 
   it("embeds the quantity-verbatim rule and the target language in the system prompt", async () => {
-    const { translateSystemPrompt } = await import(
-      "../../src/ai/prompts/translate.js"
-    );
+    const { translateSystemPrompt } =
+      await import("../../src/ai/prompts/translate.js");
     const prompt = translateSystemPrompt("pl");
     expect(prompt).toContain('ISO 639-1 code "pl"');
     expect(prompt).toContain("never convert units");
     expect(prompt).toContain("'2 tbsp' must never become '30 ml'");
+    expect(prompt).toContain("Section headings are short labels");
+    expect(prompt).toContain("Do not add sentence punctuation");
     expect(prompt).toContain("cottage cheese");
   });
 });

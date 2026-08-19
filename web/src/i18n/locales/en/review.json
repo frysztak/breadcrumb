@@ -65,7 +65,10 @@
     "unmatched": "Unmatched food",
     "ambiguous": "Ambiguous food",
     "suggestions": "Suggestions",
-    "attach": "Attach “{name}”"
+    "attach": "Attach “{name}”",
+    "headingPlaceholder": "Section heading",
+    "addSection": "Add section",
+    "removeSection": "Remove section"
   },
   "foodPicker": {
     "placeholder": "Search foods",
@@ -79,7 +82,10 @@
     "add": "Add step",
     "remove": "Remove step",
     "move": "Drag to reorder",
-    "placeholder": "Describe this step"
+    "placeholder": "Describe this step",
+    "headingPlaceholder": "Section heading",
+    "addSection": "Add section",
+    "removeSection": "Remove section"
   },
   "tags": {
     "title": "Suggested tags",

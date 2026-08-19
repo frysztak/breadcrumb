@@ -91,6 +91,47 @@ type Story = StoryObj<typeof meta>;
 
 export const PerfectExtraction: Story = {};
 
+export const GroupedExtraction: Story = {
+  args: {
+    initialRecipe: groupedRecipe(),
+  },
+};
+
+function groupedRecipe(): ReviewRecipe {
+  const base = recipe();
+  return recipe({
+    ingredientLines: [
+      {
+        ...base.ingredientLines[0]!,
+        id: "ingredient-ungrouped",
+        section: null,
+      },
+      {
+        ...base.ingredientLines[0]!,
+        id: "ingredient-sauce-1",
+        section: "Sauce",
+      },
+      {
+        ...base.ingredientLines[0]!,
+        id: "ingredient-sauce-2",
+        section: "Sauce",
+        rawText: "1 tsp pepper",
+      },
+      {
+        ...base.ingredientLines[0]!,
+        id: "ingredient-garnish",
+        section: "Garnish",
+        rawText: "fresh herbs",
+      },
+    ],
+    steps: [
+      { ...base.steps[0]!, id: "step-ungrouped", section: null },
+      { ...base.steps[0]!, id: "step-sauce", section: "Sauce" },
+      { ...base.steps[0]!, id: "step-garnish", section: "Garnish" },
+    ],
+  });
+}
+
 export const FiveUnmatchedFoods: Story = {
   args: {
     initialRecipe: recipe({

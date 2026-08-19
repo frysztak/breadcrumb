@@ -34,6 +34,46 @@ export interface RecipeDocumentSource {
   }>;
 }
 
+export function normaliseSection(value: string | null): string | null {
+  if (value === null) return null;
+  const cleaned = value
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/(?:\s*:)+\s*$/, "")
+    .trim();
+  return cleaned === "" ? null : cleaned.slice(0, 200);
+}
+
+export interface ContiguousSectionRun<T> {
+  section: string | null;
+  items: T[];
+  start: number;
+  end: number;
+}
+
+/** Sections are metadata on rows; a group is a contiguous run, not a unique
+ * heading name. Two separated runs may intentionally share a heading. */
+export function contiguousSectionRuns<T extends { section: string | null }>(
+  items: T[],
+): Array<ContiguousSectionRun<T>> {
+  const runs: Array<ContiguousSectionRun<T>> = [];
+  for (const [index, item] of items.entries()) {
+    const current = runs[runs.length - 1];
+    if (current !== undefined && current.section === item.section) {
+      current.items.push(item);
+      current.end = index + 1;
+    } else {
+      runs.push({
+        section: item.section,
+        items: [item],
+        start: index,
+        end: index + 1,
+      });
+    }
+  }
+  return runs;
+}
+
 export function draftFromRecipe(
   recipe: RecipeDocumentSource,
 ): RecipeDocumentDraft {
@@ -46,11 +86,11 @@ export function draftFromRecipe(
     steps: recipe.steps.map((step) => ({
       key: step.id,
       text: step.text,
-      section: step.section,
+      section: normaliseSection(step.section),
     })),
     ingredients: recipe.ingredientLines.map((line) => ({
       key: line.id,
-      section: line.section,
+      section: normaliseSection(line.section),
       quantityMin: line.quantityMin ?? "",
       quantityMax: line.quantityMax ?? "",
       quantityRaw: line.quantityRaw,
@@ -73,6 +113,7 @@ export function patchFromDraft(
 ) {
   const emptyToNull = (value: string | null) =>
     value === null || value.trim() === "" ? null : value;
+  const sectionToNull = (value: string | null) => normaliseSection(value);
   return {
     title: draft.title.trim(),
     language: emptyToNull(draft.language),
@@ -83,13 +124,11 @@ export function patchFromDraft(
     steps: draft.steps.map((step, position) => ({
       position,
       text: step.text.trim(),
-      // Round-trip: section is display metadata with NO editor field yet
-      // (2dn.26). Dropping it here would wipe every heading on first save.
-      section: emptyToNull(step.section),
+      section: sectionToNull(step.section),
     })),
     ingredients: draft.ingredients.map((line, position) => ({
       position,
-      section: emptyToNull(line.section),
+      section: sectionToNull(line.section),
       quantityMin: emptyToNull(line.quantityMin),
       quantityMax: emptyToNull(line.quantityMax),
       quantityRaw: line.quantityRaw,

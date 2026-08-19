@@ -217,6 +217,14 @@
     display: block !important;
   }
 
+  .recipe-print-section {
+    break-inside: avoid;
+  }
+
+  .recipe-print-section-heading {
+    break-after: avoid;
+  }
+
   .recipe-print-root section + section {
     margin-top: 10mm;
   }

@@ -29,6 +29,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/shared/components/ui/tabs";
+import { contiguousSectionRuns, normaliseSection } from "./recipe-document";
 import type { RecipeRecord } from "./recipe-editor";
 
 export function RecipeDetail({
@@ -370,62 +371,80 @@ function IngredientList({
   onToggle: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  if (recipe.ingredientLines.length === 0) {
+  const runs = contiguousSectionRuns(recipe.ingredientLines);
+  if (runs.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">{t("recipe:detail.none")}</p>
     );
   }
-  return (
+
+  const renderLine = (line: RecipeRecord["ingredientLines"][number]) => {
+    const isChecked = checked.has(line.id);
+    const food = line.foodName ?? line.rawText;
+    return (
+      <li key={line.id} className="flex gap-2 p-3">
+        <input
+          type="checkbox"
+          checked={isChecked}
+          aria-label={t("recipe:detail.checkIngredient", { name: food })}
+          className="mt-1 size-4 shrink-0 accent-primary"
+          onChange={() => onToggle(line.id)}
+        />
+        <div
+          className={`min-w-0 flex-1 ${
+            isChecked ? "text-muted-foreground line-through" : ""
+          }`}
+        >
+          <div className="grid grid-cols-[minmax(2rem,auto)_minmax(2.75rem,auto)_minmax(0,1fr)] gap-x-2 text-sm">
+            <span className="font-mono text-muted-foreground">
+              {quantity(line.quantityMin, line.quantityMax, line.quantityRaw)}
+            </span>
+            <span className="font-mono text-muted-foreground">
+              {line.unit === null
+                ? "—"
+                : (unitNames.get(line.unit) ?? line.unit)}
+            </span>
+            <span className="min-w-0 break-words text-foreground">{food}</span>
+          </div>
+          {line.prepNote ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {line.prepNote}
+            </p>
+          ) : null}
+          {line.matchState !== "matched" ? (
+            <Badge variant="outline" className="mt-2">
+              {t("recipe:detail.unmatched")}
+            </Badge>
+          ) : null}
+        </div>
+      </li>
+    );
+  };
+  const renderList = (items: RecipeRecord["ingredientLines"]) => (
     <ul className="divide-y rounded-xl border bg-card">
-      {recipe.ingredientLines.map((line) => {
-        const isChecked = checked.has(line.id);
-        const food = line.foodName ?? line.rawText;
-        return (
-          <li key={line.id} className="flex gap-2 p-3">
-            <input
-              type="checkbox"
-              checked={isChecked}
-              aria-label={t("recipe:detail.checkIngredient", { name: food })}
-              className="mt-1 size-4 shrink-0 accent-primary"
-              onChange={() => onToggle(line.id)}
-            />
-            <div
-              className={`min-w-0 flex-1 ${
-                isChecked ? "text-muted-foreground line-through" : ""
-              }`}
-            >
-              <div className="grid grid-cols-[minmax(2rem,auto)_minmax(2.75rem,auto)_minmax(0,1fr)] gap-x-2 text-sm">
-                <span className="font-mono text-muted-foreground">
-                  {quantity(
-                    line.quantityMin,
-                    line.quantityMax,
-                    line.quantityRaw,
-                  )}
-                </span>
-                <span className="font-mono text-muted-foreground">
-                  {line.unit === null
-                    ? "—"
-                    : (unitNames.get(line.unit) ?? line.unit)}
-                </span>
-                <span className="min-w-0 break-words text-foreground">
-                  {food}
-                </span>
-              </div>
-              {line.prepNote ? (
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {line.prepNote}
-                </p>
-              ) : null}
-              {line.matchState !== "matched" ? (
-                <Badge variant="outline" className="mt-2">
-                  {t("recipe:detail.unmatched")}
-                </Badge>
-              ) : null}
-            </div>
-          </li>
-        );
-      })}
+      {items.map(renderLine)}
     </ul>
+  );
+
+  if (runs.length === 1 && runs[0]!.section === null) {
+    return renderList(runs[0]!.items);
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {runs.map((run) => (
+        <div
+          key={`ingredient-run-${run.start}`}
+          className="recipe-print-section break-inside-avoid"
+        >
+          {normaliseSection(run.section) !== null ? (
+            <h3 className="recipe-print-section-heading mb-2 text-sm font-semibold text-foreground">
+              {normaliseSection(run.section)}
+            </h3>
+          ) : null}
+          {renderList(run.items)}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -439,41 +458,62 @@ function StepList({
   onToggle: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  if (recipe.steps.length === 0) {
+  const runs = contiguousSectionRuns(recipe.steps);
+  if (runs.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">{t("recipe:detail.none")}</p>
     );
   }
-  return (
+
+  const renderStep = (step: RecipeRecord["steps"][number], index: number) => {
+    const isChecked = checked.has(step.id);
+    return (
+      <li key={step.id} className="flex gap-3 rounded-xl border bg-card p-4">
+        <input
+          type="checkbox"
+          checked={isChecked}
+          aria-label={t("recipe:detail.checkStep", { count: index + 1 })}
+          className="mt-1 size-4 shrink-0 accent-primary"
+          onChange={() => onToggle(step.id)}
+        />
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full border font-mono text-xs text-muted-foreground">
+          {index + 1}
+        </span>
+        <p
+          className={`text-lg leading-8 text-foreground ${
+            isChecked ? "text-muted-foreground line-through" : ""
+          }`}
+        >
+          {step.text}
+        </p>
+      </li>
+    );
+  };
+  const renderList = (items: RecipeRecord["steps"], start: number) => (
     <ol className="flex flex-col gap-3">
-      {recipe.steps.map((step, index) => {
-        const isChecked = checked.has(step.id);
-        return (
-          <li
-            key={step.id}
-            className="flex gap-3 rounded-xl border bg-card p-4"
-          >
-            <input
-              type="checkbox"
-              checked={isChecked}
-              aria-label={t("recipe:detail.checkStep", { count: index + 1 })}
-              className="mt-1 size-4 shrink-0 accent-primary"
-              onChange={() => onToggle(step.id)}
-            />
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-full border font-mono text-xs text-muted-foreground">
-              {index + 1}
-            </span>
-            <p
-              className={`text-lg leading-8 text-foreground ${
-                isChecked ? "text-muted-foreground line-through" : ""
-              }`}
-            >
-              {step.text}
-            </p>
-          </li>
-        );
-      })}
+      {items.map((step, index) => renderStep(step, start + index))}
     </ol>
+  );
+
+  if (runs.length === 1 && runs[0]!.section === null) {
+    return renderList(runs[0]!.items, 0);
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {runs.map((run) => (
+        <div
+          key={`step-run-${run.start}`}
+          className="recipe-print-section break-inside-avoid"
+        >
+          {normaliseSection(run.section) !== null ? (
+            <h3 className="recipe-print-section-heading mb-2 text-sm font-semibold text-foreground">
+              {normaliseSection(run.section)}
+            </h3>
+          ) : null}
+          {renderList(run.items, run.start)}
+        </div>
+      ))}
+    </div>
   );
 }
 

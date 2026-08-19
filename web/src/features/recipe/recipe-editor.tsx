@@ -126,13 +126,13 @@ export function RecipeEditor({
         line.key === key ? { ...line, ...patch } : line,
       ),
     }));
-  const addIngredient = () =>
+  const addIngredient = (section: string | null = null) =>
     updateDraft({
       ingredients: [
         ...draft.ingredients,
         {
           key: `new-${crypto.randomUUID()}`,
-          section: null,
+          section,
           quantityMin: "",
           quantityMax: "",
           quantityRaw: null,
