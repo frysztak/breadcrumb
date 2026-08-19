@@ -321,9 +321,44 @@ describe("section row reordering", () => {
     const destination = document.getElementById("review-ingredient-sauce");
     expect(source).not.toBeNull();
     expect(destination).not.toBeNull();
-    expect(source).toHaveAttribute("draggable", "true");
-    fireEvent.dragStart(source!);
-    fireEvent.drop(destination!);
+    const sourceHandle = source!.querySelector("[data-drag-handle]");
+    expect(sourceHandle).not.toBeNull();
+    const rowOrder = ["salt", "pepper", "sauce", "garnish"];
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const index = rowOrder.findIndex((key) =>
+          this.id.endsWith(`ingredient-${key}`),
+        );
+        const top = Math.max(index, 0) * 80;
+        return {
+          bottom: top + 64,
+          height: 64,
+          left: 0,
+          right: 600,
+          top,
+          width: 600,
+          x: 0,
+          y: top,
+          toJSON: () => ({}),
+        };
+      });
+    try {
+      fireEvent.keyDown(sourceHandle!, { key: " ", code: "Space" });
+      expect(sourceHandle).toHaveAttribute("aria-pressed", "true");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fireEvent.keyDown(sourceHandle!, {
+        key: "ArrowDown",
+        code: "ArrowDown",
+      });
+      fireEvent.keyDown(sourceHandle!, {
+        key: "ArrowDown",
+        code: "ArrowDown",
+      });
+      fireEvent.keyDown(sourceHandle!, { key: " ", code: "Space" });
+    } finally {
+      rectSpy.mockRestore();
+    }
 
     await user.click(screen.getByRole("button", { name: "Save as draft" }));
     await waitFor(() => expect(saved).not.toBeNull());

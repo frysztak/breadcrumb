@@ -1,4 +1,8 @@
 import * as React from "react";
+import type {
+  DraggableAttributes,
+  DraggableSyntheticListeners,
+} from "@dnd-kit/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -70,6 +74,15 @@ export interface UnitOption {
   displayName: string;
 }
 
+export interface IngredientSortableProps {
+  setNodeRef: (element: HTMLElement | null) => void;
+  setActivatorNodeRef: (element: HTMLElement | null) => void;
+  attributes: DraggableAttributes;
+  listeners: DraggableSyntheticListeners;
+  style: React.CSSProperties;
+  isDragging: boolean;
+}
+
 interface IngredientRowEditorProps {
   id: string;
   ingredient: EditableIngredient;
@@ -78,11 +91,7 @@ interface IngredientRowEditorProps {
   translationNamespace?: IngredientEditorNamespace;
   onChange: (patch: Partial<EditableIngredient>) => void;
   onRemove: () => void;
-  draggable?: boolean;
-  onDragStart?: React.DragEventHandler<HTMLElement>;
-  onDragOver?: React.DragEventHandler<HTMLElement>;
-  onDrop?: React.DragEventHandler<HTMLElement>;
-  onDragEnd?: React.DragEventHandler<HTMLElement>;
+  sortable: IngredientSortableProps;
 }
 
 /** The shared ingredient row used by review now and the recipe editor later.
@@ -100,11 +109,7 @@ export function IngredientRowEditor({
   translationNamespace = "review",
   onChange,
   onRemove,
-  draggable = false,
-  onDragStart,
-  onDragOver,
-  onDrop,
-  onDragEnd,
+  sortable,
 }: IngredientRowEditorProps) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
@@ -112,6 +117,19 @@ export function IngredientRowEditor({
   const [open, setOpen] = React.useState(ingredient.matchState !== "matched");
   const ns = `${translationNamespace}:ingredients`;
   const hasUnmatchedFood = ingredient.matchState !== "matched";
+  const dragHandle = (
+    <button
+      ref={sortable.setActivatorNodeRef}
+      type="button"
+      data-drag-handle
+      aria-label={t(`${ns}.move`)}
+      className="flex size-8 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground active:cursor-grabbing md:size-4"
+      {...sortable.attributes}
+      {...sortable.listeners}
+    >
+      <GripVertical aria-hidden="true" className="size-4" />
+    </button>
+  );
   const attachFood = (food: { id: string; displayName: string }) =>
     onChange({
       foodId: food.id,
@@ -170,94 +188,99 @@ export function IngredientRowEditor({
 
     return (
       <article
+        ref={sortable.setNodeRef}
         id={id}
-        draggable={draggable}
-        onDragStart={onDragStart}
-        onDragOver={onDragOver}
-        onDrop={onDrop}
-        onDragEnd={onDragEnd}
-        className="scroll-mt-6 border-b border-border last:border-b-0"
+        style={sortable.style}
+        className={cn(
+          "scroll-mt-6 border-b border-border last:border-b-0",
+          sortable.isDragging && "opacity-40",
+        )}
       >
-        <Collapsible open={open} onOpenChange={setOpen}>
-          <CollapsibleTrigger
-            render={
-              <button
-                type="button"
-                className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/30"
-              />
-            }
-          >
-            {hasUnmatchedFood ? (
-              <AlertTriangle className="size-4 shrink-0 text-(--warning)" />
-            ) : (
-              <span className="size-4 shrink-0" />
-            )}
-            <span className="font-mono text-sm font-medium whitespace-nowrap text-muted-foreground">
-              {amountLabel}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-              {headline}
-            </span>
-            {open ? (
-              <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-            ) : (
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-            )}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className="flex flex-col gap-3 border-t bg-muted/30 px-3 py-3">
-              <Field>
-                <FieldLabel>{t(`${ns}.columnAmount`)}</FieldLabel>
-                <AmountInputGroup
-                  ingredient={ingredient}
-                  units={units}
-                  translationNamespace={translationNamespace}
-                  size="lg"
-                  onChange={onChange}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${id}-food`}>
-                  {t(`${ns}.food`)}
-                </FieldLabel>
-                <FoodPicker
-                  id={`${id}-food`}
-                  value={ingredient.foodName}
-                  language={language}
-                  translationNamespace={translationNamespace}
-                  inputClassName={cn(
-                    "h-10",
-                    hasUnmatchedFood && "border-[color:var(--warning)]",
-                  )}
-                  onChange={attachFood}
-                  onTextChange={onFoodTextChange}
-                />
-              </Field>
-              {suggestions}
-              <Field>
-                <FieldLabel htmlFor={`${id}-prep-note`}>
-                  {t(`${ns}.prepNote`)}
-                </FieldLabel>
-                <Input
-                  id={`${id}-prep-note`}
-                  className="h-10"
-                  value={ingredient.prepNote}
-                  placeholder={t(`${ns}.prepPlaceholder`)}
-                  onChange={(event) =>
-                    onChange({ prepNote: event.target.value })
-                  }
-                />
-              </Field>
-              <div className="flex items-center justify-between gap-2 border-t pt-3">
-                <SourceCaption
-                  ingredient={ingredient}
-                  translationNamespace={translationNamespace}
-                />
-                <div className="ml-auto">{remove}</div>
-              </div>
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
+        <div className="flex items-start">
+          <div className="pt-2.5 pl-1">{dragHandle}</div>
+          <div className="min-w-0 flex-1">
+            <Collapsible open={open} onOpenChange={setOpen}>
+              <CollapsibleTrigger
+                render={
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/30"
+                  />
+                }
+              >
+                {hasUnmatchedFood ? (
+                  <AlertTriangle className="size-4 shrink-0 text-(--warning)" />
+                ) : (
+                  <span className="size-4 shrink-0" />
+                )}
+                <span className="font-mono text-sm font-medium whitespace-nowrap text-muted-foreground">
+                  {amountLabel}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                  {headline}
+                </span>
+                {open ? (
+                  <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                )}
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="flex flex-col gap-3 border-t bg-muted/30 px-3 py-3">
+                  <Field>
+                    <FieldLabel>{t(`${ns}.columnAmount`)}</FieldLabel>
+                    <AmountInputGroup
+                      ingredient={ingredient}
+                      units={units}
+                      translationNamespace={translationNamespace}
+                      size="lg"
+                      onChange={onChange}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-food`}>
+                      {t(`${ns}.food`)}
+                    </FieldLabel>
+                    <FoodPicker
+                      id={`${id}-food`}
+                      value={ingredient.foodName}
+                      language={language}
+                      translationNamespace={translationNamespace}
+                      inputClassName={cn(
+                        "h-10",
+                        hasUnmatchedFood && "border-[color:var(--warning)]",
+                      )}
+                      onChange={attachFood}
+                      onTextChange={onFoodTextChange}
+                    />
+                  </Field>
+                  {suggestions}
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-prep-note`}>
+                      {t(`${ns}.prepNote`)}
+                    </FieldLabel>
+                    <Input
+                      id={`${id}-prep-note`}
+                      className="h-10"
+                      value={ingredient.prepNote}
+                      placeholder={t(`${ns}.prepPlaceholder`)}
+                      onChange={(event) =>
+                        onChange({ prepNote: event.target.value })
+                      }
+                    />
+                  </Field>
+                  <div className="flex items-center justify-between gap-2 border-t pt-3">
+                    <SourceCaption
+                      ingredient={ingredient}
+                      translationNamespace={translationNamespace}
+                    />
+                    <div className="ml-auto">{remove}</div>
+                  </div>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        </div>
       </article>
     );
   }
@@ -267,21 +290,16 @@ export function IngredientRowEditor({
 
   return (
     <article
+      ref={sortable.setNodeRef}
       id={id}
-      draggable={draggable}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      onDragEnd={onDragEnd}
-      className="scroll-mt-6 border-b border-border transition-colors last:border-b-0 hover:bg-muted/30"
+      style={sortable.style}
+      className={cn(
+        "scroll-mt-6 border-b border-border transition-colors last:border-b-0 hover:bg-muted/30",
+        sortable.isDragging && "opacity-40",
+      )}
     >
       <div className="grid grid-cols-[20px_200px_1fr_184px_34px] items-start gap-2 px-4 py-2.5">
-        <span
-          data-drag-handle
-          className="mt-2 flex size-4 shrink-0 cursor-grab items-center text-muted-foreground"
-        >
-          <GripVertical aria-hidden="true" className="size-4" />
-        </span>
+        <div className="mt-2">{dragHandle}</div>
         <AmountInputGroup
           ingredient={ingredient}
           units={units}

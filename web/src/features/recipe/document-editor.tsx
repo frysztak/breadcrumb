@@ -1,4 +1,22 @@
 import * as React from "react";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useQuery } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -14,6 +32,7 @@ import {
 } from "lucide-react";
 
 import { api } from "@/trpc/client";
+import { cn } from "@/shared/lib/utils";
 import { Alert, AlertDescription } from "@/shared/components/ui/alert";
 import {
   AlertDialog,
@@ -41,6 +60,7 @@ import { Textarea } from "@/shared/components/ui/textarea";
 import {
   IngredientRowEditor,
   type EditableIngredient,
+  type IngredientSortableProps,
   type UnitOption,
 } from "./ingredient-row-editor";
 import { contiguousSectionRuns, normaliseSection } from "./recipe-document";
@@ -92,13 +112,32 @@ export function RecipeDocumentEditor({
   const { t } = useTranslation();
   const updateSteps = (steps: RecipeDocumentDraft["steps"]) =>
     onDraftChange({ steps });
-  const [draggedIngredientKey, setDraggedIngredientKey] = React.useState<
-    string | null
-  >(null);
   const ingredientRuns = contiguousSectionRuns(draft.ingredients);
   const moveIngredient = (fromKey: string, toKey: string) => {
     const next = moveSectionedRow(draft.ingredients, fromKey, toKey);
     if (next !== null) onDraftChange({ ingredients: next });
+  };
+  const ingredientSensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 8 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+  const [activeIngredientKey, setActiveIngredientKey] = React.useState<
+    string | null
+  >(null);
+  const activeIngredient = draft.ingredients.find(
+    (ingredient) => ingredient.key === activeIngredientKey,
+  );
+  const handleIngredientDragStart = ({ active }: DragStartEvent) =>
+    setActiveIngredientKey(String(active.id));
+  const handleIngredientDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over !== null && active.id !== over.id) {
+      moveIngredient(String(active.id), String(over.id));
+    }
+    setActiveIngredientKey(null);
   };
   const ingredientNs = `${namespace}:ingredients`;
 
@@ -184,92 +223,103 @@ export function RecipeDocumentEditor({
           {t(`${ingredientNs}.title`, { count: draft.ingredients.length })}
         </h2>
         <div className="hidden md:grid grid-cols-[20px_200px_1fr_184px_132px_34px] gap-2 border-b border-border px-0 pt-2 pb-1.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-            <div />
-            <div>{t(`${ingredientNs}.columnAmount`)}</div>
-            <div>{t(`${ingredientNs}.food`)}</div>
-            <div>{t(`${ingredientNs}.columnPreparation`)}</div>
-            <div />
-            <div />
-          </div>
-          <div>
-            {ingredientRuns.map((run) => (
-              <React.Fragment key={`ingredient-run-${run.start}`}>
-                {run.section !== null ? (
-                  <SectionHeadingEditor
-                    namespace={namespace}
-                    kind="ingredients"
-                    section={run.section}
-                    onChange={(section) =>
-                      onDraftChange({
-                        ingredients: updateSectionRange(
-                          draft.ingredients,
-                          run.start,
-                          run.end,
-                          section,
-                        ),
-                      })
-                    }
-                    onRemove={() =>
-                      onDraftChange({
-                        ingredients: updateSectionRange(
-                          draft.ingredients,
-                          run.start,
-                          run.end,
-                          null,
-                        ),
-                      })
-                    }
-                  />
-                ) : null}
-                {run.items.map((ingredient) => (
-                  <IngredientRowEditor
-                    key={ingredient.key}
-                    id={`${idPrefix}-ingredient-${ingredient.key}`}
-                    ingredient={ingredient}
-                    units={units}
-                    language={draft.language}
-                    translationNamespace={namespace}
-                    onChange={(patch) =>
-                      onIngredientChange(ingredient.key, patch)
-                    }
-                    onRemove={() => onIngredientRemove(ingredient.key)}
-                    draggable
-                    onDragStart={() => setDraggedIngredientKey(ingredient.key)}
-                    onDragOver={(event) => event.preventDefault()}
-                    onDrop={() => {
-                      if (draggedIngredientKey !== null) {
-                        moveIngredient(draggedIngredientKey, ingredient.key);
+          <div />
+          <div>{t(`${ingredientNs}.columnAmount`)}</div>
+          <div>{t(`${ingredientNs}.food`)}</div>
+          <div>{t(`${ingredientNs}.columnPreparation`)}</div>
+          <div />
+          <div />
+        </div>
+        <DndContext
+          sensors={ingredientSensors}
+          collisionDetection={closestCenter}
+          onDragStart={handleIngredientDragStart}
+          onDragCancel={() => setActiveIngredientKey(null)}
+          onDragEnd={handleIngredientDragEnd}
+        >
+          <SortableContext
+            items={draft.ingredients.map((ingredient) => ingredient.key)}
+            strategy={verticalListSortingStrategy}
+          >
+            <div>
+              {ingredientRuns.map((run) => (
+                <React.Fragment key={`ingredient-run-${run.start}`}>
+                  {run.section !== null ? (
+                    <SectionHeadingEditor
+                      namespace={namespace}
+                      kind="ingredients"
+                      section={run.section}
+                      onChange={(section) =>
+                        onDraftChange({
+                          ingredients: updateSectionRange(
+                            draft.ingredients,
+                            run.start,
+                            run.end,
+                            section,
+                          ),
+                        })
                       }
-                      setDraggedIngredientKey(null);
-                    }}
-                    onDragEnd={() => setDraggedIngredientKey(null)}
-                  />
-                ))}
-              </React.Fragment>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2 pt-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                onAddIngredient(ingredientRuns.at(-1)?.section ?? null)
-              }
-            >
-              <Plus data-icon="inline-start" />
-              {t(`${ingredientNs}.add`)}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => onAddIngredient("")}
-            >
-              <Plus data-icon="inline-start" />
-              {t(`${ingredientNs}.addSection`)}
-            </Button>
-          </div>
+                      onRemove={() =>
+                        onDraftChange({
+                          ingredients: updateSectionRange(
+                            draft.ingredients,
+                            run.start,
+                            run.end,
+                            null,
+                          ),
+                        })
+                      }
+                    />
+                  ) : null}
+                  {run.items.map((ingredient) => (
+                    <SortableIngredientRow
+                      key={ingredient.key}
+                      id={`${idPrefix}-ingredient-${ingredient.key}`}
+                      ingredient={ingredient}
+                      units={units}
+                      language={draft.language}
+                      translationNamespace={namespace}
+                      onChange={(patch) =>
+                        onIngredientChange(ingredient.key, patch)
+                      }
+                      onRemove={() => onIngredientRemove(ingredient.key)}
+                    />
+                  ))}
+                </React.Fragment>
+              ))}
+            </div>
+          </SortableContext>
+          <DragOverlay>
+            {activeIngredient !== undefined ? (
+              <IngredientDragPreview
+                ingredient={activeIngredient}
+                units={units}
+              />
+            ) : null}
+          </DragOverlay>
+        </DndContext>
+        <div className="flex flex-wrap gap-2 pt-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              onAddIngredient(ingredientRuns.at(-1)?.section ?? null)
+            }
+          >
+            <Plus data-icon="inline-start" />
+            {t(`${ingredientNs}.add`)}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => onAddIngredient("")}
+          >
+            <Plus data-icon="inline-start" />
+            {t(`${ingredientNs}.addSection`)}
+          </Button>
+        </div>
       </section>
 
       <StepsEditor
@@ -299,6 +349,86 @@ export function RecipeDocumentEditor({
   );
 }
 
+interface SortableIngredientRowProps {
+  id: string;
+  ingredient: EditableIngredient;
+  units: UnitOption[];
+  language: string;
+  translationNamespace: EditorNamespace;
+  onChange: (patch: Partial<EditableIngredient>) => void;
+  onRemove: () => void;
+}
+
+function SortableIngredientRow({
+  id,
+  ingredient,
+  units,
+  language,
+  translationNamespace,
+  onChange,
+  onRemove,
+}: SortableIngredientRowProps) {
+  const sortable = useSortable({ id: ingredient.key });
+  const sortableProps: IngredientSortableProps = {
+    setNodeRef: sortable.setNodeRef,
+    setActivatorNodeRef: sortable.setActivatorNodeRef,
+    attributes: sortable.attributes,
+    listeners: sortable.listeners,
+    style: {
+      transform: CSS.Transform.toString(sortable.transform),
+      transition: sortable.transition,
+    },
+    isDragging: sortable.isDragging,
+  };
+
+  return (
+    <IngredientRowEditor
+      id={id}
+      ingredient={ingredient}
+      units={units}
+      language={language}
+      translationNamespace={translationNamespace}
+      onChange={onChange}
+      onRemove={onRemove}
+      sortable={sortableProps}
+    />
+  );
+}
+
+function IngredientDragPreview({
+  ingredient,
+  units,
+}: {
+  ingredient: EditableIngredient;
+  units: UnitOption[];
+}) {
+  const quantity = [ingredient.quantityMin, ingredient.quantityMax]
+    .filter((part) => part.trim() !== "")
+    .join("–");
+  const unit = units.find((candidate) => candidate.code === ingredient.unit);
+  const amount = [quantity || "—", unit?.displayName].filter(Boolean).join(" ");
+
+  return (
+    <div className="flex w-[calc(100vw-2rem)] max-w-[640px] items-center gap-3 rounded-lg border bg-card px-4 py-2.5 text-sm shadow-xl">
+      <GripVertical
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground"
+      />
+      <span className="shrink-0 font-mono font-medium text-muted-foreground">
+        {amount}
+      </span>
+      <span className="min-w-0 flex-1 truncate">
+        {ingredient.foodName || "—"}
+      </span>
+      {ingredient.prepNote !== "" ? (
+        <span className="hidden max-w-48 truncate text-muted-foreground sm:block">
+          {ingredient.prepNote}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function StepsEditor({
   id,
   namespace,
@@ -311,11 +441,29 @@ function StepsEditor({
   onChange: (steps: RecipeDocumentDraft["steps"]) => void;
 }) {
   const { t } = useTranslation();
-  const [draggedKey, setDraggedKey] = React.useState<string | null>(null);
+  const stepSensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 8 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
   const runs = contiguousSectionRuns(steps);
+  const [activeStepKey, setActiveStepKey] = React.useState<string | null>(null);
+  const activeStep = steps.find((step) => step.key === activeStepKey);
+  const activeStepIndex = steps.findIndex((step) => step.key === activeStepKey);
   const move = (fromKey: string, toKey: string) => {
     const next = moveSectionedRow(steps, fromKey, toKey);
     if (next !== null) onChange(next);
+  };
+  const handleStepDragStart = ({ active }: DragStartEvent) =>
+    setActiveStepKey(String(active.id));
+  const handleStepDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over !== null && active.id !== over.id) {
+      move(String(active.id), String(over.id));
+    }
+    setActiveStepKey(null);
   };
 
   return (
@@ -323,79 +471,57 @@ function StepsEditor({
       <h2 className="type-eyebrow">
         {t(`${namespace}:steps.title`, { count: steps.length })}
       </h2>
-      <div className="mt-3 flex flex-col gap-3">
-        {runs.map((run) => (
-          <React.Fragment key={`step-run-${run.start}`}>
-            {run.section !== null ? (
-              <SectionHeadingEditor
-                namespace={namespace}
-                kind="steps"
-                section={run.section}
-                onChange={(section) =>
-                  onChange(
-                    updateSectionRange(steps, run.start, run.end, section),
-                  )
-                }
-                onRemove={() =>
-                  onChange(updateSectionRange(steps, run.start, run.end, null))
-                }
-              />
-            ) : null}
-            {run.items.map((step, itemIndex) => {
-              const index = run.start + itemIndex;
-              return (
-                <div
-                  key={step.key}
-                  draggable
-                  className="flex items-start gap-2"
-                  onDragStart={() => setDraggedKey(step.key)}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={() => {
-                    if (draggedKey !== null) move(draggedKey, step.key);
-                    setDraggedKey(null);
-                  }}
-                  onDragEnd={() => setDraggedKey(null)}
-                >
-                  <GripVertical
-                    aria-label={t(`${namespace}:steps.move`)}
-                    className="mt-2 size-4 shrink-0 text-muted-foreground"
-                  />
-                  <span className="mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs text-muted-foreground">
-                    {index + 1}
-                  </span>
-                  <Textarea
-                    value={step.text}
-                    placeholder={t(`${namespace}:steps.placeholder`)}
-                    onChange={(event) =>
+      <DndContext
+        sensors={stepSensors}
+        collisionDetection={closestCenter}
+        onDragStart={handleStepDragStart}
+        onDragCancel={() => setActiveStepKey(null)}
+        onDragEnd={handleStepDragEnd}
+      >
+        <SortableContext
+          items={steps.map((step) => step.key)}
+          strategy={verticalListSortingStrategy}
+        >
+          <div className="mt-3 flex flex-col gap-3">
+            {runs.map((run) => (
+              <React.Fragment key={`step-run-${run.start}`}>
+                {run.section !== null ? (
+                  <SectionHeadingEditor
+                    namespace={namespace}
+                    kind="steps"
+                    section={run.section}
+                    onChange={(section) =>
                       onChange(
-                        steps.map((candidate) =>
-                          candidate.key === step.key
-                            ? { ...candidate, text: event.target.value }
-                            : candidate,
-                        ),
+                        updateSectionRange(steps, run.start, run.end, section),
+                      )
+                    }
+                    onRemove={() =>
+                      onChange(
+                        updateSectionRange(steps, run.start, run.end, null),
                       )
                     }
                   />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t(`${namespace}:steps.remove`)}
-                    title={t(`${namespace}:steps.remove`)}
-                    onClick={() =>
-                      onChange(
-                        steps.filter((candidate) => candidate.key !== step.key),
-                      )
-                    }
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              );
-            })}
-          </React.Fragment>
-        ))}
-      </div>
+                ) : null}
+                {run.items.map((step, itemIndex) => (
+                  <SortableStepRow
+                    key={step.key}
+                    step={step}
+                    index={run.start + itemIndex}
+                    namespace={namespace}
+                    steps={steps}
+                    onChange={onChange}
+                  />
+                ))}
+              </React.Fragment>
+            ))}
+          </div>
+        </SortableContext>
+        <DragOverlay>
+          {activeStep !== undefined ? (
+            <StepDragPreview step={activeStep} index={activeStepIndex} />
+          ) : null}
+        </DragOverlay>
+      </DndContext>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button
           type="button"
@@ -431,6 +557,99 @@ function StepsEditor({
         </Button>
       </div>
     </section>
+  );
+}
+
+function SortableStepRow({
+  step,
+  index,
+  namespace,
+  steps,
+  onChange,
+}: {
+  step: RecipeDocumentDraft["steps"][number];
+  index: number;
+  namespace: EditorNamespace;
+  steps: RecipeDocumentDraft["steps"];
+  onChange: (steps: RecipeDocumentDraft["steps"]) => void;
+}) {
+  const { t } = useTranslation();
+  const sortable = useSortable({ id: step.key });
+  return (
+    <div
+      ref={sortable.setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(sortable.transform),
+        transition: sortable.transition,
+      }}
+      className={cn(
+        "flex items-start gap-2",
+        sortable.isDragging && "opacity-40",
+      )}
+    >
+      <button
+        ref={sortable.setActivatorNodeRef}
+        type="button"
+        data-drag-handle
+        aria-label={t(`${namespace}:steps.move`)}
+        className="mt-2 flex size-8 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground active:cursor-grabbing md:size-4"
+        {...sortable.attributes}
+        {...sortable.listeners}
+      >
+        <GripVertical aria-hidden="true" className="size-4" />
+      </button>
+      <span className="mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs text-muted-foreground">
+        {index + 1}
+      </span>
+      <Textarea
+        value={step.text}
+        placeholder={t(`${namespace}:steps.placeholder`)}
+        onChange={(event) =>
+          onChange(
+            steps.map((candidate) =>
+              candidate.key === step.key
+                ? { ...candidate, text: event.target.value }
+                : candidate,
+            ),
+          )
+        }
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t(`${namespace}:steps.remove`)}
+        title={t(`${namespace}:steps.remove`)}
+        onClick={() =>
+          onChange(steps.filter((candidate) => candidate.key !== step.key))
+        }
+      >
+        <Trash2 />
+      </Button>
+    </div>
+  );
+}
+
+function StepDragPreview({
+  step,
+  index,
+}: {
+  step: RecipeDocumentDraft["steps"][number];
+  index: number;
+}) {
+  return (
+    <div className="flex w-[calc(100vw-2rem)] max-w-[640px] items-start gap-2 rounded-xl border bg-card p-3 shadow-xl">
+      <GripVertical
+        aria-hidden="true"
+        className="mt-2 size-4 shrink-0 text-muted-foreground"
+      />
+      <span className="mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs text-muted-foreground">
+        {index + 1}
+      </span>
+      <p className="min-w-0 flex-1 whitespace-pre-wrap text-sm">
+        {step.text || "—"}
+      </p>
+    </div>
   );
 }
 
@@ -562,9 +781,7 @@ function TagEditor({
 
   return (
     <section>
-      <h2 className="type-eyebrow">
-        {t(`${namespace}:tags.title`)}
-      </h2>
+      <h2 className="type-eyebrow">{t(`${namespace}:tags.title`)}</h2>
       <div className="mt-3 flex flex-wrap gap-2">
         {tags.map((tag) => (
           <Badge key={tag} variant="outline" className="gap-1 pr-1">
@@ -572,10 +789,7 @@ function TagEditor({
             {/* Every tag here is already attached — there's no separate
                 "accept" action to wire up, so this is a status glyph, not a
                 button. Reject (below) is the one real action. */}
-            <Check
-              aria-hidden="true"
-              className="size-3 text-(--success)"
-            />
+            <Check aria-hidden="true" className="size-3 text-(--success)" />
             <Button
               type="button"
               variant="ghost"
