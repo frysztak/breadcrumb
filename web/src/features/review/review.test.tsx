@@ -145,6 +145,8 @@ function recipe(overrides: Partial<ReviewRecipe> = {}): ReviewRecipe {
         candidateFoodNames: [],
       },
     ],
+    mainImageId: null,
+    images: [],
     sources: [],
     ...overrides,
   };
@@ -319,6 +321,7 @@ describe("section row reordering", () => {
     const destination = document.getElementById("review-ingredient-sauce");
     expect(source).not.toBeNull();
     expect(destination).not.toBeNull();
+    expect(source).toHaveAttribute("draggable", "true");
     fireEvent.dragStart(source!);
     fireEvent.drop(destination!);
 
@@ -391,7 +394,7 @@ describe("candidate suggestions (2dn.22)", () => {
     expect(
       screen.getByRole("button", { name: "red onion" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("1 to match")).toBeInTheDocument();
+    expect(screen.getByText("No match yet:")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "spring onion" }));
 
@@ -401,7 +404,7 @@ describe("candidate suggestions (2dn.22)", () => {
     expect(
       screen.queryByRole("button", { name: "red onion" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("1 to match")).not.toBeInTheDocument();
+    expect(screen.queryByText("No match yet:")).not.toBeInTheDocument();
     // The same write path as a picker select: the row is now matched and the
     // picker shows the attached food's display name.
     expect(screen.getByDisplayValue("spring onion")).toBeInTheDocument();

@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  GripVertical,
   LoaderCircle,
   Plus,
   Search,
@@ -111,7 +112,6 @@ export function IngredientRowEditor({
   const [open, setOpen] = React.useState(ingredient.matchState !== "matched");
   const ns = `${translationNamespace}:ingredients`;
   const hasUnmatchedFood = ingredient.matchState !== "matched";
-
   const attachFood = (food: { id: string; displayName: string }) =>
     onChange({
       foodId: food.id,
@@ -275,7 +275,13 @@ export function IngredientRowEditor({
       onDragEnd={onDragEnd}
       className="scroll-mt-6 border-b border-border transition-colors last:border-b-0 hover:bg-muted/30"
     >
-      <div className="grid grid-cols-[200px_1fr_184px_34px] items-start gap-2 px-4 py-2.5">
+      <div className="grid grid-cols-[20px_200px_1fr_184px_34px] items-start gap-2 px-4 py-2.5">
+        <span
+          data-drag-handle
+          className="mt-2 flex size-4 shrink-0 cursor-grab items-center text-muted-foreground"
+        >
+          <GripVertical aria-hidden="true" className="size-4" />
+        </span>
         <AmountInputGroup
           ingredient={ingredient}
           units={units}
@@ -288,9 +294,6 @@ export function IngredientRowEditor({
           language={language}
           translationNamespace={translationNamespace}
           ariaLabel={t(`${ns}.food`)}
-          inputClassName={cn(
-            hasUnmatchedFood && "border-[color:var(--warning)]",
-          )}
           onChange={attachFood}
           onTextChange={onFoodTextChange}
         />
@@ -351,16 +354,12 @@ function AmountInputGroup({
         )}
         onChange={onChange}
       />
-      <span
-        aria-hidden="true"
-        className={cn("w-px shrink-0 bg-border", large ? "h-5" : "h-4")}
-      />
       <UnitSelect
         ingredient={ingredient}
         units={units}
         translationNamespace={translationNamespace}
         className={cn(
-          "h-full min-w-0 flex-1 rounded-none border-0 bg-transparent py-0 pr-1.5 pl-2 shadow-none focus-visible:ring-0 data-[size=default]:h-full",
+          "h-full min-w-0 flex-1 rounded-l-none border-0 bg-transparent py-0 pr-1.5 pl-2 shadow-none focus-visible:ring-0 data-[size=default]:h-full",
           large && "pl-2.5 text-[15px]",
         )}
         onChange={onChange}
@@ -579,14 +578,14 @@ function FoodSuggestions({
       <div className="flex flex-wrap items-center gap-1.5">
         <p className="flex items-center gap-1.5 text-xs text-(--warning)">
           <AlertTriangle className="size-3.5" />
-          {t(`${translationNamespace}:ingredients.noMatchYet`)}
+          {t(`${translationNamespace}:ingredients.noMatchYet`)}:
         </p>
         {ingredient.suggestions.map((food) => (
           <Button
             key={food.id}
             type="button"
             variant="outline"
-            size="sm"
+            size="xs"
             title={t(`${translationNamespace}:ingredients.attach`, {
               name: food.displayName,
             })}
@@ -601,8 +600,7 @@ function FoodSuggestions({
             key={name}
             type="button"
             variant="outline"
-            size="sm"
-            className="text-primary"
+            size="xs"
             title={t(`${translationNamespace}:foodPicker.create`, { name })}
             disabled={createFood.isPending}
             onClick={() => createNamed(name)}
@@ -620,8 +618,7 @@ function FoodSuggestions({
           <Button
             type="button"
             variant="outline"
-            size="sm"
-            className="text-primary"
+            size="xs"
             disabled={createFood.isPending}
             onClick={() => createNamed(foodText)}
           >

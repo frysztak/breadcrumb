@@ -4,12 +4,13 @@ import { useBlocker } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
+  Check,
   GripVertical,
   LoaderCircle,
-  Minus,
   Plus,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 
 import { api } from "@/trpc/client";
@@ -26,13 +27,6 @@ import {
 } from "@/shared/components/ui/alert-dialog";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/shared/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/shared/components/ui/field";
 import { Input } from "@/shared/components/ui/input";
 import {
@@ -106,9 +100,6 @@ export function RecipeDocumentEditor({
     const next = moveSectionedRow(draft.ingredients, fromKey, toKey);
     if (next !== null) onDraftChange({ ingredients: next });
   };
-  const unmatchedCount = draft.ingredients.filter(
-    (ingredient) => ingredient.matchState !== "matched",
-  ).length;
   const ingredientNs = `${namespace}:ingredients`;
 
   return (
@@ -188,33 +179,16 @@ export function RecipeDocumentEditor({
         </div>
       </FieldGroup>
 
-      <section>
-        <Card className="gap-0">
-          <CardHeader className="px-4 pb-3">
-            <CardTitle>{t(`${ingredientNs}.heading`)}</CardTitle>
-            <CardAction>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="hidden md:inline">
-                  {t(`${ingredientNs}.lines`, {
-                    count: draft.ingredients.length,
-                  })}
-                </span>
-                {unmatchedCount > 0 ? (
-                  <Badge
-                    variant="outline"
-                    className="border-(--warning) text-(--warning)"
-                  >
-                    <AlertTriangle data-icon="inline-start" />
-                    {t(`${ingredientNs}.toMatch`, { count: unmatchedCount })}
-                  </Badge>
-                ) : null}
-              </div>
-            </CardAction>
-          </CardHeader>
-          <div className="hidden md:grid grid-cols-[200px_1fr_184px_34px] gap-2 border-b border-border px-4 pb-1.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
+      <section id={`${idPrefix}-ingredients`}>
+        <h2 className="type-eyebrow">
+          {t(`${ingredientNs}.title`, { count: draft.ingredients.length })}
+        </h2>
+        <div className="hidden md:grid grid-cols-[20px_200px_1fr_184px_132px_34px] gap-2 border-b border-border px-0 pt-2 pb-1.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
+            <div />
             <div>{t(`${ingredientNs}.columnAmount`)}</div>
             <div>{t(`${ingredientNs}.food`)}</div>
             <div>{t(`${ingredientNs}.columnPreparation`)}</div>
+            <div />
             <div />
           </div>
           <div>
@@ -274,7 +248,7 @@ export function RecipeDocumentEditor({
               </React.Fragment>
             ))}
           </div>
-          <CardFooter className="flex flex-wrap gap-2 px-4 py-3">
+          <div className="flex flex-wrap gap-2 pt-3">
             <Button
               type="button"
               variant="outline"
@@ -295,8 +269,7 @@ export function RecipeDocumentEditor({
               <Plus data-icon="inline-start" />
               {t(`${ingredientNs}.addSection`)}
             </Button>
-          </CardFooter>
-        </Card>
+          </div>
       </section>
 
       <StepsEditor
@@ -347,7 +320,7 @@ function StepsEditor({
 
   return (
     <section id={id}>
-      <h2 className="text-sm font-semibold text-foreground">
+      <h2 className="type-eyebrow">
         {t(`${namespace}:steps.title`, { count: steps.length })}
       </h2>
       <div className="mt-3 flex flex-col gap-3">
@@ -374,7 +347,7 @@ function StepsEditor({
                 <div
                   key={step.key}
                   draggable
-                  className="flex items-start gap-2 rounded-xl border bg-card p-3"
+                  className="flex items-start gap-2"
                   onDragStart={() => setDraggedKey(step.key)}
                   onDragOver={(event) => event.preventDefault()}
                   onDrop={() => {
@@ -478,6 +451,10 @@ function SectionHeadingEditor({
   const headingNs = `${namespace}:${kind}`;
   return (
     <div className="flex items-center gap-2 border-t px-4 pt-3">
+      <GripVertical
+        aria-hidden="true"
+        className="hidden size-4 shrink-0 text-muted-foreground md:block"
+      />
       <Input
         value={section}
         maxLength={200}
@@ -498,7 +475,7 @@ function SectionHeadingEditor({
         title={t(`${headingNs}.removeSection`)}
         onClick={onRemove}
       >
-        <Minus />
+        <X />
       </Button>
     </div>
   );
@@ -585,13 +562,20 @@ function TagEditor({
 
   return (
     <section>
-      <h2 className="text-sm font-semibold text-foreground">
+      <h2 className="type-eyebrow">
         {t(`${namespace}:tags.title`)}
       </h2>
       <div className="mt-3 flex flex-wrap gap-2">
         {tags.map((tag) => (
           <Badge key={tag} variant="outline" className="gap-1 pr-1">
             {tag}
+            {/* Every tag here is already attached — there's no separate
+                "accept" action to wire up, so this is a status glyph, not a
+                button. Reject (below) is the one real action. */}
+            <Check
+              aria-hidden="true"
+              className="size-3 text-(--success)"
+            />
             <Button
               type="button"
               variant="ghost"
@@ -602,7 +586,7 @@ function TagEditor({
                 onChange(tags.filter((candidate) => candidate !== tag))
               }
             >
-              <Minus />
+              <X />
             </Button>
           </Badge>
         ))}

@@ -297,11 +297,26 @@ function EditorSource({ source }: { source: RecipeSource | undefined }) {
   );
 }
 
-function ImageManager({
+/** Structural shape ImageManager needs — satisfied by both RecipeRecord
+ * (the standalone editor) and ReviewRecipe (loadRecipe returns the same
+ * images + mainImageId on both surfaces; review just didn't expose them). */
+export interface ImageManagerRecipe {
+  id: string;
+  mainImageId: string | null;
+  images: Array<{
+    id: string;
+    blobId: string;
+    position: number;
+    url: string;
+    thumbUrl: string | null;
+  }>;
+}
+
+export function ImageManager({
   recipe,
   onChanged,
 }: {
-  recipe: RecipeRecord;
+  recipe: ImageManagerRecipe;
   onChanged?: () => Promise<void> | void;
 }) {
   const { t } = useTranslation();
@@ -395,7 +410,7 @@ function ImageManager({
           {t("recipe:editor.images.empty")}
         </p>
       ) : (
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="my-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {recipe.images.map((image) => {
             const isMain = image.id === recipe.mainImageId;
             return (
@@ -406,7 +421,7 @@ function ImageManager({
                 <img
                   src={image.thumbUrl ?? image.url}
                   alt={t("recipe:editor.images.image")}
-                  className="aspect-[4/3] w-full object-cover"
+                  className="aspect-4/3 w-full object-cover"
                 />
                 <div className="flex items-center justify-between gap-1 p-2">
                   {isMain ? (

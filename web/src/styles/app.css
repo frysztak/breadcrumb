@@ -27,6 +27,37 @@
   --sidebar-width: 248px;
   --topbar-height: 56px;
   --content-max: 1120px;
+
+  /* DS type scale (tokens/typography.css) replaces Tailwind's stock sizes —
+     text-sm was rendering at Tailwind's 14px/20 instead of the DS's
+     13px/18 "workhorse UI size", and every other step was off by the same
+     kind of margin. DS has no "base" step; its --text-md (15px/22, "body
+     prose") takes that slot. */
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 15px;
+  --text-base--line-height: 22px;
+  --text-lg: 17px;
+  --text-lg--line-height: 26px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 38px;
+  --text-4xl: 38px;
+  --text-4xl--line-height: 44px;
+  --text-5xl: 50px;
+  --text-5xl--line-height: 54px;
+  --text-6xl: 64px;
+  --text-6xl--line-height: 66px;
+
+  /* DS-only letter-spacing step, not part of Tailwind's tracking-* scale
+     (tighter/tight/normal/wide/wider/widest): the uppercase micro-label
+     tracking used by every section eyebrow in the mockups. */
+  --tracking-caps: 0.09em;
 }
 
 @theme inline {
@@ -133,6 +164,10 @@
   --secondary-foreground: var(--crumb-100);
   --muted: var(--crumb-880);
   --muted-foreground: var(--crumb-300);
+  /* DS's --accent (colors.css) is the fig/plum taxonomy accent, not a
+     neutral surface — kept apart under --fig-400/--fig-300 below so this
+     shadcn slot can stay its usual neutral hover/selected role without the
+     two meanings colliding. */
   --accent: var(--crumb-750);
   --accent-foreground: var(--crumb-050);
   --destructive: var(--paprika-400);
@@ -147,6 +182,35 @@
   --surface-active: rgba(233, 162, 59, 0.12);
   --primary-soft: rgba(233, 162, 59, 0.14);
   --primary-soft-border: rgba(233, 162, 59, 0.28);
+
+  /* DS semantic text tier (colors.css) — five steps, not shadcn's two.
+     --foreground/--muted-foreground above already carry --text-body and
+     --text-muted; --strong and --subtle were missing outright, so nothing
+     in the app could render the mockups' brightest emphasis or their
+     dimmest micro-label/meta tone. */
+  --text-strong: var(--crumb-050);
+  --text-body: var(--crumb-100);
+  --text-muted: var(--crumb-300);
+  --text-subtle: var(--crumb-400);
+  --text-disabled: var(--crumb-500);
+
+  /* DS surface tier (colors.css) beyond shadcn's card/popover/muted. */
+  --surface-card: var(--crumb-850);
+  --surface-raised: var(--crumb-800);
+  --surface-popover: var(--crumb-800);
+  --surface-inset: var(--crumb-880);
+
+  /* Tinted status surfaces (colors.css) — Badge/Alert tones use these, not
+     an opacity trick on the flat --warning/--success/--info/--destructive
+     above. */
+  --success-soft: rgba(140, 178, 83, 0.15);
+  --success-soft-border: rgba(140, 178, 83, 0.3);
+  --warning-soft: rgba(239, 197, 82, 0.15);
+  --warning-soft-border: rgba(239, 197, 82, 0.3);
+  --info-soft: rgba(127, 166, 155, 0.15);
+  --info-soft-border: rgba(127, 166, 155, 0.3);
+  --destructive-soft: rgba(220, 90, 60, 0.15);
+  --destructive-soft-border: rgba(220, 90, 60, 0.32);
 
   /* charts — spice rack */
   --chart-1: var(--crust-400);
@@ -168,6 +232,25 @@
 
   /* radius — DS --radius-lg is the base (tokens/radius.css) */
   --radius: 0.625rem;
+
+  /* DS --type-* role shorthands (tokens/typography.css) — one-line `font`
+     values reused verbatim across the mockups. Exposed as utility classes
+     below instead of being hand-recomposed per component, which is how
+     Ingredients/Steps/Suggested-tags ended up with three different section
+     heading sizes instead of the one the DS actually specifies. */
+  --type-display: var(--font-weight-medium) var(--text-5xl) / var(--text-5xl--line-height) var(--font-display);
+  --type-title: var(--font-weight-medium) var(--text-3xl) / var(--text-3xl--line-height) var(--font-display);
+  --type-heading: var(--font-weight-semibold) var(--text-xl) / var(--text-xl--line-height) var(--font-sans);
+  --type-body: var(--font-weight-normal) var(--text-base) / var(--text-base--line-height) var(--font-sans);
+  --type-ui: var(--font-weight-medium) var(--text-sm) / var(--text-sm--line-height) var(--font-sans);
+  --type-meta: var(--font-weight-normal) var(--text-xs) / var(--text-xs--line-height) var(--font-sans);
+  --type-numeric: var(--font-weight-medium) var(--text-sm) / var(--text-sm--line-height) var(--font-mono);
+  /* Not a DS token — the DS never names this, but the exact same
+     11px/semibold/uppercase/tracking-caps/text-subtle combination appears
+     verbatim on every section eyebrow in the mockups (Ingredients, Steps,
+     Suggested tags). Named to match the --type-* convention rather than
+     re-inlined a fourth time. */
+  --type-eyebrow: var(--font-weight-semibold) 11px/1 var(--font-sans);
 }
 
 @layer base {
@@ -181,6 +264,39 @@
     @apply font-sans;
     color-scheme: dark;
   }
+}
+
+/* DS --type-* roles as classes — `font: var(--type-x)` in one utility
+   instead of every consumer recomposing family/weight/size/line-height. */
+@utility type-display {
+  font: var(--type-display);
+}
+@utility type-title {
+  font: var(--type-title);
+}
+@utility type-heading {
+  font: var(--type-heading);
+}
+@utility type-body {
+  font: var(--type-body);
+}
+@utility type-ui {
+  font: var(--type-ui);
+}
+@utility type-meta {
+  font: var(--type-meta);
+}
+@utility type-numeric {
+  font: var(--type-numeric);
+}
+/* Section eyebrow (see --type-eyebrow above): the full composite, not just
+   the font shorthand — every mockup use also sets uppercase, DS's
+   caps-tracking step, and the --text-subtle tone. */
+@utility type-eyebrow {
+  font: var(--type-eyebrow);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--text-subtle);
 }
 
 @media print {

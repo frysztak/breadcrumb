@@ -28,6 +28,7 @@ import {
   patchFromDraft,
   type RecipeDocumentSource,
 } from "@/features/recipe/recipe-document";
+import { ImageManager } from "@/features/recipe/recipe-editor";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
 import { useIsMobile } from "@/shared/hooks/use-mobile";
@@ -81,6 +82,14 @@ export interface ReviewRecipe extends RecipeDocumentSource {
   id: string;
   state: "draft" | "reviewed";
   version: number;
+  mainImageId: string | null;
+  images: Array<{
+    id: string;
+    blobId: string;
+    position: number;
+    url: string;
+    thumbUrl: string | null;
+  }>;
   sources: ReviewSource[];
 }
 
@@ -235,6 +244,15 @@ export function ReviewPage({ jobId }: { jobId: string }) {
     }
   };
 
+  const refreshImages = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries(
+        api.recipes.byId.queryFilter({ id: recipe.id }),
+      ),
+      queryClient.invalidateQueries(api.recipes.pathFilter()),
+    ]);
+  };
+
   return (
     <ReviewEditor
       initialRecipe={recipe}
@@ -242,6 +260,7 @@ export function ReviewPage({ jobId }: { jobId: string }) {
       reviewComplete={reviewComplete}
       onSave={save}
       onDiscard={discard}
+      onImagesChanged={refreshImages}
       onReviewed={(result) => {
         if (result.stale) {
           // Keep the completed document mounted before refreshing the job. A
@@ -261,6 +280,7 @@ export function ReviewEditor({
   units,
   onSave,
   onDiscard,
+  onImagesChanged,
   onReviewed,
   reviewComplete = false,
   disableNavigationGuard = false,
@@ -272,6 +292,7 @@ export function ReviewEditor({
     action: SaveAction,
   ) => Promise<{ recipe: ReviewRecipe; stale: boolean }>;
   onDiscard: () => Promise<void>;
+  onImagesChanged?: () => Promise<void> | void;
   onReviewed?: (result: { recipe: ReviewRecipe; stale: boolean }) => void;
   reviewComplete?: boolean;
   disableNavigationGuard?: boolean;
@@ -429,8 +450,12 @@ export function ReviewEditor({
     />
   );
 
+  const photoManager = (
+    <ImageManager recipe={initialRecipe} onChanged={onImagesChanged} />
+  );
+
   return (
-    <div className="mx-auto max-w-[760px] px-4 pt-6 pb-8 md:px-6 md:pt-8">
+    <div className="mx-auto max-w-190 px-4 pt-6 pb-8 md:px-6 md:pt-8">
       {staleNotice ? (
         <Alert className="mb-4">
           <AlertTriangle />
@@ -448,6 +473,7 @@ export function ReviewEditor({
           </TabsList>
           <TabsContent value="extraction" className="mt-4">
             {form}
+            {photoManager}
             <div className="sticky bottom-0 mt-4 border-t bg-background pt-3 pb-2">
               {actions}
             </div>
@@ -458,6 +484,12 @@ export function ReviewEditor({
         </Tabs>
       ) : (
         <>
+          {/* Sticky so Discard/Save stay reachable while the document below
+              scrolls — the design's centrepiece review screen keeps these
+              in a fixed top bar rather than only at the bottom. */}
+          <div className="sticky top-0 z-10 -mx-4 mb-4 flex items-center justify-end gap-2 border-b bg-background/90 px-4 py-3 backdrop-blur-sm md:-mx-6 md:px-6">
+            {actions}
+          </div>
           <section className="mb-4 flex items-center gap-3 rounded-xl border bg-card p-3">
             <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
               <Image />
@@ -466,9 +498,6 @@ export function ReviewEditor({
               <h2 className="text-sm font-medium text-foreground">
                 {t("review:source.title")}
               </h2>
-              <p className="text-xs text-muted-foreground">
-                {t("review:source.hint")}
-              </p>
             </div>
             <Button
               type="button"
@@ -479,8 +508,8 @@ export function ReviewEditor({
               {t("review:source.peek")}
             </Button>
           </section>
+          {photoManager}
           {form}
-          <div className="mt-5">{actions}</div>
         </>
       )}
 

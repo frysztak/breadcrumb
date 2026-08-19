@@ -48,6 +48,8 @@ function recipe(overrides: Partial<ReviewRecipe> = {}): ReviewRecipe {
         candidateFoodNames: [],
       },
     ],
+    mainImageId: null,
+    images: [],
     sources: [
       {
         kind: "web",
