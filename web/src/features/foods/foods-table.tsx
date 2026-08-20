@@ -14,6 +14,7 @@ import {
   MoreHorizontal,
   Pencil,
   Search,
+  Trash2,
   Utensils,
 } from "lucide-react";
 
@@ -85,8 +86,8 @@ export interface FoodsTableProps {
   isLoading: boolean;
   /** Rows loaded so far BEFORE any client-side trimming — honest filter copy. */
   loadedCount: number;
-  /** Admin gate: checkboxes and merge entry points render ONLY for admins
-   * (UI_DESIGN §9.3 — merge has instance-wide blast radius). */
+  /** Admin gate: checkboxes, merge, and delete entry points render ONLY for
+   * admins (UI_DESIGN §9.3 — these actions have instance-wide blast radius). */
   isAdmin: boolean;
   selection: RowSelectionState;
   onSelectionChange: OnChangeFn<RowSelectionState>;
@@ -102,6 +103,7 @@ export interface FoodsTableProps {
   onRenameCommit: (id: string, value: string) => void;
   onOpenDetail: (id: string) => void;
   onMergeInto: (id: string) => void;
+  onDelete: (id: string) => void;
 }
 
 /** Column widths in rem, kept in one place so the header/body colgroups
@@ -224,6 +226,7 @@ export function FoodsTable(props: FoodsTableProps) {
             isAdmin={props.isAdmin}
             onOpenDetail={props.onOpenDetail}
             onMergeInto={props.onMergeInto}
+            onDelete={props.onDelete}
           />
         ),
         size: COL_WIDTHS.actions,
@@ -232,6 +235,7 @@ export function FoodsTable(props: FoodsTableProps) {
     return cols;
   }, [
     props.isAdmin,
+    props.onDelete,
     props.onMergeInto,
     props.onOpenDetail,
     props.onRenameCancel,
@@ -401,11 +405,13 @@ function RowActions({
   isAdmin,
   onOpenDetail,
   onMergeInto,
+  onDelete,
 }: {
   row: FoodRow;
   isAdmin: boolean;
   onOpenDetail: (id: string) => void;
   onMergeInto: (id: string) => void;
+  onDelete: (id: string) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -430,6 +436,15 @@ function RowActions({
         {isAdmin ? (
           <DropdownMenuItem onClick={() => onMergeInto(row.id)}>
             {t("foods:mergeInto")}
+          </DropdownMenuItem>
+        ) : null}
+        {isAdmin && row.usageCount === 0 ? (
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onDelete(row.id)}
+          >
+            <Trash2 />
+            {t("foods:delete")}
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

@@ -22,12 +22,13 @@
   "renameFailed": "Zmiana nazwy nie powiodła się — przywrócono poprzednią",
   "details": "Szczegóły",
   "mergeInto": "Scal do…",
+  "delete": "Usuń produkt",
   "rowMenuLabel": "Akcje dla: {name}",
   "loading": "Wczytywanie produktów…",
   "fetchingMore": "Wczytywanie kolejnych…",
   "loadMore": "Wczytaj więcej",
   "emptyTitle": "Spiżarnia jest pusta",
-  "empty": "Produkty pojawią się tutaj w miarę importów — każdy import, który natrafi na nieznany produkt, dodaje wiersz. Możesz je filtrować, zmieniać nazwy i scalać. Usuwanie nie jest oferowane: scalanie to sposób, w jaki dwa produkty stają się jednym.",
+  "empty": "Produkty pojawią się tutaj w miarę importów — każdy import, który natrafi na nieznany produkt, dodaje wiersz. Możesz je filtrować, zmieniać nazwy, scalać i usuwać nieużywane produkty.",
   "noMatches": "Żaden produkt nie pasuje do filtrów",
   "noMatchesHint": "Spróbuj wyczyścić filtr nazwy lub zmienić stan danych.",
   "selection": {
@@ -56,6 +57,15 @@
   },
   "mergeSuccess": "Scalono do „{name}”",
   "mergeFailed": "Scalenie nie powiodło się",
+  "deleteSuccess": "Usunięto „{name}”",
+  "deleteFailed": "Nie udało się usunąć produktu",
+  "deleteDialog": {
+    "title": "Usunąć ten produkt?",
+    "description": "To trwale usunie „{name}”. Można usuwać tylko produkty nieużywane w przepisach.",
+    "cancel": "Zostaw",
+    "confirm": "Usuń produkt",
+    "confirming": "Usuwanie…"
+  },
   "drawer": {
     "close": "Zamknij",
     "aliasesTitle": "Aliasy",

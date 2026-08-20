@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
     f1: "Tomato",
     f2: "Onion",
     f3: "Salt",
+    removed: new Set<string>(),
   };
   const list = vi.fn(async () => ({
     items: [
@@ -57,7 +58,7 @@ const mocks = vi.hoisted(() => {
         hasNutrition: false,
         createdAt: new Date("2026-01-03T00:00:00Z"),
       },
-    ],
+    ].filter((item) => !store.removed.has(item.id)),
     nextCursor: null,
   }));
   const update = vi.fn(async ({ displayName }: { displayName: string }) => {
@@ -79,6 +80,10 @@ const mocks = vi.hoisted(() => {
     aliasesToCreate: ["sól kuchenna"],
   }));
   const merge = vi.fn();
+  const deleteFood = vi.fn(async ({ id }: { id: string }) => {
+    store.removed.add(id);
+    return { ok: true };
+  });
   const byId = vi.fn(async () => ({
     // The requested id may have been merged away; byId resolves it to the
     // winner (mirrors the router's food_redirects follow).
@@ -96,7 +101,18 @@ const mocks = vi.hoisted(() => {
   }));
   const toast = vi.fn();
   const user = { role: "user" as "user" | "admin" };
-  return { store, list, update, preview, merge, byId, usage, toast, user };
+  return {
+    store,
+    list,
+    update,
+    preview,
+    merge,
+    deleteFood,
+    byId,
+    usage,
+    toast,
+    user,
+  };
 });
 
 vi.mock("@/trpc/client", () => ({
@@ -115,6 +131,12 @@ vi.mock("@/trpc/client", () => ({
       update: {
         mutationOptions: (opts: unknown) => ({
           mutationFn: mocks.update,
+          ...(opts as object),
+        }),
+      },
+      delete: {
+        mutationOptions: (opts: unknown) => ({
+          mutationFn: mocks.deleteFood,
           ...(opts as object),
         }),
       },
@@ -175,9 +197,11 @@ beforeEach(() => {
   queryClient.clear();
   mocks.toast.mockClear();
   mocks.merge.mockClear();
+  mocks.deleteFood.mockClear();
   mocks.update.mockClear();
   mocks.list.mockClear();
   mocks.store.f1 = "Tomato";
+  mocks.store.removed.clear();
   mocks.user.role = "user";
 });
 
@@ -207,6 +231,35 @@ describe("FoodsPage", () => {
       expect(screen.getByText("Details")).toBeInTheDocument(),
     );
     expect(screen.queryByText(/Merge into/)).not.toBeInTheDocument();
+  });
+
+  it("deletes an unused food through the admin confirmation flow", async () => {
+    mocks.user.role = "admin";
+    renderPage();
+    await screen.findByText("Salt");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Actions for Salt/ }),
+    );
+    await userEvent.click(await screen.findByText("Delete food"));
+    expect(
+      await screen.findByText(/This permanently deletes “Salt”/),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Delete food/ }));
+    await waitFor(() =>
+      expect(mocks.deleteFood).toHaveBeenCalledWith(
+        { id: "f3" },
+        expect.anything(),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Salt")).not.toBeInTheDocument(),
+    );
+    expect(mocks.toast).toHaveBeenCalledWith({
+      type: "success",
+      title: "Deleted “Salt”",
+    });
   });
 
   it("walks the admin merge flow: two selected -> preview counts -> confirm", async () => {
@@ -370,6 +423,7 @@ function renderTable(props: Partial<Parameters<typeof FoodsTable>[0]> = {}) {
     onRenameCommit: vi.fn(),
     onOpenDetail: vi.fn(),
     onMergeInto: vi.fn(),
+    onDelete: vi.fn(),
   };
   return render(<FoodsTable {...defaults} {...props} />);
 }
@@ -440,6 +494,20 @@ describe("FoodsTable", () => {
     );
     await userEvent.click(screen.getByText(/Merge into/));
     expect(onMergeInto).toHaveBeenCalledWith("f1");
+  });
+
+  it("shows delete only for an admin's unused row", async () => {
+    const onDelete = vi.fn();
+    renderTable({
+      rows: [food("f1", { displayName: "Salt", usageCount: 0 })],
+      loadedCount: 1,
+      isAdmin: true,
+      onDelete,
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /Actions for/ }));
+    await userEvent.click(await screen.findByText("Delete food"));
+    expect(onDelete).toHaveBeenCalledWith("f1");
   });
 
   it("pick-target mode turns other rows into targets", async () => {

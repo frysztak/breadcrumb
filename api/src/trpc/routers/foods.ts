@@ -1,5 +1,5 @@
 // foods router (breadcrumb-raz.21/raz.22): search / list / byId / create /
-// update / usage / merge / mergePreview. Consumer contract: UI_DESIGN §5.2 +
+// update / delete / usage / merge / mergePreview. Consumer contract: UI_DESIGN §5.2 +
 // screen 3e — the ingredient-row picker (search + inline create) and the
 // food database screen (list, merge, raz.26). TECH_DESIGN T8 "Foods created
 // by hand" + T15.5 decision (recorded in the issue notes): create runs the
@@ -426,6 +426,41 @@ export const foodsRouter = t.router({
         }
         throw err;
       }
+    }),
+
+  /** Hard delete an unused food. Used foods must be merged instead so a
+   * deletion never silently detaches ingredient lines. */
+  delete: adminProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const [food] = await ctx.db
+        .select({ id: foods.id })
+        .from(foods)
+        .where(eq(foods.id, input.id))
+        .limit(1);
+      if (food === undefined) {
+        throw new AppError("NOT_FOUND", "food not found");
+      }
+
+      const [deleted] = await ctx.db
+        .delete(foods)
+        .where(
+          and(
+            eq(foods.id, input.id),
+            sql`not exists (
+              select 1 from ${ingredientLines}
+              where ${ingredientLines.foodId} = ${foods.id}
+            )`,
+          ),
+        )
+        .returning({ id: foods.id });
+      if (deleted === undefined) {
+        throw new AppError(
+          "CONFLICT",
+          "cannot delete a food used in recipes; merge it instead",
+        );
+      }
+      return { ok: true };
     }),
 
   /** Recipes referencing this food, cursor-paginated (same keyset as list).

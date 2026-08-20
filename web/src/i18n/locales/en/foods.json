@@ -22,12 +22,13 @@
   "renameFailed": "The rename failed — the change was reverted",
   "details": "Details",
   "mergeInto": "Merge into…",
+  "delete": "Delete food",
   "rowMenuLabel": "Actions for {name}",
   "loading": "Loading foods…",
   "fetchingMore": "Fetching more…",
   "loadMore": "Load more",
   "emptyTitle": "The pantry is bare",
-  "empty": "Foods appear here as your imports land — every import that meets an unseen food adds a row. You can filter, rename, and merge them. Deletion is not offered: merge is the way two foods become one.",
+  "empty": "Foods appear here as your imports land — every import that meets an unseen food adds a row. You can filter, rename, merge, and delete unused foods.",
   "noMatches": "No foods match your filters",
   "noMatchesHint": "Try clearing the name filter or switching the state facet.",
   "selection": {
@@ -56,6 +57,15 @@
   },
   "mergeSuccess": "Merged into “{name}”",
   "mergeFailed": "The merge failed",
+  "deleteSuccess": "Deleted “{name}”",
+  "deleteFailed": "The food could not be deleted",
+  "deleteDialog": {
+    "title": "Delete this food?",
+    "description": "This permanently deletes “{name}”. Only foods unused in recipes can be deleted.",
+    "cancel": "Keep it",
+    "confirm": "Delete food",
+    "confirming": "Deleting…"
+  },
   "drawer": {
     "close": "Close",
     "aliasesTitle": "Aliases",

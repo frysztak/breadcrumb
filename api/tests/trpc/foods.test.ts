@@ -315,6 +315,47 @@ describe("foods router contracts", () => {
   });
 });
 
+describe("food delete contracts", () => {
+  let adminCaller: ReturnType<CallAs>;
+
+  beforeEach(async () => {
+    const { callAs } = await import("../harness/caller.js");
+    adminCaller = callAs(await makeUser(db, { role: "admin" }), db);
+  });
+
+  it("allows admins to delete unused foods and refuses used foods", async () => {
+    const unused = await makeFood(db, { displayName: "unused food" });
+    const used = await makeFood(db, { displayName: "used food" });
+    const recipe = await makeRecipe(db);
+    await db.insert(schema.ingredientLines).values({
+      recipeId: recipe.id,
+      position: 1,
+      rawText: "used food",
+      foodId: used.id,
+    });
+
+    await expect(caller.foods.delete({ id: unused.id })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(
+      adminCaller.foods.delete({ id: used.id }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(
+      await db.select({ id: schema.foods.id }).from(schema.foods),
+    ).toHaveLength(2);
+
+    await expect(adminCaller.foods.delete({ id: unused.id })).resolves.toEqual({
+      ok: true,
+    });
+    expect(
+      await db
+        .select({ id: schema.foods.id })
+        .from(schema.foods)
+        .where(eq(schema.foods.id, unused.id)),
+    ).toEqual([]);
+  });
+});
+
 describe("food merge contracts", () => {
   let adminCaller: ReturnType<CallAs>;
 

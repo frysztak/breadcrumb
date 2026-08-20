@@ -66,6 +66,7 @@ const meta = {
     onRenameCommit: () => {},
     onOpenDetail: () => {},
     onMergeInto: () => {},
+    onDelete: () => {},
   },
 } satisfies Meta<typeof FoodsTable>;
 

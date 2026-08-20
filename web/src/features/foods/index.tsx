@@ -9,12 +9,22 @@ import {
 import type { RowSelectionState, OnChangeFn } from "@tanstack/react-table";
 import { useTranslation } from "react-i18next";
 import { useRouter } from "@tanstack/react-router";
-import { ArrowRightLeft } from "lucide-react";
+import { ArrowRightLeft, LoaderCircle, Trash2 } from "lucide-react";
 import type { inferOutput } from "@trpc/tanstack-react-query";
 
 import { useAuth } from "@/features/auth/use-auth";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/components/ui/alert-dialog";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import {
@@ -73,7 +83,8 @@ function patchFoodName(
  * data_state / unused / name facets (all server-side), the inline rename
  * (optimistic, revert + toast on error), the admin-only merge flow
  * (selection or "merge into…" pick mode → mergePreview → destructive
- * confirm → foods.merge → invalidation), and the detail drawer
+ * confirm → foods.merge → invalidation), the admin-only unused-food delete flow,
+ * and the detail drawer
  * (foods.byId + foods.usage). The table/dialog/drawer components below own
  * presentation.
  */
@@ -264,6 +275,27 @@ export function FoodsPage() {
       },
     }),
   );
+
+  // --- delete flow (admin-only, unused foods only) ---
+  const [deleteTarget, setDeleteTarget] = React.useState<FoodRow | null>(null);
+  const deleteFood = useMutation(api.foods.delete.mutationOptions());
+  const confirmDelete = async () => {
+    const target = deleteTarget;
+    if (target === null || deleteFood.isPending) return;
+    try {
+      await deleteFood.mutateAsync({ id: target.id });
+      setDeleteTarget(null);
+      toast.add({
+        type: "success",
+        title: t("foods:deleteSuccess", { name: target.displayName }),
+      });
+      await queryClient.invalidateQueries(api.foods.pathFilter());
+    } catch {
+      toast.add({ type: "error", title: t("foods:deleteFailed") });
+      // Keep the confirmation open so a transient failure is visible and
+      // cannot be mistaken for a successful deletion.
+    }
+  };
 
   const mergeWinnerName =
     mergePair === null
@@ -522,6 +554,10 @@ export function FoodsPage() {
                 setSelection({});
                 setMergingSourceId(id);
               }}
+              onDelete={(id) => {
+                const row = rowsById.get(id);
+                if (row !== undefined) setDeleteTarget(row);
+              }}
             />
             <FoodsTableFooter
               hasMore={foods.hasNextPage === true}
@@ -552,6 +588,48 @@ export function FoodsPage() {
         }}
         onCancel={() => setMergePair(null)}
       />
+
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !deleteFood.isPending) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("foods:deleteDialog.title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget === null
+                ? null
+                : t("foods:deleteDialog.description", {
+                    name: deleteTarget.displayName,
+                  })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteFood.isPending}>
+              {t("foods:deleteDialog.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleteFood.isPending}
+              onClick={() => void confirmDelete()}
+            >
+              {deleteFood.isPending ? (
+                <LoaderCircle
+                  data-icon="inline-start"
+                  className="animate-spin"
+                />
+              ) : (
+                <Trash2 data-icon="inline-start" />
+              )}
+              {deleteFood.isPending
+                ? t("foods:deleteDialog.confirming")
+                : t("foods:deleteDialog.confirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <FoodDrawer
         open={detailId !== null}
