@@ -5,11 +5,15 @@ import { useTranslation } from "react-i18next";
 import {
   Camera,
   CheckCircle2,
-  CircleAlert,
   Clock3,
+  Copy,
   FileText,
-  Link2,
+  Link,
   LoaderCircle,
+  MoreHorizontal,
+  OctagonAlert,
+  Pencil,
+  Plus,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
@@ -31,6 +35,12 @@ import {
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu";
+import {
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -38,6 +48,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/shared/components/ui/empty";
+import { PageActions } from "@/shared/components/page-actions";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { toast } from "@/shared/components/ui/toast";
 
@@ -55,6 +66,9 @@ export interface InboxJob {
   step: string | null;
   lastError: string | null;
   recipeId: string | null;
+  /** Display name of whoever queued it — the "· by" half of screen 2a's
+   * meta column. Null when the creating user has since been deleted. */
+  createdBy?: string | null;
   createdAt: Date | string;
   updatedAt: Date | string;
 }
@@ -64,9 +78,11 @@ interface ImportInboxContentProps {
   isLoading?: boolean;
   hasMore?: boolean;
   isFetchingMore?: boolean;
+  isRefreshing?: boolean;
   showAllUsers?: boolean;
   showAdminToggle?: boolean;
   onShowAllUsersChange?: (value: boolean) => void;
+  onRefresh?: () => void;
   onLoadMore?: () => void;
   onReview?: (id: string) => void;
   onRetry?: (id: string) => Promise<void>;
@@ -78,15 +94,23 @@ interface ImportInboxContentProps {
 
 /** Presentational queue surface with a Storybook-friendly data seam. The page
  * below supplies cursor pagination and mutations; this component contains no
- * polling and only changes when React Query is invalidated by SSE. */
+ * polling and only changes when React Query is invalidated by SSE.
+ *
+ * Laid out against screen 2a: one 80px row per import, split into fixed
+ * columns (52px mark / flexible label / 130px when·by / 132px status /
+ * 200px actions / 28px overflow) so chips and buttons line up vertically
+ * down the list instead of ragging against a flex cluster. Below `md` the
+ * same row reflows to screen 2d's phone card. */
 export function ImportInboxContent({
   jobs,
   isLoading = false,
   hasMore = false,
   isFetchingMore = false,
+  isRefreshing = false,
   showAllUsers = false,
   showAdminToggle = false,
   onShowAllUsersChange,
+  onRefresh,
   onLoadMore,
   onReview,
   onRetry,
@@ -114,15 +138,43 @@ export function ImportInboxContent({
   };
 
   return (
-    <div className="mx-auto max-w-(--content-max) px-6 pt-8 pb-10">
+    // w-full matters: mx-auto gives this flex item an auto cross-axis
+    // margin, which switches off `align-items: stretch` and makes it
+    // shrink-to-fit. Without it the fixed-column rows below size the whole
+    // page to their own min-content and the list stops filling the content
+    // column (and, before the columns moved to lg, overflowed it sideways).
+    <div className="mx-auto w-full max-w-(--content-max) px-6 pt-8 pb-10">
+      {/* Screen 2a's top bar carries Refresh alongside the global Add recipe.
+          Publishing both keeps the bar's fallback action visible — the outlet
+          replaces the right-hand side wholesale once a page fills it. */}
+      <PageActions>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t("inbox:refresh")}
+          disabled={isRefreshing}
+          onClick={onRefresh}
+        >
+          <RefreshCw className={isRefreshing ? "animate-spin" : undefined} />
+        </Button>
+        <Button type="button" size="sm" onClick={onCapture}>
+          <Plus data-icon="inline-start" />
+          {t("common:addRecipe")}
+        </Button>
+      </PageActions>
+
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-medium tracking-tight text-foreground">
+          <h1 className="type-title tracking-tight text-(--text-strong)">
             {t("inbox:title")}
           </h1>
+          {/* 2a's count line is mono at 12px on the DS's 18px step — the
+              breakdown reads as a tally, not as prose, so it is not the
+              body sans face. */}
           {!isLoading ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t("inbox:summary", { count: jobs.length })}
+            <p className="mt-1.5 font-mono text-xs leading-sm font-medium text-(--text-muted)">
+              {summaryLine(jobs, t)}
             </p>
           ) : null}
         </div>
@@ -165,7 +217,7 @@ export function ImportInboxContent({
         </Empty>
       ) : null}
       {!isLoading && jobs.length > 0 ? (
-        <div className="mt-6 overflow-hidden rounded-xl border bg-card">
+        <div className="mt-6 overflow-hidden rounded-xl border border-(--border-subtle) bg-card">
           <ul>
             {jobs.map((job) => (
               <InboxRow
@@ -259,6 +311,12 @@ function InboxRow({
   const [isRetrying, setIsRetrying] = React.useState(false);
   const status = normaliseStatus(job.status);
   const error = parseUserMessage(job.lastError);
+  const isPending = status === "queued" || status === "running";
+  // "2 days ago · Ola" — one column on 2a, one line under the label on 2d.
+  const meta =
+    job.createdBy == null
+      ? relativeTime(job.createdAt, i18n.language)
+      : `${relativeTime(job.createdAt, i18n.language)} · ${job.createdBy}`;
 
   const retry = async () => {
     if (onRetry === undefined) return;
@@ -273,41 +331,43 @@ function InboxRow({
   };
 
   return (
-    <li className="flex flex-col gap-3 border-b p-4 last:border-b-0 md:flex-row md:items-center md:gap-4">
+    <li className="flex flex-wrap items-start gap-3 border-b border-(--border-subtle) p-3.5 last:border-b-0 lg:grid lg:grid-cols-(--inbox-row) lg:items-center lg:gap-4 lg:px-5 lg:py-3.5">
       <SourceMark job={job} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-foreground">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 lg:flex-none">
+        <span className="min-w-0 truncate font-mono text-xs leading-sm font-medium text-(--text-strong) lg:text-sm">
           {sourceLabel(job, t)}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {relativeTime(job.createdAt, i18n.language)}
-        </p>
-        {status === "running" || status === "queued" ? (
-          <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
-            {status === "running" ? (
-              <LoaderCircle className="size-3.5 animate-spin" />
-            ) : (
-              <Clock3 className="size-3.5" />
-            )}
-            {stepLabel(status, job.step, t)}
-          </p>
-        ) : null}
+        </span>
+        {/* Phone (2d) keeps when·by under the label; the desktop column below
+            takes over at md. */}
+        <span className="type-meta min-w-0 truncate text-(--text-muted) lg:hidden">
+          {meta}
+        </span>
+        {/* 2b: the failure reason is a plain second line in paprika — no
+            icon, no alert box. It is the only sub-line the inbox has. */}
         {status === "failed" && error !== null ? (
-          <p className="mt-2 flex items-start gap-1.5 text-sm text-destructive">
-            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-            <span>{userMessageText(error)}</span>
-          </p>
-        ) : null}
-        {status === "needs_review" ? (
-          <p className="mt-2 text-sm text-muted-foreground">
-            {t("inbox:step.readyForReview")}
-          </p>
+          <span className="type-meta text-(--paprika-300)">
+            {userMessageText(error)}
+          </span>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-2 md:justify-end">
+      <span className="type-meta hidden truncate text-right text-(--text-subtle) lg:block">
+        {meta}
+      </span>
+      <span className="flex flex-none justify-end">
         <StatusBadge status={status} />
+      </span>
+      <span className="flex basis-full flex-wrap items-center justify-end gap-2 lg:basis-auto lg:flex-nowrap">
+        {/* In-flight rows carry no buttons on 2a — the spinner and the
+            progress word sit where the actions would be. */}
+        {isPending ? (
+          <span className="type-meta flex items-center gap-2 text-(--text-subtle)">
+            <LoaderCircle className="size-3.5 animate-spin" />
+            {stepLabel(status, job.step, t)}
+          </span>
+        ) : null}
         {status === "needs_review" ? (
           <Button type="button" size="sm" onClick={() => onReview?.(job.id)}>
+            <Pencil data-icon="inline-start" />
             {t("inbox:actions.review")}
           </Button>
         ) : null}
@@ -335,22 +395,15 @@ function InboxRow({
             </Button>
           </>
         ) : null}
-        {status === "done" ? (
-          <>
-            {job.recipeId !== null ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => onOpenRecipe?.(job.recipeId!)}
-              >
-                {t("inbox:actions.openRecipe")}
-              </Button>
-            ) : null}
-            <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
-              {t("inbox:actions.dismiss")}
-            </Button>
-          </>
+        {status === "done" && job.recipeId !== null ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => onOpenRecipe?.(job.recipeId!)}
+          >
+            {t("inbox:actions.openRecipe")}
+          </Button>
         ) : null}
         {status === "duplicate" && job.recipeId !== null ? (
           <Button
@@ -362,11 +415,77 @@ function InboxRow({
             {t("inbox:actions.openLibraryCopy")}
           </Button>
         ) : null}
-      </div>
+      </span>
+      <RowMenu job={job} status={status} onDismiss={onDismiss} />
     </li>
   );
 }
 
+/** 2a's trailing 28px overflow button. The mockup labels it "Import log",
+ * which has no backing surface in phase 1, so it carries the row's real
+ * secondary actions instead: the source link, and Discard for the states
+ * the API lets you hide (failed keeps Discard inline, as drawn). When a row
+ * has neither, an empty box holds the column open so the buttons above it
+ * stay aligned down the list. */
+function RowMenu({
+  job,
+  status,
+  onDismiss,
+}: {
+  job: InboxJob;
+  status: InboxStatus;
+  onDismiss: () => void;
+}) {
+  const { t } = useTranslation();
+  const canCopy = job.inputKind === "url" && job.inputRef !== null;
+  const canDismiss = status === "done" || status === "duplicate";
+
+  if (!canCopy && !canDismiss) {
+    return <span aria-hidden className="hidden size-7 flex-none lg:block" />;
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="hidden flex-none lg:inline-flex"
+            aria-label={t("inbox:rowMenu")}
+          >
+            <MoreHorizontal />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end">
+        {canCopy ? (
+          <DropdownMenuItem
+            onClick={() => {
+              void navigator.clipboard
+                .writeText(job.inputRef!)
+                .then(() =>
+                  toast.add({ type: "success", title: t("inbox:copied") }),
+                );
+            }}
+          >
+            <Copy />
+            {t("inbox:actions.copySource")}
+          </DropdownMenuItem>
+        ) : null}
+        {canDismiss ? (
+          <DropdownMenuItem variant="destructive" onClick={onDismiss}>
+            {t("inbox:actions.dismiss")}
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** 52px tile on 2a, 40px on 2d. The warm gradient and the dim crumb-500
+ * glyph are what keep it from reading as a second card. */
 function SourceMark({ job }: { job: InboxJob }) {
   const { t } = useTranslation();
   if (job.inputKind === "image" && job.blobId !== null) {
@@ -374,55 +493,66 @@ function SourceMark({ job }: { job: InboxJob }) {
       <img
         src={`/api/blobs/${job.blobId}`}
         alt={t("inbox:source.photoAlt")}
-        className="size-12 shrink-0 rounded-lg border border-border object-cover"
+        className="size-10 shrink-0 rounded-md border border-(--border-subtle) object-cover lg:size-13"
       />
     );
   }
   const Icon =
     job.inputKind === "url"
-      ? Link2
+      ? Link
       : job.inputKind === "text"
         ? FileText
         : job.inputKind === "image"
           ? Camera
           : Clock3;
   return (
-    <div className="flex size-12 shrink-0 items-center justify-center rounded-lg border bg-muted text-muted-foreground">
-      <Icon />
+    <div className="flex size-10 shrink-0 items-center justify-center rounded-md border border-(--border-subtle) bg-[linear-gradient(155deg,var(--crumb-750),var(--crumb-850))] text-(--crumb-500) lg:size-13">
+      <Icon className="size-4 lg:size-[18px]" />
     </div>
   );
 }
 
+/** DS badge tones, with the status glyph 2a puts inside every chip. */
 function StatusBadge({ status }: { status: InboxStatus }) {
   const { t } = useTranslation();
   const details = {
-    queued: { key: "queued", variant: "secondary" as const },
-    running: { key: "running", variant: "secondary" as const },
-    needs_review: { key: "needsReview", variant: "default" as const },
-    failed: { key: "failed", variant: "destructive" as const },
-    done: { key: "done", variant: "outline" as const },
-    duplicate: { key: "duplicate", variant: "outline" as const },
+    queued: { key: "queued", variant: "neutral" as const, icon: Clock3 },
+    running: { key: "running", variant: "info" as const, icon: RefreshCw },
+    needs_review: {
+      key: "needsReview",
+      variant: "primary" as const,
+      icon: Pencil,
+    },
+    failed: { key: "failed", variant: "danger" as const, icon: OctagonAlert },
+    done: { key: "done", variant: "success" as const, icon: CheckCircle2 },
+    duplicate: { key: "duplicate", variant: "neutral" as const, icon: Copy },
   }[status];
+  const Icon = details.icon;
   return (
-    <Badge variant={details.variant}>{t(`inbox:status.${details.key}`)}</Badge>
+    <Badge variant={details.variant}>
+      <Icon data-icon="inline-start" />
+      {t(`inbox:status.${details.key}`)}
+    </Badge>
   );
 }
 
 function InboxSkeleton() {
   return (
-    <div className="mt-6 overflow-hidden rounded-xl border bg-card p-4">
-      <div className="flex flex-col gap-4">
-        {[0, 1, 2].map((index) => (
-          <div key={index} className="flex items-center gap-4">
-            <Skeleton className="size-12" />
-            <div className="flex flex-1 flex-col gap-2">
-              <Skeleton className="h-4 w-2/5" />
-              <Skeleton className="h-3 w-1/4" />
-            </div>
-            <Skeleton className="h-5 w-20" />
+    <div className="mt-6 overflow-hidden rounded-xl border border-(--border-subtle) bg-card">
+      {[0, 1, 2].map((index) => (
+        <div
+          key={index}
+          className="flex items-center gap-3 border-b border-(--border-subtle) p-3.5 last:border-b-0 lg:grid lg:grid-cols-(--inbox-row) lg:items-center lg:gap-4 lg:px-5 lg:py-3.5"
+        >
+          <Skeleton className="size-10 rounded-md lg:size-13" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <Skeleton className="h-[18px] w-2/5" />
           </div>
-        ))}
-      </div>
+          <Skeleton className="hidden h-4 lg:block" />
+          <Skeleton className="h-5 w-24 rounded-full" />
+          <Skeleton className="hidden h-7 lg:block" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -439,6 +569,33 @@ function normaliseStatus(status: string): InboxStatus {
     default:
       return "queued";
   }
+}
+
+/**
+ * Screen 2a's count line: "6 imports · 2 need review · 2 failed · 2 still
+ * working". Zero-count segments drop out rather than printing "0 failed".
+ * The tally covers the pages currently loaded, which is the whole inbox
+ * until the list is long enough to paginate.
+ */
+export function summaryLine(
+  jobs: InboxJob[],
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  const count = (status: InboxStatus) =>
+    jobs.filter((job) => normaliseStatus(job.status) === status).length;
+  const needsReview = count("needs_review");
+  const failed = count("failed");
+  const working = count("queued") + count("running");
+  return [
+    t("inbox:summary.total", { count: jobs.length }),
+    needsReview > 0
+      ? t("inbox:summary.needsReview", { count: needsReview })
+      : null,
+    failed > 0 ? t("inbox:summary.failed", { count: failed }) : null,
+    working > 0 ? t("inbox:summary.working", { count: working }) : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(" · ");
 }
 
 function stepLabel(
@@ -462,13 +619,21 @@ function stepLabel(
   return t(keys[step ?? ""] ?? "inbox:step.waiting");
 }
 
+/**
+ * The row label. Screen 2a shows the whole source path
+ * ("smittenkitchen.com/olive-oil-granola"), not just the host — two imports
+ * from the same site are otherwise indistinguishable in the list. The row
+ * truncates it, so length is a layout concern rather than a labelling one.
+ */
 export function sourceLabel(
   job: Pick<InboxJob, "inputKind" | "inputRef">,
   t: (key: string) => string,
 ): string {
   if (job.inputKind === "url" && job.inputRef !== null) {
     try {
-      return new URL(job.inputRef).hostname;
+      const url = new URL(job.inputRef);
+      const path = url.pathname === "/" ? "" : url.pathname.replace(/\/$/, "");
+      return `${url.hostname}${path}`;
     } catch {
       return job.inputRef;
     }
@@ -537,9 +702,15 @@ export function ImportInboxPage() {
       isLoading={imports.isLoading}
       hasMore={imports.hasNextPage}
       isFetchingMore={imports.isFetchingNextPage}
+      // Refetching, but not the first load (that has its own skeleton) and
+      // not a "load more" (that spins on its own button).
+      isRefreshing={imports.isRefetching}
       showAllUsers={showAllUsers}
       showAdminToggle={user?.role === "admin"}
       onShowAllUsersChange={setShowAllUsers}
+      onRefresh={() =>
+        void queryClient.invalidateQueries(api.jobs.pathFilter())
+      }
       onLoadMore={() => void imports.fetchNextPage()}
       onCapture={() => void router.navigate({ to: "/capture" })}
       onReview={(id) =>

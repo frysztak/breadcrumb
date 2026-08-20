@@ -69,15 +69,28 @@
   --leading-5xl: 54px;
   --leading-6xl: 66px;
 
+  /* Screen 2a's inbox row: mark / label / when·by / status / actions /
+     overflow. The label track is minmax(0,1fr) on purpose — a flex row with
+     min-w-0 does NOT floor its min-content contribution, so the nowrap
+     label kept the row 1021px wide and pushed the whole shell sideways
+     (SidebarInset has no min-w-0 to absorb it). A grid track that bottoms
+     out at 0 is the thing that actually lets the label truncate. */
+  --inbox-row: 52px minmax(0, 1fr) 130px 132px 200px 28px;
+
   /* DS control ladder (tokens/spacing.css). button.tsx hard-codes h-7 /
      h-[34px] / h-[42px] for the same three steps. */
   --control-height-sm: 28px;
   --control-height-md: 34px;
   --control-height-lg: 42px;
 
-  /* DS-only letter-spacing step, not part of Tailwind's tracking-* scale
-     (tighter/tight/normal/wide/wider/widest): the uppercase micro-label
-     tracking used by every section eyebrow in the mockups. */
+  /* DS letter-spacing steps (tokens/typography.css). tight/wide OVERRIDE
+     Tailwind's stock values (-0.025em / 0.025em) — the DS is looser on
+     headings and tighter on badge caps, and every `tracking-tight` display
+     heading in the app was rendering at the wrong step. --tracking-caps is
+     DS-only: the uppercase micro-label tracking used by every section
+     eyebrow in the mockups, with no Tailwind equivalent. */
+  --tracking-tight: -0.015em;
+  --tracking-wide: 0.02em;
   --tracking-caps: 0.09em;
 }
 

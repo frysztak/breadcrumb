@@ -2,7 +2,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Context } from "../../context.js";
-import { importJobs, type ImportJob } from "../../db/schema/index.js";
+import { importJobs, users, type ImportJob } from "../../db/schema/index.js";
 import {
   JOB_STATUSES,
   advance,
@@ -127,6 +127,11 @@ export const jobsRouter = t.router({
       const rows = await ctx.db
         .select({
           ...jobColumns,
+          // Screen 2a puts "{when} · {by}" on every inbox row, so the owner's
+          // display name travels with the projection. leftJoin, not inner:
+          // a job whose creator was deleted must still list (the row survives
+          // the user), it just loses the attribution.
+          createdBy: users.displayName,
           // Full-precision created_at::text for the cursor (see the header
           // comment): the driver's Date truncates to milliseconds, and a
           // ms-truncated cursor would silently skip every row sharing the
@@ -135,6 +140,7 @@ export const jobsRouter = t.router({
           createdAtText: sql<string>`${importJobs.createdAt}::text`,
         })
         .from(importJobs)
+        .leftJoin(users, eq(users.id, importJobs.createdByUserId))
         .where(and(...conditions))
         .orderBy(desc(importJobs.createdAt), desc(importJobs.id))
         .limit(input.limit + 1);
@@ -152,6 +158,7 @@ export const jobsRouter = t.router({
           step: row.step,
           lastError: row.lastError,
           recipeId: row.recipeId,
+          createdBy: row.createdBy,
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
         })),

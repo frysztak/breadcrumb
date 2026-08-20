@@ -5,7 +5,12 @@
   "emptyAction": "Dodaj przepis",
   "loading": "Wczytywanie importów",
   "actionError": "Nie udało się zaktualizować importu. Spróbuj ponownie.",
-  "summary": "{count, plural, one {# import} few {# importy} many {# importów} other {# importu}}",
+  "summary": {
+    "total": "{count, plural, one {# import} few {# importy} many {# importów} other {# importu}}",
+    "needsReview": "{count, plural, one {# do sprawdzenia} other {# do sprawdzenia}}",
+    "failed": "{count, plural, one {# nieudany} few {# nieudane} many {# nieudanych} other {# nieudanego}}",
+    "working": "{count, plural, one {# w toku} other {# w toku}}"
+  },
   "adminToggle": "Pokaż importy wszystkich użytkowników",
   "badge": "{count, plural, one {# element wymaga Twojej uwagi} few {# elementy wymagają Twojej uwagi} many {# elementów wymaga Twojej uwagi} other {# elementu wymaga Twojej uwagi}}",
   "status": {
@@ -44,7 +49,8 @@
     "dismiss": "Odrzuć",
     "openRecipe": "Otwórz przepis",
     "openLibraryCopy": "Otwórz kopię z biblioteki",
-    "loadMore": "Wczytaj więcej"
+    "loadMore": "Wczytaj więcej",
+    "copySource": "Kopiuj link do źródła"
   },
   "dismissDialog": {
     "title": "Odrzucić ten import?",
@@ -76,5 +82,8 @@
     "parseMismatch": "Parser składników zwrócił złą liczbę pozycji (oczekiwano {expected}). Możesz ponowić import ze skrzynki.",
     "translateMismatch": "Tłumacz nie mógł przygotować wiernego tłumaczenia. Możesz ponowić import ze skrzynki.",
     "translateRace": "Przepis został zmieniony podczas tłumaczenia. Możesz ponowić import ze skrzynki."
-  }
+  },
+  "refresh": "Odśwież",
+  "rowMenu": "Opcje importu",
+  "copied": "Skopiowano link do źródła."
 }

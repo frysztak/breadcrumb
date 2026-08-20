@@ -21,8 +21,19 @@ function job(overrides: Partial<InboxJob>): InboxJob {
 }
 
 describe("import inbox view helpers", () => {
-  it("uses the URL host rather than a long source path", () => {
-    expect(sourceLabel(job({}), translate)).toBe("www.example.com");
+  it("labels URL imports with host and path (screen 2a)", () => {
+    expect(sourceLabel(job({}), translate)).toBe(
+      "www.example.com/recipes/soup",
+    );
+  });
+
+  it("drops a bare trailing slash from the URL label", () => {
+    expect(
+      sourceLabel(job({ inputRef: "https://example.com/soup/" }), translate),
+    ).toBe("example.com/soup");
+    expect(
+      sourceLabel(job({ inputRef: "https://example.com/" }), translate),
+    ).toBe("example.com");
   });
 
   it("uses translated source labels for non-URL imports", () => {

@@ -5,7 +5,12 @@
   "emptyAction": "Capture a recipe",
   "loading": "Loading imports",
   "actionError": "That import could not be updated. Try again.",
-  "summary": "{count, plural, one {# import} other {# imports}}",
+  "summary": {
+    "total": "{count, plural, one {# import} other {# imports}}",
+    "needsReview": "{count, plural, one {# needs review} other {# need review}}",
+    "failed": "{count} failed",
+    "working": "{count} still working"
+  },
   "adminToggle": "Show all users' imports",
   "badge": "{count, plural, one {# item needs your attention} other {# items need your attention}}",
   "status": {
@@ -41,16 +46,17 @@
   "actions": {
     "review": "Review",
     "retry": "Retry",
-    "dismiss": "Dismiss",
+    "dismiss": "Discard",
     "openRecipe": "Open recipe",
     "openLibraryCopy": "Open library copy",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "copySource": "Copy source link"
   },
   "dismissDialog": {
-    "title": "Dismiss this import?",
+    "title": "Discard this import?",
     "description": "{source} will be removed from your inbox. It cannot be restored.",
     "cancel": "Keep it",
-    "confirm": "Dismiss import"
+    "confirm": "Discard import"
   },
   "error": {
     "permanent": "The import failed.",
@@ -76,5 +82,8 @@
     "parseMismatch": "The ingredient parser returned the wrong number of lines (expected {expected}). You can retry the import from the inbox.",
     "translateMismatch": "The translator could not produce a faithful translation. You can retry the import from the inbox.",
     "translateRace": "The recipe was changed while it was being translated. You can retry the import from the inbox."
-  }
+  },
+  "refresh": "Refresh",
+  "rowMenu": "Import options",
+  "copied": "Source link copied."
 }

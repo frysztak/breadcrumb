@@ -130,6 +130,9 @@ describe("jobs.list (import inbox)", () => {
       step: "match_foods",
       lastError: "could not match foods",
       recipeId: null,
+      // Screen 2a's "{when} · {by}" column — the creator's display name
+      // rides along on the list projection.
+      createdBy: "Test User",
       createdAt: new Date(BASE.getTime() + 120_000),
       updatedAt: expect.any(Date),
     });
