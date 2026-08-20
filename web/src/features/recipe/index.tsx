@@ -111,6 +111,7 @@ export function RecipePage({ recipeId }: { recipeId: string }) {
  * flash. */
 export function RecipeEditPage({ recipeId }: { recipeId: string }) {
   const { i18n } = useTranslation();
+  const router = useRouter();
   const recipeQuery = useQuery(api.recipes.byId.queryOptions({ id: recipeId }));
   const recipe = recipeQuery.data as RecipeRecord | undefined;
   const unitsQuery = useQuery({
@@ -155,7 +156,13 @@ export function RecipeEditPage({ recipeId }: { recipeId: string }) {
         ]);
         return { recipe: result.recipe as RecipeRecord, stale: result.stale };
       }}
-      onSaved={() => {}}
+      onSaved={() =>
+        void router.navigate({
+          to: "/recipes/$recipeId",
+          params: { recipeId },
+          ignoreBlocker: true,
+        })
+      }
       onImagesChanged={refresh}
     />
   );
