@@ -2,10 +2,11 @@
 // update / delete / usage / merge / mergePreview. Consumer contract: UI_DESIGN §5.2 +
 // screen 3e — the ingredient-row picker (search + inline create) and the
 // food database screen (list, merge, raz.26). TECH_DESIGN T8 "Foods created
-// by hand" + T15.5 decision (recorded in the issue notes): create runs the
-// deterministic layers ONLY in-request and falls back to the
-// food_canonicalise job; search and list are DELIBERATELY separate
-// procedures (T5: "one procedure serving both ends up bad at each").
+// by hand" + T15.5 decision (recorded in the issue notes): the default create
+// path runs deterministic matching in-request and falls back to the
+// food_canonicalise job; explicit UI creation opts out of that behavior.
+// Search and list are DELIBERATELY separate procedures (T5: "one procedure
+// serving both ends up bad at each").
 // merge/mergePreview are admin-only (UI_DESIGN §9.3: merge has instance-wide
 // blast radius) and wrap the shared domain transaction (domain/foods/merge.ts).
 import { and, desc, eq, exists, ilike, ne, or, sql } from "drizzle-orm";
@@ -287,25 +288,17 @@ export const foodsRouter = t.router({
       return foodDetail(ctx, winner);
     }),
 
-  /** Inline creation from the picker (screen 3e "Create food"). MUST NOT
-   * bypass the cascade (T8 "Foods created by hand"): runs the deterministic
-   * layers (steps 1-4 — alias, trigram, vector; NO LLM in the request) and
-   * returns an EXISTING food when one matches — otherwise the picker is the
-   * fastest duplicate generator in the app. On a miss: provisional row
-   * (data_state='partial', canonical_key = normalised display name) and a
-   * food_canonicalise job that fixes the key and merges on collision
-   * (T15.5 middle option). language defaults to the caller's ui_language.
-   *
-   * STALE-ID CONTRACT: the returned provisional id may be merged away by
-   * that job seconds later (the winner absorbs it). The loser's id stays
-   * RESOLVABLE via food_redirects — byId follows it to the winner — so
-   * clients can keep holding the id and re-read through it; they should
-   * re-resolve before persisting new ingredient lines. */
+  /** Create a food from the picker. Manual UI actions pass forceCreate=true:
+   * the explicit user decision bypasses fuzzy deduplication and the async
+   * canonicalise/merge job. The default remains the older deduping path for
+   * non-manual callers until those callers migrate. language defaults to the
+   * caller's ui_language. */
   create: protectedProcedure
     .input(
       z.object({
         displayName: z.string().trim().min(1).max(120),
         language: languageSchema.optional(),
+        forceCreate: z.boolean().default(false),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -316,6 +309,12 @@ export const foodsRouter = t.router({
           "VALIDATION",
           "food name is empty after normalisation",
         );
+      }
+      if (input.forceCreate) {
+        return createProvisional(ctx, input.displayName, language, norm, {
+          canonicalise: false,
+          rejectDuplicate: true,
+        });
       }
 
       const match = await matchFoodDeterministic({
@@ -634,8 +633,7 @@ async function foodDetail(
     // Distinct recipes, matching the usage list's dedupe (see usageCountExpr).
     ctx.db
       .select({
-        count:
-          sql<number>`count(distinct "ingredient_lines"."recipe_id")::int`,
+        count: sql<number>`count(distinct "ingredient_lines"."recipe_id")::int`,
       })
       .from(ingredientLines)
       .where(eq(ingredientLines.foodId, food.id)),
@@ -652,7 +650,22 @@ async function createProvisional(
   displayName: string,
   language: string,
   norm: string,
+  options: { canonicalise?: boolean; rejectDuplicate?: boolean } = {},
 ) {
+  const canonicalise = options.canonicalise ?? true;
+  if (options.rejectDuplicate) {
+    const [existing] = await ctx.db
+      .select({ id: foods.id })
+      .from(foods)
+      .where(and(eq(foods.canonicalKey, norm), eq(foods.language, language)))
+      .limit(1);
+    if (existing !== undefined) {
+      throw new AppError(
+        "CONFLICT",
+        `a food named "${displayName}" already exists in this language`,
+      );
+    }
+  }
   try {
     return await ctx.db.transaction(async (tx) => {
       const [inserted] = await tx
@@ -661,15 +674,15 @@ async function createProvisional(
           displayName,
           language,
           canonicalKey: norm,
-          dataState: "partial",
+          dataState: canonicalise ? "partial" : "missing",
         })
         .returning(foodColumns);
       if (inserted === undefined) {
         throw new Error("food insert returned no row"); // unreachable
       }
-      // No cheap model -> nothing to canonicalise; the food stays 'partial'
-      // (a visible facet) instead of queueing a job that cannot run.
-      if (config.MODEL_CHEAP !== undefined) {
+      // Explicit manual creations own their display name and key; they must
+      // not be merged away by the asynchronous canonicaliser.
+      if (canonicalise && config.MODEL_CHEAP !== undefined) {
         await foodCanonicaliseTask.enqueue(
           tx,
           { foodId: inserted.id, userId: ctx.user.id },
@@ -680,6 +693,12 @@ async function createProvisional(
     });
   } catch (err) {
     if (isUniqueViolation(err)) {
+      if (options.rejectDuplicate) {
+        throw new AppError(
+          "CONFLICT",
+          `a food named "${displayName}" already exists in this language`,
+        );
+      }
       // Race: another create inserted the same provisional key between our
       // deterministic check and our insert. Return their row, ours never
       // existed.

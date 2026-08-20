@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
+import { api } from "@/trpc/client";
 import {
   missingDataFor,
   ReviewEditor,
@@ -498,9 +499,12 @@ describe("candidate suggestions (2dn.22)", () => {
     });
   }
 
-  function renderEditor(initialRecipe: ReviewRecipe) {
+  function renderEditor(
+    initialRecipe: ReviewRecipe,
+    client: QueryClient = new QueryClient(),
+  ) {
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={client}>
         <ReviewEditor
           initialRecipe={initialRecipe}
           units={[]}
@@ -511,6 +515,60 @@ describe("candidate suggestions (2dn.22)", () => {
       </QueryClientProvider>,
     );
   }
+
+  it("closes the food picker when clicking another editor control", async () => {
+    const user = userEvent.setup();
+    renderEditor(recipe());
+
+    const foodInput = screen.getByRole("combobox", { name: "Food" });
+    await user.click(foodInput);
+    expect(foodInput).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(screen.getByRole("textbox", { name: "Title" }));
+    expect(foodInput).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("selects a server search result through the combobox", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Infinity },
+      },
+    });
+    client.setQueryData(api.foods.search.queryKey({ q: "onion" }), {
+      items: [
+        {
+          id: "onion",
+          displayName: "onion",
+          language: "en",
+          dataState: "missing",
+          usageCount: 3,
+        },
+      ],
+    });
+    renderEditor(
+      recipe({
+        ingredientLines: [
+          {
+            ...recipe().ingredientLines[0]!,
+            foodName: "onion",
+            foodText: "onion",
+          },
+        ],
+      }),
+      client,
+    );
+
+    const foodInput = screen.getByRole("combobox", { name: "Food" });
+    await user.click(foodInput);
+    const result = await screen.findByRole("option", {
+      name: /onion.*used 3/i,
+    });
+    await user.click(result);
+
+    expect(foodInput).toHaveValue("onion");
+    expect(foodInput).toHaveAttribute("aria-expanded", "false");
+  });
 
   it("renders up to 3 candidate chips and attaches on click via the picker path", async () => {
     const user = userEvent.setup();

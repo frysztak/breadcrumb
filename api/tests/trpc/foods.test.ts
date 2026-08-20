@@ -124,6 +124,45 @@ describe("foods router contracts", () => {
     ).toHaveLength(before.length);
   });
 
+  it("force-create bypasses matching and canonicalisation", async () => {
+    await db.insert(schema.foods).values({
+      canonicalKey: "maka",
+      language: "pl",
+      displayName: "mąka",
+      dataState: "missing",
+    });
+
+    const result = await caller.foods.create({
+      displayName: "mąka jakaś",
+      language: "pl",
+      forceCreate: true,
+    });
+    expect(result).toMatchObject({
+      created: true,
+      food: {
+        displayName: "mąka jakaś",
+        dataState: "missing",
+        language: "pl",
+      },
+    });
+
+    const jobs = await db.execute(sql`
+      select j.key
+      from graphile_worker._private_jobs j
+      join graphile_worker._private_tasks t on t.id = j.task_id
+      where t.identifier = 'food_canonicalise'
+        and j.key = ${`food_canonicalise:${result.food.id}`}
+    `);
+    expect(jobs.rows).toEqual([]);
+    await expect(
+      caller.foods.create({
+        displayName: "mąka",
+        language: "pl",
+        forceCreate: true,
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
   it("create persists and queues one provisional food with caller defaults", async () => {
     await db.insert(schema.foods).values({
       id: TWAROG,

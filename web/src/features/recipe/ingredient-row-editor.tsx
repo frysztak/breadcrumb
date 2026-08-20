@@ -20,6 +20,13 @@ import { api } from "@/trpc/client";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/components/ui/button";
 import {
+  Combobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "@/shared/components/ui/combobox";
+import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -540,11 +547,10 @@ function SourceCaption({
  *    by match_foods, zero extra model calls at review time); clicking one
  *    attaches it via the same patch the picker select uses
  *  - lines with ZERO candidates: up to 3 LLM-generated name chips (81n);
- *    clicking one calls the SAME foods.create path the picker uses
- *    (deterministic layers re-run; an existing food comes back and is
- *    attached instead of duplicated)
+ *    clicking one uses the same explicit-create path as the picker, so the
+ *    chosen name is created rather than silently attached to a fuzzy match
  *  - neither: one 'Create new food' fallback pre-filled with the parsed
- *    foodText, same foods.create path.
+ *    foodText, using foods.create with forceCreate.
  */
 function FoodSuggestions({
   ingredient,
@@ -588,7 +594,11 @@ function FoodSuggestions({
   const createNamed = (name: string) => {
     setCreateError(null);
     setCreatingName(name);
-    createFood.mutate({ displayName: name, language });
+    createFood.mutate({
+      displayName: name,
+      language,
+      forceCreate: true,
+    });
   };
 
   return (
@@ -660,6 +670,15 @@ function FoodSuggestions({
   );
 }
 
+type FoodPickerFood = {
+  id: string;
+  displayName: string;
+  usageCount: number;
+};
+
+type FoodPickerItem =
+  FoodPickerFood | { id: string; displayName: string; type: "create" };
+
 function FoodPicker({
   id,
   value,
@@ -682,9 +701,7 @@ function FoodPicker({
   const { t } = useTranslation();
   const [query, setQuery] = React.useState(value);
   const [open, setOpen] = React.useState(false);
-  const [highlightedIndex, setHighlightedIndex] = React.useState(0);
   const [createError, setCreateError] = React.useState<string | null>(null);
-  const listId = React.useId();
   const debouncedQuery = useDebouncedValue(query, 150);
   const currentQuery = query.trim();
   const trimmedQuery = debouncedQuery.trim();
@@ -695,23 +712,24 @@ function FoodPicker({
   });
   // Never let Enter choose results for the previous keystroke while the
   // 150ms debounce catches up; only the current query can be selected.
-  const foods = queryIsDebouncing ? [] : (search.data?.items ?? []);
+  const foods: FoodPickerFood[] = queryIsDebouncing
+    ? []
+    : (search.data?.items ?? []);
   const isSearching = queryIsDebouncing || search.isFetching;
-  const optionCount = foods.length + (currentQuery === "" ? 0 : 1);
+  const createItem =
+    currentQuery === ""
+      ? null
+      : {
+          id: `create:${currentQuery}`,
+          displayName: currentQuery,
+          type: "create" as const,
+        };
+  const items: FoodPickerItem[] =
+    createItem === null ? foods : [...foods, createItem];
 
   React.useEffect(() => {
     if (!open) setQuery(value);
   }, [open, value]);
-
-  React.useEffect(() => {
-    setHighlightedIndex(0);
-  }, [debouncedQuery]);
-
-  React.useEffect(() => {
-    setHighlightedIndex((current) =>
-      Math.min(current, Math.max(optionCount - 1, 0)),
-    );
-  }, [optionCount]);
 
   const selectFood = (food: { id: string; displayName: string }) => {
     setQuery(food.displayName);
@@ -732,74 +750,63 @@ function FoodPicker({
     const displayName = query.trim();
     if (displayName === "" || createFood.isPending) return;
     setCreateError(null);
-    createFood.mutate({ displayName, language });
-  };
-
-  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setOpen(true);
-      setHighlightedIndex((current) =>
-        Math.min(current + 1, Math.max(optionCount - 1, 0)),
-      );
-      return;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setOpen(true);
-      setHighlightedIndex((current) => Math.max(current - 1, 0));
-      return;
-    }
-    if (event.key === "Escape") {
-      setOpen(false);
-      return;
-    }
-    if (event.key === "Enter" && open) {
-      event.preventDefault();
-      const food = foods[highlightedIndex];
-      if (food !== undefined) selectFood(food);
-      else createCurrentFood();
-    }
+    createFood.mutate({
+      displayName,
+      language,
+      forceCreate: true,
+    });
   };
 
   return (
-    <div className="relative min-w-0">
-      <Search
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <Input
+    <Combobox<FoodPickerItem>
+      items={items}
+      open={open}
+      inputValue={query}
+      filter={null}
+      itemToStringLabel={(item) => item?.displayName ?? ""}
+      onOpenChange={setOpen}
+      onValueChange={(item) => {
+        if (item === null) return;
+        if ("type" in item) {
+          createCurrentFood();
+        } else {
+          selectFood(item);
+        }
+      }}
+      onInputValueChange={(nextQuery, { reason }) => {
+        if (reason === "item-press") return;
+        setQuery(nextQuery);
+        setCreateError(null);
+        onTextChange(nextQuery);
+      }}
+    >
+      <ComboboxInput
         id={id}
-        value={query}
-        role="combobox"
         aria-label={ariaLabel}
         aria-autocomplete="list"
-        aria-controls={listId}
-        aria-expanded={open}
-        aria-activedescendant={
-          open && optionCount > 0 ? `${listId}-${highlightedIndex}` : undefined
-        }
         placeholder={t(`${translationNamespace}:foodPicker.placeholder`)}
-        className={cn("pl-8", inputClassName)}
-        onFocus={() => setOpen(true)}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setCreateError(null);
-          setHighlightedIndex(0);
-          setOpen(true);
-          onTextChange(event.target.value);
-        }}
-        onKeyDown={onKeyDown}
-      />
+        showTrigger={false}
+        className={cn(
+          "relative [&>input]:h-full [&>input]:pl-8",
+          inputClassName,
+        )}
+      >
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+      </ComboboxInput>
       {open && currentQuery !== "" ? (
-        <div
-          id={listId}
-          role="listbox"
-          className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border bg-popover p-1 shadow-md"
-        >
+        <ComboboxContent aria-busy={isSearching || undefined}>
           {isSearching ? (
-            <div className="flex items-center gap-2 px-2 py-2 text-sm text-muted-foreground">
-              <LoaderCircle className="size-4 animate-spin" />
+            <div
+              role="status"
+              className="flex items-center gap-2 px-2 py-2 text-sm text-muted-foreground"
+            >
+              <LoaderCircle
+                aria-hidden="true"
+                className="size-4 animate-spin"
+              />
               {t(`${translationNamespace}:foodPicker.placeholder`)}
             </div>
           ) : null}
@@ -808,64 +815,55 @@ function FoodPicker({
               {t(`${translationNamespace}:foodPicker.noMatches`)}
             </div>
           ) : null}
-          {foods.map((food, index) => (
-            <Button
-              key={food.id}
-              id={`${listId}-${index}`}
-              type="button"
-              role="option"
-              aria-selected={highlightedIndex === index}
-              variant="ghost"
-              className={cn(
-                "h-auto w-full justify-between px-2 py-2 text-left",
-                highlightedIndex === index &&
-                  "bg-accent text-accent-foreground",
-              )}
-              onMouseDown={(event) => event.preventDefault()}
-              onMouseEnter={() => setHighlightedIndex(index)}
-              onClick={() => selectFood(food)}
-            >
-              <span>{food.displayName}</span>
-              <span className="text-xs text-muted-foreground">
-                {t(`${translationNamespace}:foodPicker.used`, {
-                  count: food.usageCount,
-                })}
-              </span>
-            </Button>
-          ))}
-          <Button
-            id={`${listId}-${foods.length}`}
-            type="button"
-            role="option"
-            aria-selected={highlightedIndex === foods.length}
-            variant="ghost"
-            className={cn(
-              "h-auto w-full justify-start px-2 py-2 text-left text-primary",
-              highlightedIndex === foods.length &&
-                "bg-accent text-accent-foreground",
-            )}
-            disabled={createFood.isPending}
-            onMouseDown={(event) => event.preventDefault()}
-            onMouseEnter={() => setHighlightedIndex(foods.length)}
-            onClick={createCurrentFood}
-          >
-            {createFood.isPending ? (
-              <LoaderCircle data-icon="inline-start" className="animate-spin" />
-            ) : (
-              <Plus data-icon="inline-start" />
-            )}
-            {t(`${translationNamespace}:foodPicker.create`, {
-              name: query.trim(),
-            })}
-          </Button>
-          {createError !== null ? (
-            <p role="alert" className="px-2 py-1 text-xs text-destructive">
-              {createError}
-            </p>
-          ) : null}
-        </div>
+          <ComboboxList className="max-h-64">
+            {(item: FoodPickerItem) => {
+              if ("type" in item) {
+                return (
+                  <ComboboxItem
+                    key={item.id}
+                    value={item}
+                    disabled={createFood.isPending}
+                    className="h-auto justify-start px-2 py-2 text-left text-primary"
+                  >
+                    {createFood.isPending ? (
+                      <LoaderCircle
+                        aria-hidden="true"
+                        className="animate-spin"
+                      />
+                    ) : (
+                      <Plus aria-hidden="true" />
+                    )}
+                    {t(`${translationNamespace}:foodPicker.create`, {
+                      name: item.displayName,
+                    })}
+                  </ComboboxItem>
+                );
+              }
+
+              return (
+                <ComboboxItem
+                  key={item.id}
+                  value={item}
+                  className="h-auto justify-between px-2 py-2 text-left"
+                >
+                  <span>{item.displayName}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {t(`${translationNamespace}:foodPicker.used`, {
+                      count: item.usageCount,
+                    })}
+                  </span>
+                </ComboboxItem>
+              );
+            }}
+          </ComboboxList>
+        </ComboboxContent>
       ) : null}
-    </div>
+      {createError !== null ? (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {createError}
+        </p>
+      ) : null}
+    </Combobox>
   );
 }
 
