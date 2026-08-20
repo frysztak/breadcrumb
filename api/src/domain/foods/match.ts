@@ -41,12 +41,20 @@ import { config } from "../../config.js";
 import * as schema from "../../db/schema/index.js";
 import { foodAliases, foods } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
-import { normalise } from "./normalise.js";
+import {
+  isUuidLikeFoodKey,
+  normalise,
+  normaliseCanonicalKey,
+  preservesFoodModifiers,
+} from "./normalise.js";
 
 // Tuned by the eval set (T13), not by vibes. Raise/lower with data.
 const TRIGRAM_ACCEPT_SIMILARITY = 0.85; // accept immediately above this
 const VECTOR_ACCEPT_SIMILARITY = 0.8; // cosine similarity
-const LLM_FLOOR_SIMILARITY = 0.35; // below this, candidates are not "close"
+// Keep weak one-word overlaps out of the LLM boundary. After canonical keys
+// retain modifiers, "papryka wędzona" vs "papryki ostrej" scores 0.375;
+// treating that as a candidate invites a wrong automatic match.
+const LLM_FLOOR_SIMILARITY = 0.4; // below this, candidates are not "close"
 const MAX_CANDIDATES = 5;
 
 export type MatchVia =
@@ -396,11 +404,16 @@ function mergeCandidates(a: Candidate[], b: Candidate[]): Candidate[] {
 const FoodDecisionSchema = z.discriminatedUnion("decision", [
   z.object({
     decision: z.literal("existing"),
-    foodId: z.string().uuid(),
+    // Candidate positions are an opaque boundary handle. Database UUIDs are
+    // intentionally never shown to the model or accepted from it.
+    candidateIndex: z.number().int().min(1),
   }),
   z.object({
     decision: z.literal("new_food"),
     displayName: z.string().min(1).max(120),
+    // UUIDs are rejected after parsing, rather than encoded as a regex in
+    // the provider schema: some OpenAI-compatible providers reject regex
+    // lookaheads in json_schema response formats.
     canonicalKey: z.string().min(1).max(120),
     // Required only when the recipe language is undetected (checked below).
     // Constrained to the same format config.ts enforces for language codes;
@@ -418,14 +431,14 @@ type FoodDecision = z.infer<typeof FoodDecisionSchema>;
 type NewFoodDecision = Extract<FoodDecision, { decision: "new_food" }>;
 
 /** Step 5 "existing": the model may only pick from the candidate list it was
- * shown — a hallucinated id is a wrong match by construction, so it is
- * rejected and the caller records unmatched ("an empty cell is recoverable").
+ * shown — an out-of-range position is a wrong match by construction, so it
+ * is rejected and the caller records unmatched ("an empty cell is recoverable").
  * Shared by the single-line and batched paths. */
 function applyExistingDecision(
   candidates: Candidate[],
-  foodId: string,
+  candidateIndex: number,
 ): MatchResult | null {
-  const picked = candidates.find((c) => c.food.id === foodId);
+  const picked = candidates[candidateIndex - 1];
   if (picked === undefined) return null;
   return mergedResult(picked.food.id, "llm");
 }
@@ -442,8 +455,15 @@ async function lazyCreateFood(
   const language = opts.recipeLanguage ?? decision.language;
   if (language === undefined) return null;
 
-  const canonicalKey = normalise(decision.canonicalKey, language);
-  if (canonicalKey === "") return null;
+  const canonicalKey = normaliseCanonicalKey(decision.canonicalKey, language);
+  if (
+    canonicalKey === "" ||
+    isUuidLikeFoodKey(decision.canonicalKey) ||
+    isUuidLikeFoodKey(canonicalKey) ||
+    !preservesFoodModifiers(decision.displayName, canonicalKey, language)
+  ) {
+    return null;
+  }
 
   const [created] = await tx
     .insert(foods)
@@ -470,11 +490,11 @@ async function lazyCreateFood(
   const [existing] = await tx
     .select({ id: foods.id })
     .from(foods)
-    .where(and(eq(foods.canonicalKey, canonicalKey), eq(foods.language, language)))
+    .where(
+      and(eq(foods.canonicalKey, canonicalKey), eq(foods.language, language)),
+    )
     .limit(1);
-  return existing === undefined
-    ? null
-    : mergedResult(existing.id, "llm");
+  return existing === undefined ? null : mergedResult(existing.id, "llm");
 }
 
 async function disambiguate(
@@ -487,7 +507,7 @@ async function disambiguate(
   const candidateLines = candidates
     .map(
       (c, i) =>
-        `${i + 1}. id=${c.food.id} display="${c.food.displayName}" language=${c.food.language}`,
+        `${i + 1}. display="${c.food.displayName}" language=${c.food.language}`,
     )
     .join("\n");
   const user =
@@ -518,7 +538,7 @@ async function disambiguate(
   }
 
   if (decision.decision === "existing") {
-    return applyExistingDecision(candidates, decision.foodId);
+    return applyExistingDecision(candidates, decision.candidateIndex);
   }
   return lazyCreateFood(tx, opts, decision);
 }
@@ -636,13 +656,11 @@ export async function matchFoodsBatched(
     (entry): entry is AmbiguousLine => "candidates" in entry,
   );
   const suggestions = phase1.filter(
-    (entry): entry is SuggestionLine => !("result" in entry) && !("candidates" in entry),
+    (entry): entry is SuggestionLine =>
+      !("result" in entry) && !("candidates" in entry),
   );
   if (ambiguous.length === 0 && suggestions.length === 0) return resolved;
-  return [
-    ...resolved,
-    ...(await resolveBatch(ambiguous, suggestions, opts)),
-  ];
+  return [...resolved, ...(await resolveBatch(ambiguous, suggestions, opts))];
 }
 
 interface AmbiguousLine {
@@ -702,7 +720,7 @@ async function resolveBatch(
         line.candidates
           .map(
             (c, j) =>
-              `  ${j + 1}. id=${c.food.id} display="${c.food.displayName}" language=${c.food.language}`,
+              `  ${j + 1}. display="${c.food.displayName}" language=${c.food.language}`,
           )
           .join("\n"),
     )
@@ -778,7 +796,7 @@ async function resolveBatch(
       decision === undefined || decision.decision === "suggest"
         ? null
         : decision.decision === "existing"
-          ? applyExistingDecision(line.candidates, decision.foodId)
+          ? applyExistingDecision(line.candidates, decision.candidateIndex)
           : await lazyCreateFood(opts.tx, opts, decision);
     const finalResult = result ?? unmatched("none");
     results.push({
@@ -786,12 +804,10 @@ async function resolveBatch(
       result: finalResult,
       // The near candidates stay available for the review screen exactly
       // when the line is still unmatched — whatever the LLM rejected (a
-      // hallucinated id, a skipped line, an uncreatable new food) remains a
+      // out-of-range position, a skipped line, an uncreatable new food) remains a
       // valid human suggestion.
       candidateFoodIds:
-        finalResult.foodId === null
-          ? suggestionFoodIds(line.candidates)
-          : null,
+        finalResult.foodId === null ? suggestionFoodIds(line.candidates) : null,
       candidateFoodNames: null,
     });
   }

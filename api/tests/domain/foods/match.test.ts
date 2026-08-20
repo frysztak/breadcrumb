@@ -10,7 +10,6 @@ import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "../../../src/db/schema/index.js";
 
-
 // breadcrumb-raz.20 acceptance, cascade side. Every branch gets a test; LLM
 // branches replay recorded fixtures (T13). Fixed UUIDs let the fixtures
 // reference candidate foods by id.
@@ -185,6 +184,19 @@ describe("step 3 — trigram", () => {
       via: "trigram",
     });
     expect(matchCounters.trigram).toBe(1);
+  });
+
+  it("does not treat a differently-modified food as an LLM candidate", async () => {
+    await seedFood(TOMATO, "papryka wedzona", "pl", "papryka wędzona");
+    const out = await matchFood(
+      opts({
+        rawFoodString: "papryki ostrej",
+        recipeLanguage: "pl",
+        embeddingsEnabled: false,
+        provider: new FailClosedProvider(),
+      }) as never,
+    );
+    expect(out).toEqual({ foodId: null, matchState: "unmatched", via: "none" });
   });
 });
 

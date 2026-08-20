@@ -10,7 +10,7 @@
         },
         {
           "role": "user",
-          "content": "Ingredient: \"twarożek\"\nRecipe context: sernik na zimno\nCandidate foods in the database:\n1. id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1 display=\"Twaróg\" language=pl"
+          "content": "Ingredient: \"twarożek\"\nRecipe context: sernik na zimno\nCandidate foods in the database:\n1. display=\"Twaróg\" language=pl"
         }
       ],
       "responseFormat": {
@@ -20,7 +20,7 @@
       }
     },
     "response": {
-      "content": "{\"decision\":\"existing\",\"foodId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\"}",
+      "content": "{\"decision\":\"existing\",\"candidateIndex\":1}",
       "model": "fixture-cheap",
       "promptTokens": 110,
       "completionTokens": 15

@@ -40,9 +40,9 @@ function chat(content: string): FixtureEntry {
   };
 }
 
-const existing = (line: number, foodId: string) => ({
+const existing = (line: number, candidateIndex: number) => ({
   line,
-  decision: { decision: "existing", foodId },
+  decision: { decision: "existing", candidateIndex },
 });
 
 class CaptureProvider implements AiProvider {
@@ -167,7 +167,7 @@ describe("batched food matching", () => {
           chat(
             JSON.stringify({
               decisions: [
-                existing(1, CREAM_CHEESE),
+                existing(1, 1),
                 {
                   line: 2,
                   decision: { decision: "suggest", names: ["turmeric"] },
@@ -199,7 +199,37 @@ describe("batched food matching", () => {
     });
   });
 
-  it("rejects a hallucinated id while retaining real candidates for review", async () => {
+  it("uses ordinal candidate handles instead of UUIDs in the model prompt", async () => {
+    await seedFood(CREAM_CHEESE, "cream cheese", "en", "cream cheese");
+    await seedFood(COTTAGE_CHEESE, "cottage cheese", "en", "cottage cheese");
+    const provider = new CaptureProvider({
+      content: JSON.stringify({
+        decisions: [existing(1, 1)],
+      }),
+      model: "fixture-cheap",
+      promptTokens: 10,
+      completionTokens: 10,
+    });
+    const [result] = await matchFoodsBatched(
+      [{ key: "line", rawFoodString: "cheese" }],
+      {
+        tx: db as never,
+        recipeLanguage: "en",
+        embeddingsEnabled: false,
+        provider,
+      },
+    );
+
+    expect(result?.result.foodId).toBe(CREAM_CHEESE);
+    const prompt = provider.calls[0]?.messages.find(
+      (message) => message.role === "user",
+    );
+    expect(prompt?.content).toContain('1. display="cream cheese"');
+    expect(prompt?.content).not.toContain(CREAM_CHEESE);
+    expect(prompt?.content).not.toContain(COTTAGE_CHEESE);
+  });
+
+  it("rejects a hallucinated candidate position while retaining real candidates for review", async () => {
     await seedFood(CREAM_CHEESE, "cream cheese", "en", "cream cheese");
     await seedFood(COTTAGE_CHEESE, "cottage cheese", "en", "cottage cheese");
     const [result] = await matchFoodsBatched(
@@ -209,7 +239,7 @@ describe("batched food matching", () => {
         recipeLanguage: "en",
         embeddingsEnabled: false,
         provider: new ReplayClient([
-          chat(JSON.stringify({ decisions: [existing(1, FLOUR)] })),
+          chat(JSON.stringify({ decisions: [existing(1, 99)] })),
         ]),
       },
     );
@@ -223,6 +253,46 @@ describe("batched food matching", () => {
     );
   });
 
+  it("rejects UUID-like canonical keys from new_food responses", async () => {
+    await seedFood(CREAM_CHEESE, "cream cheese", "en", "cream cheese");
+    await seedFood(COTTAGE_CHEESE, "cottage cheese", "en", "cottage cheese");
+    const malformed = JSON.stringify({
+      decisions: [
+        {
+          line: 1,
+          decision: {
+            decision: "new_food",
+            displayName: "papryka wędzona",
+            canonicalKey: "84dcf7d0-0b0a-4977-b727-1cbe2db4d74b",
+            language: "pl",
+          },
+        },
+      ],
+    });
+    const [result] = await matchFoodsBatched(
+      [{ key: "line", rawFoodString: "cheese" }],
+      {
+        tx: db as never,
+        recipeLanguage: "en",
+        embeddingsEnabled: false,
+        // callStructured makes one repair attempt; both responses are bad,
+        // so the line stays unmatched and no duplicate food is inserted.
+        provider: new ReplayClient([chat(malformed), chat(malformed)]),
+      },
+    );
+
+    expect(result?.result).toEqual({
+      foodId: null,
+      matchState: "unmatched",
+      via: "none",
+    });
+    const duplicates = await db
+      .select({ id: schema.foods.id })
+      .from(schema.foods)
+      .where(eq(schema.foods.displayName, "papryka wędzona"));
+    expect(duplicates).toEqual([]);
+  });
+
   it("persists matched, suggested, and parser-rejected lines then chains", async () => {
     await seedFood(CREAM_CHEESE, "cream cheese", "en", "cream cheese");
     await seedFood(COTTAGE_CHEESE, "cottage cheese", "en", "cottage cheese");
@@ -230,7 +300,7 @@ describe("batched food matching", () => {
     const provider = new CaptureProvider({
       content: JSON.stringify({
         decisions: [
-          existing(1, CREAM_CHEESE),
+          existing(1, 1),
           { line: 2, decision: { decision: "suggest", names: ["turmeric"] } },
         ],
       }),

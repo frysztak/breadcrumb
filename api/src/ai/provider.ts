@@ -51,6 +51,29 @@ export interface AiProvider {
 
 const EMBEDDING_DIMENSIONS = 1024; // T7.2: 1024-dim, BGE-M3 class
 
+function providerFailureMessage(response: unknown): string {
+  if (response !== null && typeof response === "object") {
+    const error = (response as { error?: unknown }).error;
+    if (error !== null && typeof error === "object") {
+      const message = (error as { message?: unknown }).message;
+      const code = (error as { code?: unknown }).code;
+      if (
+        typeof message === "string" &&
+        (typeof code === "string" || typeof code === "number")
+      ) {
+        return `LLM provider returned no completion choices (${String(code)}: ${message})`;
+      }
+      if (typeof message === "string") {
+        return `LLM provider returned no completion choices (${message})`;
+      }
+    }
+    if (typeof error === "string") {
+      return `LLM provider returned no completion choices (${error})`;
+    }
+  }
+  return "LLM provider returned no completion choices";
+}
+
 /** OpenAI-compatible implementation (OpenAI, Anthropic, OpenRouter, Ollama, vLLM). */
 export class OpenAIProvider implements AiProvider {
   constructor(private readonly client: OpenAI) {}
@@ -72,9 +95,18 @@ export class OpenAIProvider implements AiProvider {
         },
       }),
     });
-    const choice = completion.choices[0];
+    const choice = completion.choices?.[0];
+    if (choice === undefined) {
+      throw new Error(providerFailureMessage(completion));
+    }
+    const content = choice.message.content;
+    if (typeof content !== "string") {
+      throw new Error(
+        "LLM provider returned a completion without message content",
+      );
+    }
     return {
-      content: choice?.message.content ?? "",
+      content,
       model: completion.model,
       promptTokens: completion.usage?.prompt_tokens ?? null,
       completionTokens: completion.usage?.completion_tokens ?? null,

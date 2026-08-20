@@ -10,7 +10,7 @@
         },
         {
           "role": "user",
-          "content": "Ingredient: \"cheese\"\nRecipe context: pizza\nCandidate foods in the database:\n1. id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3 display=\"cream cheese\" language=en"
+          "content": "Ingredient: \"cheese\"\nRecipe context: pizza\nCandidate foods in the database:\n1. display=\"cream cheese\" language=en"
         }
       ],
       "responseFormat": {
@@ -20,7 +20,7 @@
       }
     },
     "response": {
-      "content": "{\"decision\":\"existing\",\"foodId\":\"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}",
+      "content": "{\"decision\":\"existing\",\"candidateIndex\":99}",
       "model": "fixture-cheap",
       "promptTokens": 100,
       "completionTokens": 10

@@ -30,10 +30,16 @@ import { foodNutrition, foods } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
 import { matchFoodDeterministic } from "../../domain/foods/match.js";
 import { mergeFood } from "../../domain/foods/merge.js";
-import { normalise } from "../../domain/foods/normalise.js";
+import {
+  isUuidLikeFoodKey,
+  normaliseCanonicalKey,
+  preservesFoodModifiers,
+} from "../../domain/foods/normalise.js";
 import { defineTask } from "../index.js";
 
 const CanonicalKeySchema = z.object({
+  // UUIDs are rejected after parsing; regex lookaheads in the provider schema
+  // are not supported consistently by OpenAI-compatible providers.
   canonicalKey: z.string().min(1).max(120),
 });
 
@@ -70,7 +76,8 @@ export async function canonicaliseFood(
 ): Promise<void> {
   // No cheap model -> the key stays provisional (data_state 'partial'). Not
   // an error: retrying cannot conjure a model into existence.
-  const modelConfigured = opts.modelConfigured ?? config.MODEL_CHEAP !== undefined;
+  const modelConfigured =
+    opts.modelConfigured ?? config.MODEL_CHEAP !== undefined;
   if (!modelConfigured) return;
 
   const [food] = await db
@@ -111,14 +118,22 @@ export async function canonicaliseFood(
       userId: opts.userId,
       jobId: opts.jobId,
     });
-    key = normalise(decision.canonicalKey, food.language);
+    key = normaliseCanonicalKey(decision.canonicalKey, food.language);
   } catch (err) {
     // The model could not produce a usable key (permanent validation
     // failure): stay 'partial', complete the job — a wrong key is worse.
     if (err instanceof AppError && err.appCode === "VALIDATION") return;
     throw err; // transient (network/429/budget) -> graphile-worker retries
   }
-  if (key === "") return; // model produced no usable key: stays 'partial'
+  if (
+    key === "" ||
+    isUuidLikeFoodKey(key) ||
+    !preservesFoodModifiers(food.displayName, key, food.language)
+  ) {
+    // A UUID or a broader key would corrupt matching; leave the provisional
+    // row untouched and let the human-visible partial state surface it.
+    return;
+  }
   if (key === food.canonicalKey) {
     // LLM confirmed the provisional key IS the canonical form — the key is
     // no longer provisional.
@@ -156,7 +171,9 @@ export async function canonicaliseFood(
     .set({
       canonicalKey: key,
       dataState:
-        hasNutrition === undefined ? clearDataState(food.dataState) : food.dataState,
+        hasNutrition === undefined
+          ? clearDataState(food.dataState)
+          : food.dataState,
     })
     .where(eq(foods.id, food.id));
 }
@@ -165,10 +182,9 @@ export async function canonicaliseFood(
  * (no nutrition rows exist yet); once the key is canonical, drop to
  * 'missing' — the state that awaits enrichment. With nutrition rows the
  * state is the nutrition's business, not ours. */
-function clearDataState(dataState: (typeof foods.$inferSelect)["dataState"]):
-  | "partial"
-  | "missing"
-  | "complete" {
+function clearDataState(
+  dataState: (typeof foods.$inferSelect)["dataState"],
+): "partial" | "missing" | "complete" {
   return dataState === "partial" ? "missing" : dataState;
 }
 

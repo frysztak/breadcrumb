@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { normalise } from "../../../src/domain/foods/normalise.js";
+import {
+  normalise,
+  normaliseCanonicalKey,
+  preservesFoodModifiers,
+} from "../../../src/domain/foods/normalise.js";
 
 describe("food-name normalization", () => {
   it("folds text and strips only language-specific preparation words", () => {
@@ -19,5 +23,19 @@ describe("food-name normalization", () => {
         expected,
       );
     }
+  });
+
+  it("keeps identity-changing modifiers in canonical keys", () => {
+    expect(normaliseCanonicalKey("Papryka wędzona")).toBe("papryka wedzona");
+    expect(normaliseCanonicalKey("chopped tomatoes", "en")).toBe("tomatoes");
+    expect(normaliseCanonicalKey("Papryki ostrej")).toBe("papryki ostrej");
+    expect(normaliseCanonicalKey("Papryki słodkiej")).toBe("papryki slodkiej");
+    expect(preservesFoodModifiers("papryka wędzona", "papryka", "pl")).toBe(
+      false,
+    );
+    expect(
+      preservesFoodModifiers("papryka wędzona", "papryka wędzona", "pl"),
+    ).toBe(true);
+    expect(preservesFoodModifiers("twarożek", "twaróg", "pl")).toBe(true);
   });
 });

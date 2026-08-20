@@ -10,7 +10,7 @@
         },
         {
           "role": "user",
-          "content": "Ingredient: \"cheese\"\nRecipe context: New York Cheesecake\nCandidate foods in the database:\n1. id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4 display=\"cottage cheese\" language=en\n2. id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3 display=\"cream cheese\" language=en"
+          "content": "Ingredient: \"cheese\"\nRecipe context: New York Cheesecake\nCandidate foods in the database:\n1. display=\"cottage cheese\" language=en\n2. display=\"cream cheese\" language=en"
         }
       ],
       "responseFormat": {
@@ -20,7 +20,7 @@
       }
     },
     "response": {
-      "content": "{\"decision\":\"existing\",\"foodId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3\"}",
+      "content": "{\"decision\":\"existing\",\"candidateIndex\":1}",
       "model": "fixture-cheap",
       "promptTokens": 120,
       "completionTokens": 20

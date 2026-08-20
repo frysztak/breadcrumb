@@ -196,6 +196,37 @@ describe("food_canonicalise", () => {
     });
   });
 
+  it("does not broaden a multi-word food when the model drops its modifier", async () => {
+    const food = await makePartialFood({
+      canonicalKey: "papryka wędzona",
+      displayName: "papryka wędzona",
+    });
+    await canonicaliseFood(food.id, {
+      modelConfigured: true,
+      provider: new ReplayClient([keyResponse("papryka")]),
+    });
+    expect(await foodById(food.id)).toMatchObject({
+      canonicalKey: "papryka wędzona",
+      dataState: "partial",
+    });
+  });
+
+  it("rejects a UUID-like canonical key without changing the food", async () => {
+    const food = await makePartialFood({
+      canonicalKey: "papryka wędzona",
+      displayName: "papryka wędzona",
+    });
+    const uuidKey = "84dcf7d0-0b0a-4977-b727-1cbe2db4d74b";
+    await canonicaliseFood(food.id, {
+      modelConfigured: true,
+      provider: new ReplayClient([keyResponse(uuidKey), keyResponse(uuidKey)]),
+    });
+    expect(await foodById(food.id)).toMatchObject({
+      canonicalKey: "papryka wędzona",
+      dataState: "partial",
+    });
+  });
+
   it("validation failure twice: stays 'partial', job completes without throwing", async () => {
     const food = await makePartialFood();
     await canonicaliseFood(food.id, {
