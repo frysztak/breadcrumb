@@ -4,14 +4,13 @@
  * produce the sources row, and chain to structure. Registered in
  * jobs/tasks/index.ts — the stub loop in imports.ts skips "fetch".
  *
- *   jsonld_clean  -> the raw node maps deterministically: NO LLM call. The
- *                    mapped draft is persisted (sources.mapped_data) and
- *                    the structure step is skipped entirely.
- *   jsonld_ragged -> raw node persisted (sources.structured_data); the
- *                    structure step uses the blob as its LLM input. Only
- *                    when the node carries recipe body — a recipe node
- *                    without ingredients AND instructions falls through to
- *                    reader_text (the content lives in unmarked HTML).
+ *   jsonld_clean  -> the node maps deterministically for provenance and
+ *                    image discovery, but structure still sends the raw node
+ *                    to the LLM with reader text when available.
+ *   jsonld_ragged -> raw node and any extracted reader text are persisted;
+ *                    structure sends both to the LLM. Only when the node
+ *                    carries no recipe body does the page fall through to
+ *                    reader_text.
  *   reader_text   -> readability text persisted (sources.reader_text); sparse
  *                    structured metadata is retained and scoped DOM lists
  *                    missed by Readability are appended for the LLM.
@@ -120,13 +119,17 @@ async function runWebFetch(
   // for recovering unmarked recipe lists from the original document.
   const { document } = parseHTML(page.html);
   const structured = extractRecipeNode(document);
+  const reader = extractReaderTextFromDocument(document, {
+    recipeRoot: structured?.root,
+  });
+  const sha256 = sha256Hex(page.html);
 
   if (structured !== null) {
     const mapped = mapRecipeNode(structured.node);
-    const sha256 = sha256Hex(page.html);
     if (mapped !== null) {
-      // jsonld_clean: zero LLM calls. Download images BEFORE the tx (blob
-      // store + network), then persist everything atomically.
+      // Download images BEFORE the tx (blob store + network), then persist
+      // everything atomically. The mapped draft remains useful for image
+      // discovery and provenance; structure also receives the raw node.
       const images = await downloadPageImages(mapped, allowPrivateNetwork);
       await db.transaction(async (tx) => {
         const [source] = await tx
@@ -137,6 +140,7 @@ async function runWebFetch(
             url: page.finalUrl,
             structuredData: structured.node as object,
             mappedData: mapped,
+            readerText: reader?.textContent ?? null,
             contentSha256: sha256,
           })
           .returning({ id: sources.id });
@@ -165,7 +169,7 @@ async function runWebFetch(
     }
 
     // jsonld_ragged: present but not cleanly mappable — the structure step
-    // hands the raw blob to the LLM (far smaller than reader text). Only
+    // hands both the raw blob and any extracted reader text to the LLM. Only
     // when the node actually carries recipe body: a recipe node with NEITHER
     // ingredients NOR instructions (some themes mark up only name/date;
     // jadlonomia-style) is not usable LLM input — the structure step would
@@ -179,7 +183,8 @@ async function runWebFetch(
           importJobId: jobId,
           url: page.finalUrl,
           structuredData: structured.node as object,
-          contentSha256: sha256Hex(page.html),
+          readerText: reader?.textContent ?? null,
+          contentSha256: sha256,
         });
         await tx
           .update(importJobs)
@@ -199,9 +204,6 @@ async function runWebFetch(
   // Readability fallback on the ALREADY-PARSED document (one parseHTML per
   // page). A sparse microdata root scopes the DOM recovery pass; Readability
   // itself receives a clone because parse() mutates its input document.
-  const reader = extractReaderTextFromDocument(document, {
-    recipeRoot: structured?.root,
-  });
   if (reader === null) {
     throw new PermanentError(
       "the page does not contain a recognisable recipe",
@@ -215,7 +217,7 @@ async function runWebFetch(
       url: page.finalUrl,
       readerText: reader.textContent,
       structuredData: structured === null ? null : (structured.node as object),
-      contentSha256: sha256Hex(page.html),
+      contentSha256: sha256,
     });
     await tx
       .update(importJobs)

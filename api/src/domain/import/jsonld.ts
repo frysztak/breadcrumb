@@ -15,13 +15,15 @@
  *
  * The RAW node is what the fetch step persists to sources.structured_data —
  * kept so re-extraction after a prompt change needs no re-fetch, and it is
- * the eval corpus's input (T4 note, T13).
+ * the eval corpus's input (T4 note, T13). The mapped draft is retained for
+ * image discovery, provenance, and compatibility with older source rows.
  *
  * The mapper (mapRecipeNode) handles the shapes the JSON-LD Recipe type
  * actually emits in the wild (string / HowToStep-object / HowToSection
  * instructions, string or range yields, inLanguage, image as string/array/
  * ImageObject). Anything it cannot map is "ragged" — the fetch step chains
- * the raw blob to the LLM structure step instead of crashing.
+ * the raw blob to the LLM structure step instead of crashing. Even a clean map
+ * is sent to that step now, so page text can fill omissions in the markup.
  */
 
 // linkedom's Document/Element implement the DOM lib types (the default lib
@@ -58,8 +60,9 @@ export interface StructuredData {
 }
 
 /** The extraction outcome classes the eval harness attributes on the job
- * (2dn.2 step 3): clean (deterministic map, NO LLM), ragged (raw blob is
- * the LLM input), reader_text (readability text is the LLM input). */
+ * (2dn.2 step 3): clean/ragged describe the structured-data shape retained
+ * for provenance; structured sources are sent to the LLM, with reader_text
+ * included when available. reader_text is the no-structured-data path. */
 export type FetchClassification =
   "jsonld_clean" | "jsonld_ragged" | "reader_text";
 
@@ -258,7 +261,9 @@ export function parseLenientJson(raw: string): unknown {
 // ---------------------------------------------------------------------------
 
 /**
- * Maps a raw recipe node to the draft — the jsonld_clean path (zero LLM).
+ * Maps a raw recipe node to a draft for the jsonld_clean classification.
+ * The result is retained alongside the raw node, but the structure step still
+ * sends structured sources through the LLM so page text can complete them.
  * Returns null when the node is "ragged" in a way the mapper cannot handle
  * (missing name, <2 ingredients, no steps, or instructions in an
  * unrecognised shape). The fetch step then chains the RAW blob to the LLM

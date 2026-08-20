@@ -8,6 +8,7 @@ export function structureSystemPrompt(): string {
     "Rules:",
     "- Preserve the source language; do not translate.",
     "- Set language to the source language's ISO 639-1 code.",
+    "- When structured recipe data and page text are both provided, use the page text to fill or correct incomplete structured fields. Do not invent details absent from both sources.",
     "- Copy every ingredient line VERBATIM into ingredients[].rawText: no normalisation, unit conversion, splitting, merging, or reordering.",
     "- Copy each ingredient group heading into section on EVERY ingredient line under it; repeat the same heading for the whole contiguous run. Lines before any heading use null. Do not emit a heading as an ingredient line, invent headings, translate headings, or add a trailing colon.",
     "- Copy the servings/yield wording exactly when the source states it, including ranges and units; do not invent servings, and use null when absent.",

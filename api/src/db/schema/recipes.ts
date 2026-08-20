@@ -240,7 +240,8 @@ export const sources = pgTable(
     // the eval corpus's input (T4 note, T13).
     structuredData: jsonb("structured_data"),
     // The deterministically mapped draft for the jsonld_clean path (2dn.2):
-    // the structure step is SKIPPED entirely when this is present (T6).
+    // retained for image discovery, provenance, and older source rows; raw
+    // structured data still goes through the structure LLM.
     mappedData: jsonb("mapped_data"),
     contentSha256: text("content_sha256"),
     capturedAt: timestamp("captured_at", { withTimezone: true })

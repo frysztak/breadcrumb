@@ -78,7 +78,7 @@ beforeAll(async () => {
 }, 180_000);
 
 describe("imports.structure", () => {
-  it("skips the model for a clean JSON-LD map, creates the draft, links its source, and follows translate=false", async () => {
+  it("keeps mapped-only legacy sources working, links their draft, and follows translate=false", async () => {
     const { row: importJob } = await job();
     const originalImage = crypto.randomUUID();
     await db.insert(schema.blobs).values({
@@ -159,6 +159,72 @@ describe("imports.structure", () => {
     expect(step.map((item) => item.section)).toEqual([null, null]);
     expect(image).toHaveLength(1);
     expect(recipe!.mainImageId).toBe(image[0]!.id);
+  });
+
+  it("uses page text to complete clean structured data through the LLM", async () => {
+    const { row: importJob } = await job({ extractionPath: "jsonld_clean" });
+    await source(importJob.id, {
+      structuredData: {
+        "@type": "Recipe",
+        name: "Bigos",
+        recipeIngredient: ["kapusta", "kiełbasa"],
+        recipeInstructions: "Duś.",
+      },
+      mappedData: {
+        title: "Bigos",
+        language: "pl",
+        servings: null,
+        notes: null,
+        ingredients: ["kapusta", "kiełbasa"],
+        steps: ["Duś."],
+      },
+      readerText:
+        "Bigos\n\n## Składniki\n\n- 500 g kapusty\n- 300 g kiełbasy\n\n## Przygotowanie\n1. Duś.",
+    });
+    const recording = new RecordingClient(
+      new ReplayClient([
+        chat(
+          JSON.stringify({
+            title: "Bigos",
+            language: "pl",
+            servings: null,
+            notes: null,
+            ingredients: [
+              { rawText: "500 g kapusty", section: "Składniki" },
+              { rawText: "300 g kiełbasy", section: "Składniki" },
+            ],
+            steps: [{ text: "Duś.", section: "Przygotowanie" }],
+          }),
+        ),
+      ]),
+    );
+
+    await structureImport(importJob.id, { provider: recording });
+
+    const first = recording.entries[0];
+    expect(first?.kind).toBe("chat");
+    if (first?.kind !== "chat") throw new Error("expected a chat request");
+    const userMessage = first.request.messages[1]?.content;
+    expect(userMessage).toEqual(expect.any(String));
+    expect(userMessage).toContain("Structured recipe data");
+    expect(userMessage).toContain('"recipeIngredient":["kapusta","kiełbasa"]');
+    expect(userMessage).toContain("Page text:");
+    expect(userMessage).toContain("500 g kapusty");
+
+    const [savedJob] = await db
+      .select({ recipeId: schema.importJobs.recipeId })
+      .from(schema.importJobs)
+      .where(eq(schema.importJobs.id, importJob.id));
+    const recipeId = savedJob!.recipeId!;
+    const ingredients = await db
+      .select({ rawText: schema.ingredientLines.rawText })
+      .from(schema.ingredientLines)
+      .where(eq(schema.ingredientLines.recipeId, recipeId))
+      .orderBy(schema.ingredientLines.position);
+    expect(ingredients.map((line) => line.rawText)).toEqual([
+      "500 g kapusty",
+      "300 g kiełbasy",
+    ]);
   });
 
   it("sends sparse structured metadata together with recovered reader text", async () => {

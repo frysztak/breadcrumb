@@ -130,6 +130,37 @@ beforeAll(async () => {
         request: { model: "fixture-extraction", messages: [] },
         response: {
           content: JSON.stringify({
+            title: "Bigos staropolski",
+            language: "pl",
+            servings: "4 servings",
+            notes: "Klasyczny polski bigos.",
+            ingredients: [
+              { rawText: "500 g kapusty kiszonej", section: null },
+              { rawText: "300 g kiełbasy", section: null },
+              { rawText: "1 cebula", section: null },
+            ],
+            steps: [
+              { text: "Poszatkuj kapustę.", section: "Przygotowanie" },
+              {
+                text: "Podsmaż kiełbasę i cebulę.",
+                section: "Przygotowanie",
+              },
+              {
+                text: "Duś wszystko razem 2 godziny.",
+                section: "Duszenie",
+              },
+            ],
+          }),
+          model: "fixture-extraction",
+          promptTokens: 1,
+          completionTokens: 1,
+        },
+      },
+      {
+        kind: "chat",
+        request: { model: "fixture-extraction", messages: [] },
+        response: {
+          content: JSON.stringify({
             lines: [
               {
                 quantityMin: 500,
@@ -207,11 +238,9 @@ beforeAll(async () => {
         "@type": "Recipe",
         name: "Bigos staropolski",
         recipeYield: "4 servings",
-        recipeIngredient: [
-          "500 g kapusty kiszonej",
-          "300 g kiełbasy",
-          "1 cebula",
-        ],
+        // Structured markup is incomplete; the visible page text below has
+        // the quantities the structure model must recover.
+        recipeIngredient: ["kapusta kiszona", "kiełbasa", "cebula"],
         recipeInstructions: [
           {
             "@type": "HowToSection",
@@ -241,9 +270,24 @@ beforeAll(async () => {
         ],
       };
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      response.end(
-        `<script type="application/ld+json">${JSON.stringify(recipe)}</script>`,
-      );
+      response.end(`
+        <script type="application/ld+json">${JSON.stringify(recipe)}</script>
+        <article>
+          <h1>Bigos staropolski</h1>
+          <h2>Składniki</h2>
+          <ul>
+            <li>500 g kapusty kiszonej</li>
+            <li>300 g kiełbasy</li>
+            <li>1 cebula</li>
+          </ul>
+          <h2>Przygotowanie</h2>
+          <ol>
+            <li>Poszatkuj kapustę.</li>
+            <li>Podsmaż kiełbasę i cebulę.</li>
+            <li>Duś wszystko razem 2 godziny.</li>
+          </ol>
+        </article>
+      `);
       return;
     }
     if (request.url === "/one.jpg" || request.url === "/two.jpg") {
@@ -309,14 +353,14 @@ describe("imports.fetch worker acceptance", () => {
     expect(source).toMatchObject({
       kind: "web",
       url: `${baseUrl}/wp-final`,
-      readerText: null,
+      readerText: expect.stringContaining("500 g kapusty kiszonej"),
       mappedData: expect.objectContaining({
         title: "Bigos staropolski",
         language: "pl",
         ingredients: [
-          { rawText: "500 g kapusty kiszonej", section: null },
-          { rawText: "300 g kiełbasy", section: null },
-          { rawText: "1 cebula", section: null },
+          { rawText: "kapusta kiszona", section: null },
+          { rawText: "kiełbasa", section: null },
+          { rawText: "cebula", section: null },
         ],
         steps: [
           { text: "Poszatkuj kapustę.", section: "Przygotowanie" },
@@ -334,11 +378,23 @@ describe("imports.fetch worker acceptance", () => {
     expect(source.contentSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(source.structuredData).toMatchObject({ name: "Bigos staropolski" });
 
-    const savedSteps = await db
-      .select({ text: schema.steps.text, section: schema.steps.section })
-      .from(schema.steps)
-      .where(eq(schema.steps.recipeId, source.recipeId!))
-      .orderBy(schema.steps.position);
+    const [savedIngredients, savedSteps] = await Promise.all([
+      db
+        .select({ rawText: schema.ingredientLines.rawText })
+        .from(schema.ingredientLines)
+        .where(eq(schema.ingredientLines.recipeId, source.recipeId!))
+        .orderBy(schema.ingredientLines.position),
+      db
+        .select({ text: schema.steps.text, section: schema.steps.section })
+        .from(schema.steps)
+        .where(eq(schema.steps.recipeId, source.recipeId!))
+        .orderBy(schema.steps.position),
+    ]);
+    expect(savedIngredients.map((line) => line.rawText)).toEqual([
+      "500 g kapusty kiszonej",
+      "300 g kiełbasy",
+      "1 cebula",
+    ]);
     expect(savedSteps).toEqual([
       { text: "Poszatkuj kapustę.", section: "Przygotowanie" },
       {

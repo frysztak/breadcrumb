@@ -1,9 +1,9 @@
 /**
  * imports.structure (breadcrumb-2dn.4, T6/T7.1): turn a fetched source into
- * the first durable recipe draft. The deterministic JSON-LD map is already a
- * RecipeDraft-equivalent, so it bypasses the model completely; ragged JSON-LD
- * uses its compact raw object, and reader paths use semantic text plus any
- * sparse structured metadata retained by fetch.
+ * the first durable recipe draft. Fetched structured data is sent to the
+ * model together with reader text when available, because schema markup can
+ * be complete-looking while omitting quantities or other recipe details.
+ * Legacy mapped-only sources still use their deterministic draft.
  */
 
 import { asc, eq } from "drizzle-orm";
@@ -92,26 +92,30 @@ async function draftFor(
   source: typeof sources.$inferSelect | undefined,
   provider: AiProvider | undefined,
 ): Promise<RecipeDraft> {
-  // `mappedData` is written only by the deterministic fetch mapper. It is
-  // intentionally the signal rather than `extractionPath`: old queued jobs
-  // still skip the model correctly after a deploy that added the path column.
-  if (source?.mappedData !== null && source?.mappedData !== undefined) {
+  // A mapped-only source predates the raw structured-data handoff. Keep it
+  // readable for retries/re-extraction, but never let mappedData short-circuit
+  // a source that also has raw structured data: the latter must reach the LLM.
+  if (
+    (source?.structuredData === null || source?.structuredData === undefined) &&
+    source?.mappedData !== null &&
+    source?.mappedData !== undefined
+  ) {
     const mapped = draftFromMappedData(source.mappedData);
     if (mapped === null) throw noRecipe();
     return mapped;
   }
 
+  const readerText = source?.readerText ?? job.readerText;
   let user: string;
-  if (job.extractionPath === "jsonld_ragged") {
-    if (
-      source?.structuredData === null ||
-      source?.structuredData === undefined
-    ) {
-      throw noRecipe();
-    }
-    user = `Raw JSON-LD recipe data:\n${JSON.stringify(source.structuredData)}`;
+  if (source?.structuredData !== null && source?.structuredData !== undefined) {
+    const readerContext =
+      readerText === null ||
+      readerText === undefined ||
+      readerText.trim() === ""
+        ? ""
+        : `\n\nPage text:\n${truncateReaderText(readerText)}`;
+    user = `Structured recipe data (may be incomplete):\n${JSON.stringify(source.structuredData)}${readerContext}`;
   } else {
-    const readerText = source?.readerText ?? job.readerText;
     if (
       readerText === null ||
       readerText === undefined ||
@@ -119,11 +123,7 @@ async function draftFor(
     ) {
       throw noRecipe();
     }
-    const structuredContext =
-      source?.structuredData === null || source?.structuredData === undefined
-        ? ""
-        : `Structured recipe metadata (may be incomplete):\n${JSON.stringify(source.structuredData)}\n\n`;
-    user = `${structuredContext}Reader text:\n${truncateReaderText(readerText)}`;
+    user = `Reader text:\n${truncateReaderText(readerText)}`;
   }
 
   try {
