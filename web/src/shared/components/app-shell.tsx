@@ -30,6 +30,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
 } from "@/shared/components/ui/sidebar";
+import { PageActionsProvider } from "@/shared/components/page-actions";
 import { TopBar } from "@/shared/components/top-bar";
 import { Wordmark } from "@/shared/components/logo";
 import { OfflineBanner } from "@/features/pwa/offline-banner";
@@ -186,15 +187,23 @@ export function AppShell() {
     <SidebarProvider className="h-svh">
       <SidebarNav />
       <SidebarInset>
-        <TopBar />
-        {/* Honest offline notice (2dn.15): the precached shell renders, but
+        <PageActionsProvider>
+          <TopBar />
+          {/* Honest offline notice (2dn.15): the precached shell renders, but
             recipe data is online-only in Phase 1 — say so. */}
-        <OfflineBanner />
-        {/* SidebarInset already renders <main> — a second <main> would be
+          <OfflineBanner />
+          {/* SidebarInset already renders <main> — a second <main> would be
             duplicate landmarks for screen readers. */}
-        <div className="flex-1 overflow-y-auto">
-          <Outlet />
-        </div>
+          {/* A flex column, not a block scroller: a route that wants to
+            fill the viewport (the recipe detail surface) can then say
+            flex-1 instead of h-full, which would resolve against a parent
+            whose computed height is auto and silently fall back to content
+            size. Routes that do not opt in size to their content exactly as
+            before and scroll here. */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <Outlet />
+          </div>
+        </PageActionsProvider>
       </SidebarInset>
     </SidebarProvider>
   );

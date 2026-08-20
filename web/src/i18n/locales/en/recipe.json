@@ -92,8 +92,6 @@
     "source": "Original",
     "quantitiesAsWritten": "Quantities are stored as written. No scaling in Phase 1.",
     "none": "None yet.",
-    "checkIngredient": "Check {name}",
-    "checkStep": "Check step {count}",
     "unmatched": "Unmatched",
     "noSource": "No source is available for this recipe.",
     "openSource": "Open original page",
@@ -106,7 +104,9 @@
       "description": "This permanently deletes “{title}”. There is no undo.",
       "cancel": "Keep it",
       "confirm": "Delete recipe"
-    }
+    },
+    "more": "More actions",
+    "goToStep": "Go to step {count}"
   },
   "editor": {
     "title": "Edit recipe",

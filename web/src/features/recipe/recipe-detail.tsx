@@ -5,6 +5,7 @@ import {
   ExternalLink,
   Image,
   LoaderCircle,
+  MoreHorizontal,
   Pencil,
   Printer,
   Trash2,
@@ -23,6 +24,15 @@ import {
 } from "@/shared/components/ui/alert-dialog";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu";
+import { PageActions } from "@/shared/components/page-actions";
+import { Switch } from "@/shared/components/ui/switch";
+import { Tag, tagColor } from "@/shared/components/ui/tag";
 import {
   Tabs,
   TabsContent,
@@ -48,12 +58,10 @@ export function RecipeDetail({
   onDelete: () => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
-  const [checkedIngredients, setCheckedIngredients] = React.useState<
-    Set<string>
-  >(() => new Set());
-  const [checkedSteps, setCheckedSteps] = React.useState<Set<string>>(
-    () => new Set(),
-  );
+  // The method is a cursor, not a checklist: the DS StepList takes a single
+  // `active` index and derives everything before it as done (screen 5a:
+  // active 1, done [0]). Clicking a step moves the cursor there.
+  const [currentStep, setCurrentStep] = React.useState(0);
   const [selectedImageId, setSelectedImageId] = React.useState<string | null>(
     recipe.mainImageId,
   );
@@ -67,10 +75,6 @@ export function RecipeDetail({
   const unitNames = new Map(units.map((unit) => [unit.code, unit.displayName]));
   const byline = recipe.importedByDisplayName ?? recipe.authorDisplayName;
 
-  const toggleIngredient = (id: string) =>
-    setCheckedIngredients((current) => toggleSet(current, id));
-  const toggleStep = (id: string) =>
-    setCheckedSteps((current) => toggleSet(current, id));
   const archive = async () => {
     if (isArchiving) return;
     setIsArchiving(true);
@@ -94,206 +98,238 @@ export function RecipeDetail({
     }
   };
 
-  const ingredients = (
-    <IngredientList
-      recipe={recipe}
-      unitNames={unitNames}
-      checked={checkedIngredients}
-      onToggle={toggleIngredient}
-    />
-  );
+  const ingredients = <IngredientList recipe={recipe} unitNames={unitNames} />;
   const steps = (
-    <StepList recipe={recipe} checked={checkedSteps} onToggle={toggleStep} />
+    <StepList recipe={recipe} current={currentStep} onSelect={setCurrentStep} />
   );
   const notes = <Notes notes={recipe.notes} />;
   const source = <SourceAttribution source={recipe.sources[0]} />;
 
   return (
-    <article className="recipe-print-root mx-auto max-w-(--content-max) px-4 pt-6 pb-10 md:px-6 md:pt-8">
-      <div
-        data-print-chrome
-        className="mb-4 flex flex-wrap items-center justify-end gap-2"
-      >
-        <Button type="button" variant="secondary" size="sm" onClick={onEdit}>
+    /* Screen 5a is a fixed-height surface: the page itself never scrolls,
+       the two columns do. Only from md up — the phone layout (5c) is a
+       normal scrolling document with tabs. */
+    <article className="recipe-print-root flex flex-col md:min-h-0 md:flex-1 md:overflow-hidden">
+      <PageActions>
+        <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
           <Pencil data-icon="inline-start" />
           {t("recipe:detail.edit")}
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={isArchiving}
-          onClick={() => void archive()}
-        >
-          {isArchiving ? (
-            <LoaderCircle data-icon="inline-start" className="animate-spin" />
-          ) : (
-            <Archive data-icon="inline-start" />
-          )}
-          {t(
-            recipe.archivedAt === null
-              ? "recipe:detail.archive"
-              : "recipe:detail.unarchive",
-          )}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => window.print()}
-        >
-          <Printer data-icon="inline-start" />
-          {t("recipe:detail.print")}
-        </Button>
-        {canDelete ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setDeleteOpen(true)}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t("recipe:detail.more")}
+              >
+                <MoreHorizontal />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              disabled={isArchiving}
+              onClick={() => void archive()}
+            >
+              {isArchiving ? (
+                <LoaderCircle className="animate-spin" />
+              ) : (
+                <Archive />
+              )}
+              {t(
+                recipe.archivedAt === null
+                  ? "recipe:detail.archive"
+                  : "recipe:detail.unarchive",
+              )}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => window.print()}>
+              <Printer />
+              {t("recipe:detail.print")}
+            </DropdownMenuItem>
+            {canDelete ? (
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 />
+                {t("recipe:detail.delete")}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </PageActions>
+
+      {/* The gallery strip rides ON the hero rather than stacking above the
+          header. 5a has no strip at all, and in the flow it cost ~88px of
+          column height on any recipe with more than one photo — height the
+          hero was already paying for. */}
+      <div className="relative flex-none">
+        <Hero image={primaryImage} title={recipe.title} />
+        {recipe.images.length > 1 ? (
+          <div
+            data-print-chrome
+            className="absolute inset-x-0 bottom-2 flex gap-2 overflow-x-auto px-4 md:px-8"
           >
-            <Trash2 data-icon="inline-start" />
-            {t("recipe:detail.delete")}
-          </Button>
+            {recipe.images.map((image, index) => (
+              <Button
+                key={image.id}
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                className={`h-12 w-16 shrink-0 overflow-hidden rounded-md border p-0 shadow-[var(--shadow-md)] ${
+                  image.id === primaryImage?.id
+                    ? "border-primary"
+                    : "border-(--border-strong)"
+                }`}
+                aria-label={t("recipe:detail.galleryImage", {
+                  count: index + 1,
+                })}
+                aria-pressed={image.id === primaryImage?.id}
+                onClick={() => setSelectedImageId(image.id)}
+              >
+                <img
+                  src={image.thumbUrl ?? image.url}
+                  alt=""
+                  className="size-full object-cover"
+                />
+              </Button>
+            ))}
+          </div>
         ) : null}
       </div>
 
-      <Hero image={primaryImage} title={recipe.title} />
-      {recipe.images.length > 1 ? (
-        <div data-print-chrome className="mt-3 flex gap-2 overflow-x-auto pb-1">
-          {recipe.images.map((image, index) => (
-            <Button
-              key={image.id}
-              type="button"
-              variant="ghost"
-              size="icon-lg"
-              className="h-16 w-20 shrink-0 overflow-hidden rounded-lg border p-0"
-              aria-label={t("recipe:detail.galleryImage", { count: index + 1 })}
-              onClick={() => setSelectedImageId(image.id)}
-            >
-              <img
-                src={image.thumbUrl ?? image.url}
-                alt=""
-                className="size-full object-cover"
-              />
-            </Button>
-          ))}
-        </div>
-      ) : null}
-
-      <header className="mt-6 flex flex-col gap-4 border-b pb-6 md:flex-row md:items-end md:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-display text-4xl font-medium tracking-tight text-foreground">
-              {recipe.title}
-            </h1>
-            {recipe.state === "draft" ? (
-              <Badge variant="secondary">{t("recipe:detail.draft")}</Badge>
-            ) : null}
-            {recipe.archivedAt !== null ? (
-              <Badge variant="outline">{t("recipe:detail.archived")}</Badge>
-            ) : null}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-            <span>
-              {t("recipe:detail.servings", { count: recipe.servings ?? "—" })}
-            </span>
-            <span aria-hidden="true">{"·"}</span>
-            <span>
-              {t("recipe:detail.ingredientCount", {
-                count: recipe.ingredientLines.length,
-              })}
-            </span>
-            {recipe.sources[0]?.url ? (
-              <>
-                <span aria-hidden="true">{"·"}</span>
-                <a
-                  href={recipe.sources[0].url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-primary hover:underline"
-                >
-                  {sourceHost(recipe.sources[0].url)}
-                  <ExternalLink className="size-3" />
-                </a>
-              </>
-            ) : null}
-          </div>
-          {recipe.tags.length > 0 ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {recipe.tags.map((tag) => (
-                <Badge key={tag.id} variant="outline">
-                  {tag.name}
-                </Badge>
-              ))}
+      <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 pt-6 pb-10 md:px-8 md:pb-6">
+        <header className="flex flex-none flex-col gap-4 md:flex-row md:items-end md:justify-between md:gap-6">
+          <div className="flex min-w-0 flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-[34px] leading-[1.15] font-medium tracking-tight text-(--text-strong)">
+                {recipe.title}
+              </h1>
+              {recipe.state === "draft" ? (
+                <Badge variant="secondary">{t("recipe:detail.draft")}</Badge>
+              ) : null}
+              {recipe.archivedAt !== null ? (
+                <Badge variant="outline">{t("recipe:detail.archived")}</Badge>
+              ) : null}
             </div>
-          ) : null}
-        </div>
-        <div className="flex flex-col gap-2 text-sm text-muted-foreground md:items-end">
-          <span>
-            {byline === null
-              ? t("recipe:detail.added", {
-                  time: relativeDate(recipe.createdAt, i18n.language, t),
-                })
-              : t("recipe:detail.addedBy", {
-                  time: relativeDate(recipe.createdAt, i18n.language, t),
-                  name: byline,
+            {/* The meta run is mono (DS --type-numeric at 12px), not the body
+                sans — the numbers are meant to line up column-wise between
+                recipes. The interpuncts are --border-strong, a full tier
+                dimmer than the values they separate. */}
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 font-mono text-xs leading-[18px] font-medium text-(--text-muted)">
+              <span>
+                {t("recipe:detail.servings", { count: recipe.servings ?? "—" })}
+              </span>
+              <span aria-hidden="true" className="text-(--border-strong)">
+                {"·"}
+              </span>
+              <span>
+                {t("recipe:detail.ingredientCount", {
+                  count: recipe.ingredientLines.length,
                 })}
-          </span>
-          <WakeLockToggle />
-        </div>
-      </header>
+              </span>
+              {recipe.sources[0]?.url ? (
+                <>
+                  <span aria-hidden="true" className="text-(--border-strong)">
+                    {"·"}
+                  </span>
+                  <a
+                    href={recipe.sources[0].url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-(--text-link) hover:text-(--text-link-hover) hover:underline"
+                  >
+                    {sourceHost(recipe.sources[0].url)}
+                    <ExternalLink className="size-3" />
+                  </a>
+                </>
+              ) : null}
+            </div>
+            {recipe.tags.length > 0 ? (
+              <div className="mt-0.5 flex flex-wrap gap-2">
+                {recipe.tags.map((tag) => (
+                  <Tag key={tag.id} color={tagColor(tag.name)}>
+                    {tag.name}
+                  </Tag>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <div className="flex flex-none flex-col gap-2 text-xs leading-4 text-(--text-subtle) md:items-end">
+            <span>
+              {byline === null
+                ? t("recipe:detail.added", {
+                    time: relativeDate(recipe.createdAt, i18n.language, t),
+                  })
+                : t("recipe:detail.addedBy", {
+                    time: relativeDate(recipe.createdAt, i18n.language, t),
+                    name: byline,
+                  })}
+            </span>
+            <WakeLockToggle />
+          </div>
+        </header>
 
-      <div className="recipe-print-grid mt-6 hidden gap-8 md:grid md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-        <section>
-          <SectionHeading>{t("recipe:detail.ingredients")}</SectionHeading>
-          {ingredients}
-          <p className="mt-4 text-xs text-muted-foreground">
-            {t("recipe:detail.quantitiesAsWritten")}
-          </p>
-        </section>
-        <section>
-          <SectionHeading>{t("recipe:detail.steps")}</SectionHeading>
-          {steps}
-        </section>
-      </div>
-
-      <div className="mt-6 md:hidden">
-        <Tabs defaultValue="ingredients">
-          <TabsList className="w-full">
-            <TabsTrigger value="ingredients">
-              {t("recipe:detail.ingredients")}
-            </TabsTrigger>
-            <TabsTrigger value="steps">{t("recipe:detail.steps")}</TabsTrigger>
-            <TabsTrigger value="notes">{t("recipe:detail.notes")}</TabsTrigger>
-            <TabsTrigger value="source">
-              {t("recipe:detail.source")}
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="ingredients" className="mt-4">
+        {/* 340px is a fixed rail, not a fraction: the ingredient column is a
+            reference the eye returns to, and it must not reflow as the
+            method column grows. */}
+        <div className="recipe-print-grid hidden min-h-0 flex-1 gap-8 md:grid md:grid-cols-[340px_minmax(0,1fr)]">
+          <section className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+            <SectionHeading>{t("recipe:detail.ingredients")}</SectionHeading>
             {ingredients}
-          </TabsContent>
-          <TabsContent value="steps" className="mt-4">
+            <p className="text-xs leading-4 text-(--text-subtle)">
+              {t("recipe:detail.quantitiesAsWritten")}
+            </p>
+          </section>
+          {/* Notes and Source ride at the bottom of the method column: 5a has
+              no room for them below the fold that no longer exists, and
+              dropping them would strand them on the phone tabs. */}
+          <section className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+            <SectionHeading>{t("recipe:detail.steps")}</SectionHeading>
             {steps}
-          </TabsContent>
-          <TabsContent value="notes" className="mt-4">
+            <SectionHeading className="mt-3">
+              {t("recipe:detail.notes")}
+            </SectionHeading>
             {notes}
-          </TabsContent>
-          <TabsContent value="source" className="mt-4">
+            <SectionHeading className="mt-3">
+              {t("recipe:detail.source")}
+            </SectionHeading>
             {source}
-          </TabsContent>
-        </Tabs>
-      </div>
+          </section>
+        </div>
 
-      <div className="mt-8 hidden grid-cols-1 gap-8 border-t pt-6 md:grid md:grid-cols-2">
-        <section>
-          <SectionHeading>{t("recipe:detail.notes")}</SectionHeading>
-          {notes}
-        </section>
-        <section>
-          <SectionHeading>{t("recipe:detail.source")}</SectionHeading>
-          {source}
-        </section>
+        <div className="md:hidden">
+          <Tabs defaultValue="ingredients">
+            <TabsList className="w-full">
+              <TabsTrigger value="ingredients">
+                {t("recipe:detail.ingredients")}
+              </TabsTrigger>
+              <TabsTrigger value="steps">
+                {t("recipe:detail.steps")}
+              </TabsTrigger>
+              <TabsTrigger value="notes">
+                {t("recipe:detail.notes")}
+              </TabsTrigger>
+              <TabsTrigger value="source">
+                {t("recipe:detail.source")}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="ingredients" className="mt-4">
+              {ingredients}
+            </TabsContent>
+            <TabsContent value="steps" className="mt-4">
+              {steps}
+            </TabsContent>
+            <TabsContent value="notes" className="mt-4">
+              {notes}
+            </TabsContent>
+            <TabsContent value="source" className="mt-4">
+              {source}
+            </TabsContent>
+          </Tabs>
+        </div>
       </div>
 
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
@@ -342,33 +378,38 @@ function Hero({
   title: string;
 }) {
   const { t } = useTranslation();
+  /* Full-bleed band under the top bar — square corners, no side gutter, a
+     single hairline where it meets the content. 180px on the phone (5c),
+     220px on the desktop screen (5a). */
+  /* 220px is the 5a value and it holds on a tall window. Below that the
+     hero scales instead of staying constant: the desktop surface is
+     viewport-locked, so every pixel the hero keeps is a pixel the two
+     columns never get, and on a short laptop screen a fixed 220px band was
+     taking 30% of the window to show one photo. The phone layout scrolls,
+     so nothing there is competing and 180px stays flat. */
+  const frame =
+    "recipe-print-hero h-[180px] w-full flex-none border-b border-(--border-subtle) md:h-[clamp(96px,20vh,220px)]";
   if (image === undefined) {
     return (
-      <div className="recipe-print-hero flex h-48 items-center justify-center rounded-2xl border bg-muted text-muted-foreground md:h-64">
-        <Image className="size-8" />
+      <div
+        className={`${frame} flex items-center justify-center bg-[linear-gradient(155deg,var(--crumb-700),var(--crumb-850)_60%,var(--crumb-900))] text-(--crumb-500)`}
+      >
+        <Image className="size-[26px]" />
         <span className="sr-only">{t("recipe:detail.noImage")}</span>
       </div>
     );
   }
   return (
-    <img
-      className="recipe-print-hero h-48 w-full rounded-2xl border object-cover md:h-64"
-      src={image.url}
-      alt={title}
-    />
+    <img className={`${frame} object-cover`} src={image.url} alt={title} />
   );
 }
 
 function IngredientList({
   recipe,
   unitNames,
-  checked,
-  onToggle,
 }: {
   recipe: RecipeRecord;
   unitNames: Map<string, string>;
-  checked: Set<string>;
-  onToggle: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const runs = contiguousSectionRuns(recipe.ingredientLines);
@@ -379,65 +420,60 @@ function IngredientList({
   }
 
   const renderLine = (line: RecipeRecord["ingredientLines"][number]) => {
-    const isChecked = checked.has(line.id);
     const food = line.foodName ?? line.rawText;
+    const unit =
+      line.unit === null ? null : (unitNames.get(line.unit) ?? line.unit);
+    // The DS renders quantity and unit as ONE column ("200 g", "2 tbsp"),
+    // not two — .bc-ing__qty is a single 66px-wide mono run. An absent
+    // quantity renders as empty rather than an em dash so the column reads
+    // as a blank gutter, the way the mockup's "black pepper" line does.
+    const amount = [
+      quantity(line.quantityMin, line.quantityMax, line.quantityRaw),
+      unit,
+    ]
+      .filter((part) => part !== null && part !== "" && part !== "—")
+      .join(" ");
     return (
-      <li key={line.id} className="flex gap-2 p-3">
-        <input
-          type="checkbox"
-          checked={isChecked}
-          aria-label={t("recipe:detail.checkIngredient", { name: food })}
-          className="mt-1 size-4 shrink-0 accent-primary"
-          onChange={() => onToggle(line.id)}
-        />
-        <div
-          className={`min-w-0 flex-1 ${
-            isChecked ? "text-muted-foreground line-through" : ""
-          }`}
-        >
-          <div className="grid grid-cols-[minmax(2rem,auto)_minmax(2.75rem,auto)_minmax(0,1fr)] gap-x-2 text-sm">
-            <span className="font-mono text-muted-foreground">
-              {quantity(line.quantityMin, line.quantityMax, line.quantityRaw)}
-            </span>
-            <span className="font-mono text-muted-foreground">
-              {line.unit === null
-                ? "—"
-                : (unitNames.get(line.unit) ?? line.unit)}
-            </span>
-            <span className="min-w-0 break-words text-foreground">{food}</span>
-          </div>
+      <li
+        key={line.id}
+        className="flex items-baseline gap-3 rounded-sm px-2 py-1.5"
+      >
+        <span className="type-numeric min-w-[66px] flex-none text-(--crust-300)">
+          {amount}
+        </span>
+        <span className="min-w-0 flex-1 text-sm leading-md break-words text-(--text-body)">
+          {food}
           {line.prepNote ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {line.prepNote}
-            </p>
+            <span className="text-(--text-subtle)">{` — ${line.prepNote}`}</span>
           ) : null}
           {line.matchState !== "matched" ? (
-            <Badge variant="outline" className="mt-2">
+            <Badge variant="outline" className="ml-2 align-middle">
               {t("recipe:detail.unmatched")}
             </Badge>
           ) : null}
-        </div>
+        </span>
       </li>
     );
   };
+  // .bc-ing is a bare 1px-gutter stack — no card, no border, no dividers.
+  // Nothing here is interactive: the ingredient column is the reference you
+  // glance back at, and the method column is what tracks progress.
   const renderList = (items: RecipeRecord["ingredientLines"]) => (
-    <ul className="divide-y rounded-xl border bg-card">
-      {items.map(renderLine)}
-    </ul>
+    <ul className="flex flex-col gap-px">{items.map(renderLine)}</ul>
   );
 
   if (runs.length === 1 && runs[0]!.section === null) {
     return renderList(runs[0]!.items);
   }
   return (
-    <div className="flex flex-col gap-4">
+    <div>
       {runs.map((run) => (
         <div
           key={`ingredient-run-${run.start}`}
           className="recipe-print-section break-inside-avoid"
         >
           {normaliseSection(run.section) !== null ? (
-            <h3 className="recipe-print-section-heading mb-2 text-sm font-semibold text-foreground">
+            <h3 className="recipe-print-section-heading mt-3 mb-1.5 text-[10px] leading-none font-semibold tracking-caps text-(--text-subtle) uppercase first:mt-0">
               {normaliseSection(run.section)}
             </h3>
           ) : null}
@@ -450,12 +486,12 @@ function IngredientList({
 
 function StepList({
   recipe,
-  checked,
-  onToggle,
+  current,
+  onSelect,
 }: {
   recipe: RecipeRecord;
-  checked: Set<string>;
-  onToggle: (id: string) => void;
+  current: number;
+  onSelect: (index: number) => void;
 }) {
   const { t } = useTranslation();
   const runs = contiguousSectionRuns(recipe.steps);
@@ -466,31 +502,41 @@ function StepList({
   }
 
   const renderStep = (step: RecipeRecord["steps"][number], index: number) => {
-    const isChecked = checked.has(step.id);
+    const isActive = index === current;
+    const isDone = index < current;
     return (
-      <li key={step.id} className="flex gap-3 rounded-xl border bg-card p-4">
-        <input
-          type="checkbox"
-          checked={isChecked}
-          aria-label={t("recipe:detail.checkStep", { count: index + 1 })}
-          className="mt-1 size-4 shrink-0 accent-primary"
-          onChange={() => onToggle(step.id)}
-        />
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-full border font-mono text-xs text-muted-foreground">
-          {index + 1}
-        </span>
-        <p
-          className={`text-lg leading-8 text-foreground ${
-            isChecked ? "text-muted-foreground line-through" : ""
+      <li key={step.id}>
+        <button
+          type="button"
+          aria-current={isActive ? "step" : undefined}
+          aria-label={t("recipe:detail.goToStep", { count: index + 1 })}
+          className={`flex w-full gap-4 rounded-lg border p-3 text-left transition-[background-color,border-color,opacity] ${
+            isDone
+              ? "border-transparent opacity-50"
+              : isActive
+                ? "border-(--primary-soft-border) bg-(--primary-soft)"
+                : "border-transparent hover:bg-(--surface-hover)"
           }`}
+          onClick={() => onSelect(index)}
         >
-          {step.text}
-        </p>
+          <span
+            className={`flex size-[26px] flex-none items-center justify-center rounded-full border font-mono text-xs font-medium ${
+              isActive
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-(--border-strong) bg-(--surface-raised) text-(--text-muted)"
+            }`}
+          >
+            {index + 1}
+          </span>
+          <span className="min-w-0 flex-1 text-base leading-lg text-(--text-body)">
+            {step.text}
+          </span>
+        </button>
       </li>
     );
   };
   const renderList = (items: RecipeRecord["steps"], start: number) => (
-    <ol className="flex flex-col gap-3">
+    <ol className="flex flex-col gap-4">
       {items.map((step, index) => renderStep(step, start + index))}
     </ol>
   );
@@ -499,14 +545,14 @@ function StepList({
     return renderList(runs[0]!.items, 0);
   }
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {runs.map((run) => (
         <div
           key={`step-run-${run.start}`}
-          className="recipe-print-section break-inside-avoid"
+          className="recipe-print-section flex flex-col gap-1.5 break-inside-avoid"
         >
           {normaliseSection(run.section) !== null ? (
-            <h3 className="recipe-print-section-heading mb-2 text-sm font-semibold text-foreground">
+            <h3 className="recipe-print-section-heading font-display text-[14px] leading-5 font-medium tracking-tight text-(--crust-200)">
               {normaliseSection(run.section)}
             </h3>
           ) : null}
@@ -631,31 +677,23 @@ function WakeLockToggle() {
 
   if (!supported) return null;
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
-      <input
-        type="checkbox"
-        checked={enabled}
-        className="size-4 accent-primary"
-        onChange={(event) => setEnabled(event.target.checked)}
-      />
+    <label className="flex cursor-pointer items-center gap-3 text-sm text-(--text-body)">
+      <Switch checked={enabled} onCheckedChange={setEnabled} />
       {t("recipe:detail.keepAwake")}
     </label>
   );
 }
 
-function SectionHeading({ children }: { children: React.ReactNode }) {
+function SectionHeading({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <h2 className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-      {children}
-    </h2>
+    <h2 className={`type-eyebrow flex-none ${className ?? ""}`}>{children}</h2>
   );
-}
-
-function toggleSet(current: Set<string>, id: string): Set<string> {
-  const next = new Set(current);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  return next;
 }
 
 function quantity(

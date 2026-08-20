@@ -281,11 +281,13 @@ describe("recipe editor patch", () => {
     expect(screen.getAllByRole("heading", { name: "Garnish" })).toHaveLength(2);
     expect(screen.getAllByRole("heading", { name: "Prep" })).toHaveLength(1);
     expect(screen.getAllByRole("heading", { name: "Finish" })).toHaveLength(1);
+    // Step numbering runs across sections, so the second section starts at
+    // 2 rather than restarting at 1.
     expect(
-      screen.getAllByRole("checkbox", { name: "Check step 2" }),
+      screen.getAllByRole("button", { name: "Go to step 2" }),
     ).toHaveLength(1);
     expect(
-      screen.getAllByRole("checkbox", { name: "Check step 3" }),
+      screen.getAllByRole("button", { name: "Go to step 3" }),
     ).toHaveLength(1);
   });
 });

@@ -92,8 +92,6 @@
     "source": "Oryginał",
     "quantitiesAsWritten": "Ilości są zapisane tak, jak podano. W Fazie 1 nie ma skalowania.",
     "none": "Jeszcze brak.",
-    "checkIngredient": "Odhacz {name}",
-    "checkStep": "Odhacz krok {count}",
     "unmatched": "Niedopasowany",
     "noSource": "Dla tego przepisu nie ma dostępnego źródła.",
     "openSource": "Otwórz oryginalną stronę",
@@ -106,7 +104,9 @@
       "description": "To trwale usunie „{title}”. Tej czynności nie można cofnąć.",
       "cancel": "Zachowaj",
       "confirm": "Usuń przepis"
-    }
+    },
+    "more": "Więcej działań",
+    "goToStep": "Przejdź do kroku {count}"
   },
   "editor": {
     "title": "Edytuj przepis",

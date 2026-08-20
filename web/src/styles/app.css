@@ -54,6 +54,27 @@
   --text-6xl: 64px;
   --text-6xl--line-height: 66px;
 
+  /* DS line-height ladder (tokens/typography.css). The --text-*--line-height
+     pairs above only reach Tailwind's text-* utilities; DS component CSS
+     names the leading steps directly (`line-height: var(--leading-lg)`), and
+     this namespace also gives the matching leading-xs .. leading-6xl. */
+  --leading-xs: 16px;
+  --leading-sm: 18px;
+  --leading-md: 22px;
+  --leading-lg: 26px;
+  --leading-xl: 28px;
+  --leading-2xl: 32px;
+  --leading-3xl: 38px;
+  --leading-4xl: 44px;
+  --leading-5xl: 54px;
+  --leading-6xl: 66px;
+
+  /* DS control ladder (tokens/spacing.css). button.tsx hard-codes h-7 /
+     h-[34px] / h-[42px] for the same three steps. */
+  --control-height-sm: 28px;
+  --control-height-md: 34px;
+  --control-height-lg: 42px;
+
   /* DS-only letter-spacing step, not part of Tailwind's tracking-* scale
      (tighter/tight/normal/wide/wider/widest): the uppercase micro-label
      tracking used by every section eyebrow in the mockups. */
@@ -99,11 +120,12 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  --radius-xs: calc(var(--radius) * 0.4);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-2xl: calc(var(--radius) * 2);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 }
@@ -175,6 +197,17 @@
   --border: var(--crumb-700);
   --input: var(--crumb-600);
   --ring: var(--crust-400);
+  /* DS lines beyond shadcn's single --border (colors.css): the hairline
+     tier used by every DS surface edge, and the brighter tier used for
+     outline buttons, step numerals and the meta-row separators. Their
+     absence is why top-bar.tsx reaches for --crumb-750 by hand. */
+  --border-subtle: var(--crumb-750);
+  --border-strong: var(--crumb-600);
+  --input-border: var(--crumb-600);
+  --ring-offset: var(--background);
+  /* Links are crust-300, not --primary (crust-400) — see base.css a{}. */
+  --text-link: var(--crust-300);
+  --text-link-hover: var(--crust-200);
   --success: var(--herb-400);
   --warning: var(--honey-400);
   --info: var(--sage-400);
@@ -182,6 +215,12 @@
   --surface-active: rgba(233, 162, 59, 0.12);
   --primary-soft: rgba(233, 162, 59, 0.14);
   --primary-soft-border: rgba(233, 162, 59, 0.28);
+  --primary-hover: var(--crust-300);
+  --primary-active: var(--crust-500);
+  --secondary-hover: var(--crumb-750);
+  --accent-soft: rgba(176, 112, 141, 0.16);
+  --background-sunken: var(--crumb-950);
+  --overlay: rgba(9, 7, 5, 0.72);
 
   /* DS semantic text tier (colors.css) — five steps, not shadcn's two.
      --foreground/--muted-foreground above already carry --text-body and
@@ -219,6 +258,14 @@
   --chart-4: var(--honey-400);
   --chart-5: var(--paprika-400);
 
+  /* taxonomy chips (colors.css) — the Tag dot colour per recipe tag family */
+  --tag-breakfast: var(--honey-400);
+  --tag-mains: var(--crust-400);
+  --tag-veg: var(--herb-400);
+  --tag-spice: var(--paprika-400);
+  --tag-sweet: var(--fig-400);
+  --tag-drinks: var(--sage-400);
+
   /* sidebar — the rail (Rail.dc.html: surface-card on crumb-850) */
   --sidebar: var(--crumb-850);
   --sidebar-foreground: var(--crumb-100);
@@ -233,18 +280,66 @@
   /* radius — DS --radius-lg is the base (tokens/radius.css) */
   --radius: 0.625rem;
 
+  /* Motion (tokens/motion.css). --transition-control is the one every DS
+     control shares; the durations/eases back it and the Switch knob. */
+  --duration-instant: 80ms;
+  --duration-fast: 130ms;
+  --duration-base: 190ms;
+  --duration-slow: 280ms;
+  --duration-lazy: 420ms;
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 0.84, 0.28, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
+  --ease-in-out: cubic-bezier(0.5, 0, 0.3, 1);
+  --ease-soft-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --transition-control:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+  --transition-surface:
+    background-color var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
+
+  /* Elevation (tokens/elevation.css). Dark UI reads elevation as surface
+     lightening plus a hairline, so the shadows stay tight and neutral. */
+  --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 4px 12px -2px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 14px 34px -8px rgba(0, 0, 0, 0.58);
+  --shadow-xl: 0 28px 60px -16px rgba(0, 0, 0, 0.66);
+  --shadow-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --shadow-inset-field: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  --focus-ring:
+    0 0 0 2px var(--ring-offset), 0 0 0 4px rgba(233, 162, 59, 0.45);
+  --glow-primary:
+    0 0 0 1px rgba(233, 162, 59, 0.35), 0 6px 22px -8px rgba(233, 162, 59, 0.35);
+  --blur-overlay: blur(6px);
+  --texture-grain: radial-gradient(
+    rgba(255, 255, 255, 0.024) 1px,
+    transparent 1px
+  );
+  --texture-grain-size: 3px 3px;
+
   /* DS --type-* role shorthands (tokens/typography.css) — one-line `font`
      values reused verbatim across the mockups. Exposed as utility classes
      below instead of being hand-recomposed per component, which is how
      Ingredients/Steps/Suggested-tags ended up with three different section
      heading sizes instead of the one the DS actually specifies. */
-  --type-display: var(--font-weight-medium) var(--text-5xl) / var(--text-5xl--line-height) var(--font-display);
-  --type-title: var(--font-weight-medium) var(--text-3xl) / var(--text-3xl--line-height) var(--font-display);
-  --type-heading: var(--font-weight-semibold) var(--text-xl) / var(--text-xl--line-height) var(--font-sans);
-  --type-body: var(--font-weight-normal) var(--text-base) / var(--text-base--line-height) var(--font-sans);
-  --type-ui: var(--font-weight-medium) var(--text-sm) / var(--text-sm--line-height) var(--font-sans);
-  --type-meta: var(--font-weight-normal) var(--text-xs) / var(--text-xs--line-height) var(--font-sans);
-  --type-numeric: var(--font-weight-medium) var(--text-sm) / var(--text-sm--line-height) var(--font-mono);
+  --type-display: var(--font-weight-medium) var(--text-5xl) /
+    var(--text-5xl--line-height) var(--font-display);
+  --type-title: var(--font-weight-medium) var(--text-3xl) /
+    var(--text-3xl--line-height) var(--font-display);
+  --type-heading: var(--font-weight-semibold) var(--text-xl) /
+    var(--text-xl--line-height) var(--font-sans);
+  --type-body: var(--font-weight-normal) var(--text-base) /
+    var(--text-base--line-height) var(--font-sans);
+  --type-ui: var(--font-weight-medium) var(--text-sm) /
+    var(--text-sm--line-height) var(--font-sans);
+  --type-meta: var(--font-weight-normal) var(--text-xs) /
+    var(--text-xs--line-height) var(--font-sans);
+  --type-numeric: var(--font-weight-medium) var(--text-sm) /
+    var(--text-sm--line-height) var(--font-mono);
   /* Not a DS token — the DS never names this, but the exact same
      11px/semibold/uppercase/tracking-caps/text-subtle combination appears
      verbatim on every section eyebrow in the mockups (Ingredients, Steps,
@@ -318,6 +413,16 @@
     max-width: none !important;
     padding: 0 !important;
     color: #111 !important;
+  }
+
+  /* On screen the detail surface is viewport-locked with two independently
+     scrolling columns (screen 5a). On paper that would print one screenful
+     and silently drop the rest, so the whole tree reverts to flow. */
+  .recipe-print-root,
+  .recipe-print-root * {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
 
   .recipe-print-root * {

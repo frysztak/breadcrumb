@@ -11,6 +11,7 @@ import {
   BreadcrumbSeparator,
 } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
+import { PageActionsOutlet } from "@/shared/components/page-actions";
 import { SidebarTrigger } from "@/shared/components/ui/sidebar";
 
 /** 56px top bar: breadcrumb trail left, primary action right — the shell
@@ -53,7 +54,16 @@ export function TopBar() {
         </BreadcrumbList>
       </Breadcrumb>
 
-      <Button size="sm" render={<Link to="/capture" />} className="ml-auto">
+      {/* Screen 5a: the bar's right-hand side belongs to the page's own
+          actions (Edit, overflow). Pages that publish none fall back to the
+          global add action — peer-empty keys off the outlet actually being
+          empty, so no shared state is needed to coordinate the two. */}
+      <PageActionsOutlet className="peer ml-auto flex items-center gap-2" />
+      <Button
+        size="sm"
+        render={<Link to="/capture" />}
+        className="ml-auto hidden peer-empty:inline-flex"
+      >
         <Plus data-icon="inline-start" />
         {t("common:addRecipe")}
       </Button>
