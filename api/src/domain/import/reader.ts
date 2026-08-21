@@ -45,6 +45,8 @@ export interface ReaderText {
   title: string | null;
   /** Cleaned semantic text: paragraphs plus Markdown-shaped headings/lists. */
   textContent: string;
+  /** The Readability-scoped DOM root, for article image discovery. */
+  root?: Element;
 }
 
 export interface ReaderTextOptions {
@@ -89,6 +91,22 @@ export function extractReaderTextFromDocument(
       ? cleanText(parsed?.textContent ?? "")
       : semanticText(readerRoot) || cleanText(parsed?.textContent ?? "");
 
+  // Readability removes NOSCRIPT nodes as boilerplate. Preserve only those
+  // nodes from the known recipe/article scope on the returned clone so lazy
+  // WordPress images remain discoverable without widening image discovery to
+  // the whole document (where sidebars and headers commonly contain logos).
+  if (readerRoot !== null && readerRoot !== undefined) {
+    const imageScope =
+      recipeRoot ??
+      document.querySelector("article") ??
+      document.querySelector("main");
+    if (imageScope !== null) {
+      for (const noscript of imageScope.querySelectorAll("noscript")) {
+        readerRoot.appendChild(noscript.cloneNode(true));
+      }
+    }
+  }
+
   const retained =
     readerRoot === null || readerRoot === undefined
       ? new Set<string>()
@@ -121,7 +139,11 @@ export function extractReaderTextFromDocument(
   if (textContent.length < MIN_READER_CHARS && recipeItemCount < 2) {
     return null;
   }
-  return { title, textContent };
+  return {
+    title,
+    textContent,
+    root: readerRoot ?? recipeRoot ?? undefined,
+  };
 }
 
 /** Finds list and <br>-delimited line blocks in source order, preferring an

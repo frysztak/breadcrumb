@@ -312,11 +312,12 @@ function InboxRow({
   const status = normaliseStatus(job.status);
   const error = parseUserMessage(job.lastError);
   const isPending = status === "queued" || status === "running";
+  const createdBy = createdByLabel(job.createdBy, t);
   // "2 days ago · Ola" — one column on 2a, one line under the label on 2d.
   const meta =
-    job.createdBy == null
+    createdBy == null
       ? relativeTime(job.createdAt, i18n.language)
-      : `${relativeTime(job.createdAt, i18n.language)} · ${job.createdBy}`;
+      : `${relativeTime(job.createdAt, i18n.language)} · ${createdBy}`;
 
   const retry = async () => {
     if (onRetry === undefined) return;
@@ -642,6 +643,14 @@ export function sourceLabel(
   if (job.inputKind === "image") return job.inputRef ?? t("inbox:source.image");
   if (job.inputKind === "video") return job.inputRef ?? t("inbox:source.video");
   return t("inbox:source.unknown");
+}
+
+export function createdByLabel(
+  createdBy: string | null | undefined,
+  t: (key: string) => string,
+): string | null {
+  if (createdBy == null) return null;
+  return createdBy === "You" ? t("recipe:detail.you") : createdBy;
 }
 
 export function relativeTime(value: Date | string, locale: string): string {

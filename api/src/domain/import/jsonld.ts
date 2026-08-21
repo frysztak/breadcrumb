@@ -269,7 +269,10 @@ export function parseLenientJson(raw: string): unknown {
  * unrecognised shape). The fetch step then chains the RAW blob to the LLM
  * structure step instead.
  */
-export function mapRecipeNode(node: unknown): MappedRecipeDraft | null {
+export function mapRecipeNode(
+  node: unknown,
+  baseUrl?: string | URL,
+): MappedRecipeDraft | null {
   if (typeof node !== "object" || node === null) return null;
   const rec = node as Record<string, unknown>;
 
@@ -289,7 +292,7 @@ export function mapRecipeNode(node: unknown): MappedRecipeDraft | null {
     notes: asString(rec.description),
     ingredients,
     steps,
-    imageUrls: imageUrlsOf(rec.image),
+    imageUrls: imageUrlsOf(rec.image, baseUrl),
   };
 }
 
@@ -443,35 +446,41 @@ function languageOf(value: unknown): string | null {
 
 /**
  * image -> URL(s). Accepts a URL string, an ImageObject ({url}), or arrays
- * of either. Only http(s) URLs are kept (data: URIs and junk are dropped —
- * a broken image must not make a clean recipe ragged, and the fetch step
- * refuses non-http(s) downloads anyway).
+ * of either. When a page base is supplied, relative URLs are resolved before
+ * the http(s) check; data: URIs and junk are dropped — a broken image must
+ * not make a clean recipe ragged, and the fetch step refuses non-http(s)
+ * downloads anyway.
  */
-function imageUrlsOf(value: unknown): string[] {
+export function imageUrlsOf(value: unknown, baseUrl?: string | URL): string[] {
   const urls: string[] = [];
   const visit = (item: unknown): void => {
+    if (Array.isArray(item)) {
+      for (const nested of item) visit(nested);
+      return;
+    }
+    const record = item as Record<string, unknown> | null;
     const candidate =
       typeof item === "string"
         ? item
-        : (item as Record<string, unknown> | null)?.url;
-    if (typeof candidate === "string" && isHttpUrl(candidate)) {
-      urls.push(candidate);
-    }
+        : typeof record?.url === "string"
+          ? record.url
+          : record?.contentUrl;
+    if (typeof candidate !== "string") return;
+    const resolved = resolveHttpUrl(candidate, baseUrl);
+    if (resolved !== null) urls.push(resolved);
   };
-  if (Array.isArray(value)) {
-    for (const item of value) visit(item);
-  } else {
-    visit(value);
-  }
+  visit(value);
   return urls;
 }
 
-function isHttpUrl(value: string): boolean {
+function resolveHttpUrl(value: string, baseUrl?: string | URL): string | null {
   try {
-    const protocol = new URL(value).protocol;
-    return protocol === "http:" || protocol === "https:";
+    const resolved = new URL(value.trim(), baseUrl);
+    return resolved.protocol === "http:" || resolved.protocol === "https:"
+      ? resolved.toString()
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

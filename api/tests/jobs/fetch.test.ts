@@ -4,6 +4,7 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, inArray } from "drizzle-orm";
 import { run, type Runner } from "graphile-worker";
+import sharp from "sharp";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -11,12 +12,8 @@ import * as schema from "../../src/db/schema/index.js";
 
 type ClientDb = (typeof import("../../src/db/client.js"))["db"];
 
-const JPEG_1 = Buffer.from([
-  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
-]);
-const JPEG_2 = Buffer.from([
-  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x02,
-]);
+let JPEG_1: Buffer;
+let JPEG_2: Buffer;
 
 let container: StartedPostgreSqlContainer;
 let db: ClientDb;
@@ -120,6 +117,18 @@ beforeAll(async () => {
   await seedUnits(db);
   jobs = await import("../../src/jobs/index.js");
   await import("../../src/jobs/tasks/index.js");
+  [JPEG_1, JPEG_2] = await Promise.all([
+    sharp({
+      create: { width: 400, height: 300, channels: 3, background: "#c84a2d" },
+    })
+      .jpeg()
+      .toBuffer(),
+    sharp({
+      create: { width: 600, height: 400, channels: 3, background: "#2d6ac8" },
+    })
+      .jpeg()
+      .toBuffer(),
+  ]);
 
   const { _setProviderForTests } = await import("../../src/ai/client.js");
   const { ReplayClient } = await import("../helpers/ai-fixtures.js");
@@ -403,6 +412,21 @@ describe("imports.fetch worker acceptance", () => {
       },
       { text: "Duś wszystko razem 2 godziny.", section: "Duszenie" },
     ]);
+
+    await waitFor("downloaded image thumbnails", async () => {
+      const thumbnails = await db
+        .select({ thumbKey: schema.blobs.thumbKey })
+        .from(schema.sourceImages)
+        .innerJoin(
+          schema.blobs,
+          eq(schema.blobs.id, schema.sourceImages.blobId),
+        )
+        .where(eq(schema.sourceImages.sourceId, source.id));
+      return (
+        thumbnails.length === 2 &&
+        thumbnails.every((image) => image.thumbKey !== null)
+      );
+    });
 
     const images = await db
       .select()

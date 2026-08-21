@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { relativeTime, sourceLabel, type InboxJob } from "./index";
+import {
+  createdByLabel,
+  relativeTime,
+  sourceLabel,
+  type InboxJob,
+} from "./index";
 
 const translate = (key: string) => key;
 
@@ -40,6 +45,15 @@ describe("import inbox view helpers", () => {
     expect(
       sourceLabel(job({ inputKind: "text", inputRef: null }), translate),
     ).toBe("inbox:source.text");
+  });
+
+  it("localizes the current-user attribution without changing named users", () => {
+    const translate = (key: string) =>
+      key === "recipe:detail.you" ? "Ciebie" : key;
+
+    expect(createdByLabel("You", translate)).toBe("Ciebie");
+    expect(createdByLabel("Ola", translate)).toBe("Ola");
+    expect(createdByLabel(null, translate)).toBeNull();
   });
 
   it("formats timestamps relatively", () => {

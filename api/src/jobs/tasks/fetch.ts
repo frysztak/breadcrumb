@@ -33,17 +33,23 @@
 
 import { parseHTML } from "linkedom";
 import { createHash } from "node:crypto";
+import sharp from "sharp";
 import { eq } from "drizzle-orm";
 
 import { db } from "../../db/client.js";
 import { importJobs, sources, sourceImages } from "../../db/schema/index.js";
 import { chain } from "../../domain/jobs/state.js";
+import { needsThumbnail, thumbnailJobKey, thumbnailTask } from "./thumbnail.js";
 import {
   extractRecipeNode,
   hasRecipeBody,
+  imageUrlsOf,
   mapRecipeNode,
-  type MappedRecipeDraft,
 } from "../../domain/import/jsonld.js";
+import {
+  discoverImageCandidates,
+  type ImageCandidate,
+} from "../../domain/import/images.js";
 import { downloadImage, fetchPage } from "../../domain/import/fetch-page.js";
 import { extractReaderTextFromDocument } from "../../domain/import/reader.js";
 import { IMPORT_ERROR_KEYS, PermanentError, runImportStep } from "../retry.js";
@@ -123,14 +129,27 @@ async function runWebFetch(
     recipeRoot: structured?.root,
   });
   const sha256 = sha256Hex(page.html);
+  const mapped =
+    structured === null ? null : mapRecipeNode(structured.node, page.finalUrl);
+  const structuredImageUrls =
+    structured === null
+      ? []
+      : imageUrlsOf(structuredImageValue(structured.node), page.finalUrl);
+  const imageCandidates = discoverImageCandidates(document, page.finalUrl, {
+    imageUrls: mapped?.imageUrls ?? structuredImageUrls,
+    contentRoot: reader?.root,
+    recipeRoot: structured?.root,
+  });
 
   if (structured !== null) {
-    const mapped = mapRecipeNode(structured.node);
     if (mapped !== null) {
       // Download images BEFORE the tx (blob store + network), then persist
       // everything atomically. The mapped draft remains useful for image
       // discovery and provenance; structure also receives the raw node.
-      const images = await downloadPageImages(mapped, allowPrivateNetwork);
+      const images = await downloadPageImages(
+        imageCandidates,
+        allowPrivateNetwork,
+      );
       await db.transaction(async (tx) => {
         const [source] = await tx
           .insert(sources)
@@ -177,22 +196,42 @@ async function runWebFetch(
     // recognisable recipe". Those pages fall through to the reader path
     // below, which is the only place the real content (unmarked HTML) lives.
     if (hasRecipeBody(structured.node)) {
+      const images = await downloadPageImages(
+        imageCandidates,
+        allowPrivateNetwork,
+      );
       await db.transaction(async (tx) => {
-        await tx.insert(sources).values({
-          kind: "web",
-          importJobId: jobId,
-          url: page.finalUrl,
-          structuredData: structured.node as object,
-          readerText: reader?.textContent ?? null,
-          contentSha256: sha256,
-        });
+        const [source] = await tx
+          .insert(sources)
+          .values({
+            kind: "web",
+            importJobId: jobId,
+            url: page.finalUrl,
+            structuredData: structured.node as object,
+            readerText: reader?.textContent ?? null,
+            contentSha256: sha256,
+          })
+          .returning({ id: sources.id });
+        if (source === undefined) {
+          throw new Error("sources insert returned no row");
+        }
+        if (images.length > 0) {
+          await tx.insert(sourceImages).values(
+            images.map((img, position) => ({
+              sourceId: source.id,
+              blobId: img.blobId,
+              url: img.url,
+              position,
+            })),
+          );
+        }
         await tx
           .update(importJobs)
           .set({ extractionPath: "jsonld_ragged" })
           .where(eq(importJobs.id, jobId));
         await chain(tx, jobId, "structure", { importJobId: jobId });
       });
-      logger.info({ jobId }, "fetch: jsonld_ragged");
+      logger.info({ jobId, images: images.length }, "fetch: jsonld_ragged");
       return;
     }
     logger.info(
@@ -210,45 +249,99 @@ async function runWebFetch(
       { key: IMPORT_ERROR_KEYS.pageNoRecipe },
     );
   }
+  const images = await downloadPageImages(imageCandidates, allowPrivateNetwork);
   await db.transaction(async (tx) => {
-    await tx.insert(sources).values({
-      kind: "web",
-      importJobId: jobId,
-      url: page.finalUrl,
-      readerText: reader.textContent,
-      structuredData: structured === null ? null : (structured.node as object),
-      contentSha256: sha256,
-    });
+    const [source] = await tx
+      .insert(sources)
+      .values({
+        kind: "web",
+        importJobId: jobId,
+        url: page.finalUrl,
+        readerText: reader.textContent,
+        structuredData:
+          structured === null ? null : (structured.node as object),
+        contentSha256: sha256,
+      })
+      .returning({ id: sources.id });
+    if (source === undefined) {
+      throw new Error("sources insert returned no row");
+    }
+    if (images.length > 0) {
+      await tx.insert(sourceImages).values(
+        images.map((img, position) => ({
+          sourceId: source.id,
+          blobId: img.blobId,
+          url: img.url,
+          position,
+        })),
+      );
+    }
     await tx
       .update(importJobs)
       .set({ extractionPath: "reader_text" })
       .where(eq(importJobs.id, jobId));
     await chain(tx, jobId, "structure", { importJobId: jobId });
   });
-  logger.info({ jobId }, "fetch: reader_text");
+  logger.info({ jobId, images: images.length }, "fetch: reader_text");
+}
+
+function structuredImageValue(node: unknown): unknown {
+  if (typeof node !== "object" || node === null) return undefined;
+  return (node as Record<string, unknown>).image;
 }
 
 /**
- * Downloads the mapped recipe's image URLs into the blob store (2dn.2 step
+ * Downloads discovered image candidates into the blob store (2dn.2 step
  * 5, same size/mime limits as upload). Best-effort per image: a 404, an
- * oversized file, or a non-image skips that URL — a broken image never
- * fails the import. Capped at MAX_IMAGES_PER_PAGE.
+ * oversized file, a malformed image, or a non-image skips that URL — a broken
+ * image never fails the import. Capped at MAX_IMAGES_PER_PAGE.
  */
 async function downloadPageImages(
-  mapped: MappedRecipeDraft,
+  candidates: readonly ImageCandidate[],
   allowPrivateNetwork: boolean,
 ): Promise<{ blobId: string; url: string }[]> {
+  if (candidates.length === 0) return [];
+
   const { blobStore } = await import("../../storage/index.js");
   const store = await blobStore;
   const downloaded: { blobId: string; url: string }[] = [];
-  for (const url of mapped.imageUrls.slice(0, MAX_IMAGES_PER_PAGE)) {
+  const seenBlobIds = new Set<string>();
+  for (const candidate of candidates.slice(0, MAX_IMAGES_PER_PAGE)) {
     try {
-      const image = await downloadImage(url, { allowPrivateNetwork });
+      const image = await downloadImage(candidate.url, { allowPrivateNetwork });
       if (image === null) continue;
-      const { id: blobId } = await store.put(image.buffer, image.mime);
+
+      const metadata = await sharp(image.buffer, { failOn: "none" }).metadata();
+      const width = metadata.width;
+      const height = metadata.height;
+      if (
+        width === undefined ||
+        height === undefined ||
+        Math.max(width, height) < 300 ||
+        width / height < 0.3 ||
+        width / height > 3
+      ) {
+        continue;
+      }
+
+      const { id: blobId } = await store.put(image.buffer, image.mime, {
+        afterRow: async (tx, blob) => {
+          if (!needsThumbnail(blob.mime, blob.thumbKey)) return;
+          await thumbnailTask.enqueue(
+            tx,
+            { blobId: blob.id },
+            { jobKey: thumbnailJobKey(blob.id) },
+          );
+        },
+      });
+      if (seenBlobIds.has(blobId)) continue;
+      seenBlobIds.add(blobId);
       downloaded.push({ blobId, url: image.finalUrl });
     } catch (err) {
-      logger.warn({ err, url }, "fetch: image download failed, skipping");
+      logger.warn(
+        { err, url: candidate.url },
+        "fetch: image download failed, skipping",
+      );
     }
   }
   return downloaded;

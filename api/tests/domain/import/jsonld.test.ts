@@ -5,6 +5,7 @@ import {
   extractRecipeNode,
   findMicrodataRecipe,
   hasRecipeBody,
+  imageUrlsOf,
   mapRecipeNode,
   parseIsoDuration,
   parseLenientJson,
@@ -261,6 +262,23 @@ describe("recipe structured-data contracts", () => {
       cleanNode({ recipeInstructions: [] }),
     ];
     for (const node of invalid) expect(mapRecipeNode(node)).toBeNull();
+  });
+
+  it("resolves relative image URLs when a page base is provided", () => {
+    expect(
+      imageUrlsOf(
+        [
+          "/images/recipe.jpg",
+          "//cdn.example.com/recipe.jpg",
+          "data:image/png;base64,x",
+        ],
+        "https://example.com/posts/recipe",
+      ),
+    ).toEqual([
+      "https://example.com/images/recipe.jpg",
+      "https://cdn.example.com/recipe.jpg",
+    ]);
+    expect(imageUrlsOf("/images/recipe.jpg")).toEqual([]);
   });
 
   it("normalizes yield and images without making bad image entries fatal", () => {
