@@ -596,6 +596,7 @@ function MissingDataSummary({
   const items = [
     summary.quantityCount > 0 && summary.firstQuantityKey !== null
       ? {
+          key: "quantity",
           id: `review-ingredient-${summary.firstQuantityKey}`,
           text: t("review:summary.noQuantity", {
             count: summary.quantityCount,
@@ -604,6 +605,7 @@ function MissingDataSummary({
       : null,
     summary.unmatchedCount > 0 && summary.firstUnmatchedKey !== null
       ? {
+          key: "unmatched",
           id: `review-ingredient-${summary.firstUnmatchedKey}`,
           text: t("review:summary.unmatched", {
             count: summary.unmatchedCount,
@@ -611,9 +613,15 @@ function MissingDataSummary({
         }
       : null,
     summary.missingSteps
-      ? { id: "review-steps", text: t("review:summary.noSteps") }
+      ? {
+          key: "steps",
+          id: "review-steps",
+          text: t("review:summary.noSteps"),
+        }
       : null,
-  ].filter((item): item is { id: string; text: string } => item !== null);
+  ].filter(
+    (item): item is { key: string; id: string; text: string } => item !== null,
+  );
 
   if (items.length === 0) return null;
   return (
@@ -623,7 +631,7 @@ function MissingDataSummary({
         <p className="font-medium">{t("review:summary.title")}</p>
         <ul className="mt-1 flex flex-col items-start gap-1">
           {items.map((item) => (
-            <li key={item.id}>
+            <li key={item.key}>
               <Button
                 type="button"
                 variant="link"

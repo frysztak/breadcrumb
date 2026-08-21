@@ -37,8 +37,12 @@ const V4_BYTE = (a: string) => Number(a);
 export function isPrivateIpv4(ip: string): boolean {
   const parts = ip.split(".");
   if (parts.length !== 4) return false;
-  const [a, b, c] = parts.map(V4_BYTE);
-  if ([a, b, c].some((n) => Number.isNaN(n) || n < 0 || n > 255)) return false;
+  const octets = parts.map(V4_BYTE);
+  if (octets.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b, c] = octets;
+  if (a === undefined || b === undefined || c === undefined) return false;
 
   if (a === 0) return true; // "this network" (0.0.0.0/8)
   if (a === 10) return true; // RFC 1918

@@ -437,7 +437,8 @@ function languageOf(value: unknown): string | null {
   const tag = value.trim();
   if (tag === "") return null;
   const match = /^([a-zA-Z]{2})(?:-|_)/.exec(tag);
-  return match ? match[1].toLowerCase() : tag;
+  const code = match?.[1];
+  return code === undefined ? tag : code.toLowerCase();
 }
 
 /**

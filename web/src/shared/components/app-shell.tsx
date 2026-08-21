@@ -1,3 +1,4 @@
+import * as React from "react";
 import {
   Link,
   Outlet,
@@ -29,6 +30,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
+  useSidebar,
 } from "@/shared/components/ui/sidebar";
 import { PageActionsProvider } from "@/shared/components/page-actions";
 import { PageCrumbProvider } from "@/shared/components/page-crumbs";
@@ -70,7 +72,16 @@ function NavEntry({ item, badgeCount }: { item: NavItem; badgeCount: number }) {
 function SidebarNav() {
   const { t } = useTranslation();
   const router = useRouter();
+  const { setOpenMobile } = useSidebar();
+  const href = useRouterState({ select: (state) => state.location.href });
   const { user } = useAuth();
+
+  // SidebarProvider survives client-side navigation, so its mobile Sheet
+  // state does too. Close it whenever the destination changes, including
+  // links outside the rail and programmatic router navigations.
+  React.useEffect(() => {
+    setOpenMobile(false);
+  }, [href, setOpenMobile]);
   // Both numbers come from the server, not local increments: opening another
   // tab or receiving an SSE replay cannot drift the rail badge. The event
   // stream invalidates these query keys without introducing polling.

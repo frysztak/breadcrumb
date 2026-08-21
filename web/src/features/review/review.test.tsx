@@ -670,37 +670,49 @@ describe("candidate suggestions (2dn.22)", () => {
   });
 
   it("renders nothing for a parser-rejected line (no food text, no candidates)", () => {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <ReviewEditor
-          initialRecipe={recipe({
-            ingredientLines: [
-              {
-                id: "00000000-0000-0000-0000-000000000003",
-                position: 0,
-                section: null,
-                quantityMin: null,
-                quantityMax: null,
-                quantityRaw: null,
-                unit: null,
-                foodId: null,
-                prepNote: null,
-                rawText: "(unparsed line)",
-                matchState: "unmatched",
-                foodName: null,
-                foodText: null,
-                candidateFoods: [],
-                candidateFoodNames: [],
-              },
-            ],
-          })}
-          units={[]}
-          disableNavigationGuard
-          onDiscard={async () => {}}
-          onSave={async () => ({ recipe: recipe(), stale: false })}
-        />
-      </QueryClientProvider>,
-    );
-    expect(screen.queryByText("Suggestions")).not.toBeInTheDocument();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ReviewEditor
+            initialRecipe={recipe({
+              ingredientLines: [
+                {
+                  id: "00000000-0000-0000-0000-000000000003",
+                  position: 0,
+                  section: null,
+                  quantityMin: null,
+                  quantityMax: null,
+                  quantityRaw: null,
+                  unit: null,
+                  foodId: null,
+                  prepNote: null,
+                  rawText: "(unparsed line)",
+                  matchState: "unmatched",
+                  foodName: null,
+                  foodText: null,
+                  candidateFoods: [],
+                  candidateFoodNames: [],
+                },
+              ],
+            })}
+            units={[]}
+            disableNavigationGuard
+            onDiscard={async () => {}}
+            onSave={async () => ({ recipe: recipe(), stale: false })}
+          />
+        </QueryClientProvider>,
+      );
+      expect(screen.queryByText("Suggestions")).not.toBeInTheDocument();
+      expect(
+        consoleError.mock.calls.some(([message]) =>
+          String(message).includes("same key"),
+        ),
+      ).toBe(false);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
