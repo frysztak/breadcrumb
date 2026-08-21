@@ -37,7 +37,7 @@ db-seed:
 
 enqueue-noop:
     # Smoke test (breadcrumb-raz.12): enqueues a noop job for a running
-    # `just dev-worker` to pick up.
+    # `just dev` API to pick up.
     bun --elide-lines=0 --env-file="{{justfile_directory()}}/.env" --filter ./api enqueue-noop
 
 thumbs-backfill:

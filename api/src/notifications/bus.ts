@@ -11,26 +11,26 @@ import { logger } from "../logger.js";
  *
  * Two halves:
  *
- *  - publish() sends an event for a user over Postgres LISTEN/NOTIFY. The
- *    worker process (a separate container) and the API both publish through
- *    it — pg_notify('breadcrumb_events', ...) as plain SQL on whatever
- *    executor the caller already has open (a job's transaction, so the
- *    event commits atomically with the work that produced it).
+ *  - publish() sends an event for a user over Postgres LISTEN/NOTIFY. API
+ *    handlers and the in-process job runner publish through it —
+ *    pg_notify('breadcrumb_events', ...) as plain SQL on whatever executor
+ *    the caller already has open (a job's transaction, so the event commits
+ *    atomically with the work that produced it).
  *  - startListenBridge() is the API process's RECEIVE side: ONE dedicated
  *    connection (never from the shared pool) LISTENs on the channel and
- *    fans each event out to the in-process subscribers for its user. This
- *    is the trap the issue warns about: an in-process EventEmitter alone
- *    cannot hear the worker, and a pooled connection cannot LISTEN (it
- *    would be checked back in and the subscription would die with it).
- *    The bridge reconnects (with backoff) if the connection drops, so a
- *    Postgres restart or proxy idle-timeout does not silently kill live
- *    delivery.
+ *    fans each event out to the in-process subscribers for its user. The
+ *    dedicated connection preserves commit-ordered delivery; a direct
+ *    EventEmitter call from a transaction could notify clients before the
+ *    transaction commits. A pooled connection cannot LISTEN (it would be
+ *    checked back in and the subscription would die with it). The bridge
+ *    reconnects (with backoff) if the connection drops, so a Postgres restart
+ *    or proxy idle-timeout does not silently kill live delivery.
  *
- * Delivery is always exactly-once-per-commit from the worker's point of
+ * Delivery is always exactly-once-per-commit from the job runner's point of
  * view: pg_notify delivers only when the publishing transaction commits, so
  * a rolled-back job emits nothing. The API fan-out is the only delivery
- * path — publish() never emits locally, so an API-side publisher cannot
- * double-deliver through both the emitter and the LISTEN connection.
+ * path — publish() never emits locally, so a publisher cannot double-deliver
+ * through both a local emitter and the LISTEN connection.
  *
  * Events also land in a per-user ring buffer (last 100) so a reconnecting
  * client can pass the id of its last seen event and get everything after it
@@ -215,7 +215,7 @@ function emitLocal(userId: string, event: BreadcrumbEvent): void {
 /**
  * Postgres caps a NOTIFY payload at 8000 bytes. Events are small by design,
  * but a notification payload is caller-supplied jsonb and could exceed it —
- * and pg_notify raising inside the worker's job transaction would roll the
+ * and pg_notify raising inside the job runner's transaction would roll the
  * WHOLE JOB back (review finding). Publish therefore drops the payload from
  * the event when it would overflow (the row keeps it; clients refetch by
  * id — see the schema comment). The remaining wire envelope is ~300 bytes
@@ -228,8 +228,8 @@ const MAX_NOTIFY_BYTES = 7_000;
  * Sends one event for a user. The executor is the caller's db handle or
  * open transaction — publishing on a tx means the event is delivered exactly
  * when that transaction commits (and never if it rolls back), which is the
- * atomicity the worker's chain() needs (raz.13). The API process receives it
- * via its LISTEN bridge and fans out to subscribers.
+ * atomicity the job runner's chain() needs (raz.13). The API process receives
+ * it via its LISTEN bridge and fans out to subscribers.
  */
 export async function publish(
   executor: Db | DbTx,

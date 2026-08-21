@@ -5,7 +5,7 @@ import "./tasks/index.js"; // register tasks so enqueue finds the schema
 import { logger } from "../logger.js";
 
 // Smoke-test CLI (breadcrumb-raz.12): enqueue one noop job so a running
-// `just dev-worker` picks it up and logs it.
+// `just dev` API picks it up and logs it.
 //
 //   just enqueue-noop
 

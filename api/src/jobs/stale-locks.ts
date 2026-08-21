@@ -4,18 +4,18 @@ import type { Pool } from "pg";
  * Stale-lock sweep for graphile-worker (breadcrumb-6x0).
  *
  * graphile-worker 0.17 releases job locks ONLY on graceful shutdown
- * (force_unlock_workers with its own worker id). A worker killed mid-task —
- * bun --watch dev restart, OOM, deploy kill — orphans its in-flight locks
- * FOREVER: the job sits locked next to a live polling worker and no sweep
- * ever claims it (observed: an import stuck at parse_ingredients for 25+
- * minutes while the worker polled happily).
+ * (force_unlock_workers with its own worker id). An API process killed
+ * mid-task — bun --watch dev restart, OOM, deploy kill — orphans its in-flight
+ * locks FOREVER: the job sits locked next to the live polling runner and no
+ * sweep ever claims it (observed: an import stuck at parse_ingredients for
+ * 25+ minutes while the runner polled happily).
  *
- * The worker entrypoint runs this ONCE at boot, before the runner starts
- * polling. A lock older than the threshold is dead by construction: no task
- * in this system legitimately runs 15 minutes (the slowest observed step is
- * a ~90s LLM extraction call), and a process cannot survive a restart, so
- * the lock's owner no longer exists. The tradeoff is deliberate: a genuinely
- * runaway >15-min task in a LIVE worker would be re-run once — recovering a
+ * The API runs this ONCE at boot, before the runner starts polling. A lock
+ * older than the threshold is dead by construction: no task in this system
+ * legitimately runs 15 minutes (the slowest observed step is a ~90s LLM
+ * extraction call), and a process cannot survive a restart, so the lock's
+ * owner no longer exists. The tradeoff is deliberate: a genuinely runaway
+ * >15-min task in a LIVE runner would be re-run once — recovering a
  * permanently stuck import beats double-running a pathological one.
  */
 export const STALE_LOCK_AGE_MS = 15 * 60_000;

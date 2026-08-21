@@ -6,7 +6,7 @@ import { logger } from "../logger.js";
 import * as schema from "./schema/index.js";
 
 /**
- * One shared pool for the process (api or worker). Size comes from
+ * One shared pool for the process (API or CLI). Size comes from
  * DATABASE_POOL_MAX (default 10). Closing the pool is the process's job —
  * migrate.ts and any graceful-shutdown path end it explicitly.
  */

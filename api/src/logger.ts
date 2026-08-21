@@ -3,7 +3,7 @@ import pino from "pino";
 const isDev = process.env.NODE_ENV !== "production";
 
 /**
- * Single pino instance shared by the API, the worker, and Fastify (via
+ * Single pino instance shared by the API, its job runner, and Fastify (via
  * loggerInstance). Dev renders one short colored line per event through
  * pino-pretty (already a devDependency); prod keeps raw JSON for log
  * shippers. Override the level with LOG_LEVEL (e.g. "warn" to go quiet).

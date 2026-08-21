@@ -14,11 +14,20 @@ import Fastify, {
   type FastifyReply,
   type FastifyRequest,
 } from "fastify";
+import {
+  Logger,
+  run,
+  type LogFunctionFactory,
+  type LogLevel,
+  type Runner,
+} from "graphile-worker";
 
 import { config, configForLog } from "./config.js";
 import { createContext } from "./context.js";
 import { runMigrations } from "./db/migrate.js";
 import { pool } from "./db/client.js";
+import { taskList } from "./jobs/index.js";
+import { releaseStaleJobLocks } from "./jobs/stale-locks.js";
 import { blobRoutes } from "./http/blobs.js";
 import { shareRoutes } from "./http/share.js";
 import { startListenBridge } from "./notifications/bus.js";
@@ -27,10 +36,31 @@ import { logger } from "./logger.js";
 import { blobStore } from "./storage/index.js";
 import { appRouter } from "./trpc/router.js";
 // Registers every task's payload schema + handler with the jobs registry so
-// tRPC procedures can call enqueue(tx, "imports.extract", …) at runtime.
-// The API never executes handlers (the worker does); registration here is
-// just the schema lookup enqueue() needs.
+// tRPC procedures can call enqueue(tx, "imports.extract", …) at runtime and
+// the in-process graphile-worker runner can execute the same handlers.
 import "./jobs/tasks/index.js";
+
+/**
+ * graphile-worker → pino adapter. Its default logger writes raw
+ * `[core] INFO: …` console lines outside our sink; routing through pino
+ * gives one formatting story (pretty in dev, JSON in prod) and one level
+ * filter (LOG_LEVEL). graphile levels are error/warning/info/debug; meta
+ * is dropped, same as graphile's own console factory (messages already
+ * embed job id, task, duration, and error text). Methods are .bind()'d:
+ * pino's loggers rely on `this`.
+ */
+const sink: Record<LogLevel, (msg: string) => void> = {
+  error: logger.error.bind(logger),
+  warning: logger.warn.bind(logger),
+  info: logger.info.bind(logger),
+  debug: logger.debug.bind(logger),
+};
+
+const workerLogFactory: LogFunctionFactory = () => (level, message) => {
+  sink[level](message);
+};
+
+const workerLogger = new Logger(workerLogFactory);
 
 logger.info({ config: configForLog }, "config loaded");
 
@@ -51,6 +81,16 @@ function rootCauseDetails(error: unknown): Record<string, unknown> | undefined {
 
 await runMigrations();
 
+// Recover locks orphaned by a previous API process that died mid-task
+// (breadcrumb-6x0): graphile-worker only releases on graceful shutdown.
+const released = await releaseStaleJobLocks(pool);
+if (released > 0) {
+  logger.warn(
+    { released },
+    "released stale job locks orphaned by a dead job runner",
+  );
+}
+
 // First-run bootstrap admin (raz.10): creates the instance's first admin
 // from BOOTSTRAP_ADMIN_EMAIL/PASSWORD when the users table is empty, or logs
 // a loud warning telling the operator to run `just create-admin`.
@@ -58,7 +98,7 @@ const { ensureBootstrapAdmin } = await import("./domain/auth/bootstrap.js");
 await ensureBootstrapAdmin();
 
 // Live event receive side (raz.14): one dedicated LISTEN connection (not
-// from the pool) that fans worker-emitted events out to SSE subscribers.
+// from the pool) that fans job-runner events out to SSE subscribers.
 // Started after migrations so the channel exists once the API serves.
 const eventBridge = await startListenBridge();
 
@@ -214,25 +254,65 @@ if (isDev) {
 }
 
 let shuttingDown = false;
-async function shutdown(signal: string): Promise<void> {
+let jobRunner: Runner | undefined;
+
+async function shutdown(signal: string, exitCode = 0): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, "shutting down");
   try {
     await app.close();
   } finally {
-    await eventBridge.stop();
-    await pool.end();
+    const runner = jobRunner;
+    jobRunner = undefined;
+    if (runner !== undefined) {
+      try {
+        await runner.stop(`API shutdown (${signal})`);
+      } catch (err) {
+        logger.error({ err }, "job runner shutdown failed");
+      }
+    }
+    try {
+      await eventBridge.stop();
+    } finally {
+      await pool.end();
+    }
   }
-  process.exit(0);
+  process.exit(exitCode);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
 try {
+  const runner = await run({
+    pgPool: pool,
+    concurrency: 5,
+    pollInterval: 1000,
+    taskList: taskList(),
+    logger: workerLogger,
+    // Fastify owns process signals now; shutdown() stops the runner before
+    // closing its shared pool.
+    noHandleSignals: true,
+  });
+  jobRunner = runner;
+  logger.info("job runner started (concurrency 5, pollInterval 1000ms)");
+  void runner.promise.then(
+    () => {
+      if (!shuttingDown) {
+        logger.error("job runner stopped unexpectedly");
+        void shutdown("job runner stopped unexpectedly", 1);
+      }
+    },
+    (err: unknown) => {
+      if (!shuttingDown) {
+        logger.error({ err }, "job runner failed");
+        void shutdown("job runner failed", 1);
+      }
+    },
+  );
+
   await app.listen({ port: config.PORT, host: config.HOST });
 } catch (err) {
-  logger.error({ err }, "failed to start api");
-  await pool.end();
-  process.exit(1);
+  logger.error({ err }, "failed to start api or job runner");
+  await shutdown("startup failure", 1);
 }

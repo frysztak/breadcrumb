@@ -36,7 +36,7 @@ const IMAGE = "tensorchord/vchord-postgres:pg18-v1.1.1";
 let container: StartedPostgreSqlContainer;
 let db: typeof import("../../src/db/client.js")["db"];
 let pool: Pool;
-/** Second pool — the "worker process" publishing events. */
+/** Second pool — a job-runner-like connection publishing events. */
 let workerDb: typeof import("../../src/db/client.js")["db"];
 let workerPool: Pool;
 let bus: typeof import("../../src/notifications/bus.js");

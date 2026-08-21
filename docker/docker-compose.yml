@@ -7,7 +7,7 @@
 # (/var/lib/postgresql/18/docker) and is NOT portable across major Postgres
 # versions — a future version bump needs a dump/restore.
 #
-# api/worker are the same image, two `bun build --compile` binaries.
+# The API binary runs both Fastify and the in-process job runner.
 
 services:
   postgres:
@@ -37,22 +37,12 @@ services:
       dockerfile: docker/Dockerfile
     command: ["breadcrumb-api"]
     environment:
+      NODE_ENV: production
       DATABASE_URL: postgres://breadcrumb:breadcrumb@postgres:5432/breadcrumb
       MIGRATIONS_DIR: /usr/local/share/breadcrumb/migrations
       PORT: "3000"
     ports:
       - "3000:3000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  worker:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    command: ["breadcrumb-worker"]
-    environment:
-      DATABASE_URL: postgres://breadcrumb:breadcrumb@postgres:5432/breadcrumb
     depends_on:
       postgres:
         condition: service_healthy

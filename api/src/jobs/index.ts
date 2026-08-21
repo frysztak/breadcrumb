@@ -25,7 +25,7 @@ import { DEFAULT_MAX_ATTEMPTS } from "./retry.js";
  *    checks.
  *
  * Task handlers get { payload (Zod-parsed), jobId, helpers }; the Zod schema
- * is enforced again in the worker before run() is called.
+ * is enforced again by the job runner before run() is called.
  *
  * Payload contract: schemas must be JSON-safe after parse (z.date() is fine —
  * Date round-trips through JSON as an ISO string — but Map/Set/bigint are
@@ -83,7 +83,7 @@ export function defineTask<TSchema extends z.ZodType>(def: {
     throw new Error(`task already registered: ${def.name}`);
   }
   handlers.set(def.name, async (rawPayload, helpers) => {
-    // Parse in the worker too: a job enqueued by a previous deploy with an
+    // Parse in the job runner too: a job enqueued by a previous deploy with an
     // older payload shape must fail loudly, not silently drop fields.
     const payload = def.schema.parse(rawPayload);
     // One line per job at info (graphile-worker only logs "Completed task"
@@ -123,7 +123,7 @@ export function enqueue(
 }
 
 /**
- * The graphile-worker task list for this process's worker entrypoint. All
+ * The graphile-worker task list for the API process's job runner. All
  * registered tasks become handlers; payloads are Zod-parsed before run().
  */
 export function taskList(): TaskList {
@@ -170,7 +170,7 @@ async function enqueueCore(
   const body = payload === undefined ? {} : payload;
   // Validate AND serialize the parse output: a z.date() (or transform)
   // validates on the raw input but must be persisted as its parsed form,
-  // or the worker's schema.parse would throw on every attempt.
+  // or the job runner's schema.parse would throw on every attempt.
   const parsed = schema.parse(body);
 
   const runAt = opts.runAt?.toISOString() ?? null;

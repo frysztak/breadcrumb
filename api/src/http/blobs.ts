@@ -55,7 +55,7 @@ export interface BlobRoutesOptions {
   createJob?: typeof createCaptureJob;
 }
 
-// Shared with the fetch step's image download (2dn.2 step 5): the worker
+// Shared with the fetch step's image download (2dn.2 step 5): the job runner
 // path must honour the same size/mime limits as the upload route.
 export { MAX_UPLOAD_BYTES, ALLOWED_MIME };
 
