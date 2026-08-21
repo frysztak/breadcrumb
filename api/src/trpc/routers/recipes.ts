@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  or,
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
@@ -310,6 +311,9 @@ export const recipesRouter = t.router({
         input.archived === true
           ? isNotNull(recipes.archivedAt)
           : isNull(recipes.archivedAt),
+        // Imported drafts stay in the inbox until approval; manual drafts
+        // remain visible in the library so the draft filter still has a use.
+        or(eq(recipes.state, "reviewed"), isNull(recipes.importedByUserId))!,
       ];
       if (input.q !== undefined && input.q !== "") {
         conditions.push(ilike(recipes.title, `%${input.q}%`));

@@ -85,6 +85,7 @@
     "ingredientCount": "{count, plural, one {# składnik} few {# składniki} many {# składników} other {# składnika}}",
     "added": "Dodano {time}",
     "addedBy": "Dodano {time} przez {name}",
+    "you": "Ciebie",
     "today": "dzisiaj",
     "ingredients": "Składniki",
     "steps": "Przygotowanie",

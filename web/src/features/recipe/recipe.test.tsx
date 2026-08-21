@@ -93,6 +93,55 @@ describe("recipe detail", () => {
       screen.getAllByRole("link", { name: "Open original page" })[0],
     ).toHaveAttribute("href", "https://example.com/soup");
   });
+
+  it("localizes the current-user attribution in Polish", async () => {
+    await i18n.changeLanguage("pl");
+    render(
+      <RecipeDetail
+        recipe={recipe({
+          authorUserId: "current-user",
+          authorDisplayName: "You",
+          createdAt: new Date().toISOString(),
+        })}
+        units={[]}
+        canDelete={false}
+        currentUserId="current-user"
+        onEdit={() => {}}
+        onArchive={async () => {}}
+        onDelete={async () => {}}
+      />,
+    );
+
+    expect(screen.getByText("Dodano dzisiaj przez Ciebie")).toBeInTheDocument();
+  });
+
+  it("keeps the desktop recipe hero at 220px", () => {
+    render(
+      <RecipeDetail
+        recipe={recipe({
+          mainImageId: "recipe-image",
+          images: [
+            {
+              id: "recipe-image",
+              blobId: "blob",
+              position: 0,
+              url: "/api/blobs/blob",
+              thumbUrl: null,
+            },
+          ],
+        })}
+        units={[]}
+        canDelete={false}
+        onEdit={() => {}}
+        onArchive={async () => {}}
+        onDelete={async () => {}}
+      />,
+    );
+
+    expect(screen.getByRole("img", { name: "Weeknight soup" })).toHaveClass(
+      "md:h-[220px]",
+    );
+  });
 });
 
 describe("recipe editor patch", () => {

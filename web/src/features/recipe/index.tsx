@@ -94,6 +94,7 @@ export function RecipePage({ recipeId }: { recipeId: string }) {
       recipe={recipe}
       units={unitsQuery.data ?? []}
       canDelete={user?.role === "admin" || recipe.importedByUserId === user?.id}
+      currentUserId={user?.id}
       onEdit={() =>
         void router.navigate({
           to: "/recipes/$recipeId/edit",

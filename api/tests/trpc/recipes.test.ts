@@ -303,6 +303,40 @@ describe("recipes.list (acceptance: keyset + stable)", () => {
     expect(active.id).not.toBeUndefined();
   });
 
+  it("hides imported drafts but keeps manual drafts until approval", async () => {
+    const manual = await caller.recipes.create(
+      doc({ title: "Manual draft", state: "draft" }),
+    );
+    const [pending] = await db
+      .insert(schema.recipes)
+      .values({
+        title: "Pending import",
+        state: "draft",
+        importedByUserId: user.id,
+      })
+      .returning();
+    const [approved] = await db
+      .insert(schema.recipes)
+      .values({
+        title: "Approved import",
+        state: "reviewed",
+        importedByUserId: user.id,
+      })
+      .returning();
+
+    const all = await caller.recipes.list({});
+    const titles = all.items.map((item) => item.title);
+    expect(titles).toContain(manual.title);
+    expect(titles).not.toContain(pending!.title);
+    expect(titles).toContain(approved!.title);
+
+    const drafts = await caller.recipes.list({ state: "draft" });
+    expect(drafts.items.map((item) => item.title)).toContain(manual.title);
+    expect(drafts.items.map((item) => item.title)).not.toContain(
+      pending!.title,
+    );
+  });
+
   it("filters by q, state and tagIds (AND)", async () => {
     const t1 = await caller.recipes.create(
       doc({ title: "Chicken Soup", state: "reviewed", tags: ["obiad"] }),

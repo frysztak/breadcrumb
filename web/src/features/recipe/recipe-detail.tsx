@@ -47,6 +47,7 @@ export function RecipeDetail({
   recipe,
   units,
   canDelete,
+  currentUserId,
   onEdit,
   onArchive,
   onDelete,
@@ -54,6 +55,7 @@ export function RecipeDetail({
   recipe: RecipeRecord;
   units: UnitOption[];
   canDelete: boolean;
+  currentUserId?: string | null;
   onEdit: () => void;
   onArchive: () => Promise<void>;
   onDelete: () => Promise<void>;
@@ -74,7 +76,15 @@ export function RecipeDetail({
     recipe.images.find((image) => image.id === recipe.mainImageId) ??
     recipe.images[0];
   const unitNames = new Map(units.map((unit) => [unit.code, unit.displayName]));
-  const byline = recipe.importedByDisplayName ?? recipe.authorDisplayName;
+  const bylineUserId = recipe.importedByUserId ?? recipe.authorUserId;
+  const rawByline = recipe.importedByDisplayName ?? recipe.authorDisplayName;
+  const byline =
+    (currentUserId !== null &&
+      currentUserId !== undefined &&
+      bylineUserId === currentUserId) ||
+    rawByline === "You"
+      ? t("recipe:detail.you")
+      : rawByline;
 
   const archive = async () => {
     if (isArchiving) return;
@@ -385,14 +395,8 @@ function Hero({
   /* Full-bleed band under the top bar — square corners, no side gutter, a
      single hairline where it meets the content. 180px on the phone (5c),
      220px on the desktop screen (5a). */
-  /* 220px is the 5a value and it holds on a tall window. Below that the
-     hero scales instead of staying constant: the desktop surface is
-     viewport-locked, so every pixel the hero keeps is a pixel the two
-     columns never get, and on a short laptop screen a fixed 220px band was
-     taking 30% of the window to show one photo. The phone layout scrolls,
-     so nothing there is competing and 180px stays flat. */
   const frame =
-    "recipe-print-hero h-[180px] w-full flex-none border-b border-(--border-subtle) md:h-[clamp(96px,20vh,220px)]";
+    "recipe-print-hero h-[180px] w-full flex-none border-b border-(--border-subtle) md:h-[220px]";
   if (image === undefined) {
     return (
       <div

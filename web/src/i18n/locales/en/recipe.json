@@ -85,6 +85,7 @@
     "ingredientCount": "{count, plural, one {# ingredient} other {# ingredients}}",
     "added": "Added {time}",
     "addedBy": "Added {time} by {name}",
+    "you": "You",
     "today": "today",
     "ingredients": "Ingredients",
     "steps": "Method",

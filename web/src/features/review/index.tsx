@@ -266,15 +266,13 @@ export function ReviewPage({ jobId }: { jobId: string }) {
         onDiscard={discard}
         onImagesChanged={refreshImages}
         onReviewed={(result) => {
-          if (result.stale) {
-            // Keep the completed document mounted before refreshing the job.
-            // A stale reviewed save must visibly report its last-write-wins
-            // result.
-            setReviewedRecipe(result.recipe);
-          } else {
-            void queryClient.invalidateQueries(api.jobs.pathFilter());
-            void router.navigate({ to: "/inbox", ignoreBlocker: true });
-          }
+          if (result.stale) setReviewedRecipe(result.recipe);
+          void queryClient.invalidateQueries(api.jobs.pathFilter());
+          void router.navigate({
+            to: "/recipes/$recipeId",
+            params: { recipeId: result.recipe.id },
+            ignoreBlocker: true,
+          });
         }}
       />
     </>
