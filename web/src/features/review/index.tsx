@@ -31,6 +31,7 @@ import {
 import { ImageManager } from "@/features/recipe/recipe-editor";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
+import { PageCrumb } from "@/shared/components/page-crumbs";
 import { useIsMobile } from "@/shared/hooks/use-mobile";
 import {
   AlertDialog,
@@ -254,24 +255,29 @@ export function ReviewPage({ jobId }: { jobId: string }) {
   };
 
   return (
-    <ReviewEditor
-      initialRecipe={recipe}
-      units={unitsQuery.data ?? []}
-      reviewComplete={reviewComplete}
-      onSave={save}
-      onDiscard={discard}
-      onImagesChanged={refreshImages}
-      onReviewed={(result) => {
-        if (result.stale) {
-          // Keep the completed document mounted before refreshing the job. A
-          // stale reviewed save must visibly report its last-write-wins result.
-          setReviewedRecipe(result.recipe);
-        } else {
-          void queryClient.invalidateQueries(api.jobs.pathFilter());
-          void router.navigate({ to: "/inbox", ignoreBlocker: true });
-        }
-      }}
-    />
+    <>
+      {/* crumbsReview (3c) closes on the recipe under review. */}
+      <PageCrumb label={recipe.title} />
+      <ReviewEditor
+        initialRecipe={recipe}
+        units={unitsQuery.data ?? []}
+        reviewComplete={reviewComplete}
+        onSave={save}
+        onDiscard={discard}
+        onImagesChanged={refreshImages}
+        onReviewed={(result) => {
+          if (result.stale) {
+            // Keep the completed document mounted before refreshing the job.
+            // A stale reviewed save must visibly report its last-write-wins
+            // result.
+            setReviewedRecipe(result.recipe);
+          } else {
+            void queryClient.invalidateQueries(api.jobs.pathFilter());
+            void router.navigate({ to: "/inbox", ignoreBlocker: true });
+          }
+        }}
+      />
+    </>
   );
 }
 
@@ -455,7 +461,7 @@ export function ReviewEditor({
   );
 
   return (
-    <div className="mx-auto max-w-190 px-4 pt-6 pb-8 md:px-6 md:pt-8">
+    <div className="mx-auto max-w-190 px-4 pt-6 pb-8 md:px-6">
       {staleNotice ? (
         <Alert className="mb-4">
           <AlertTriangle />

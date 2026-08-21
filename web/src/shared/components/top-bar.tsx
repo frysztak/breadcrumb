@@ -1,17 +1,20 @@
+import * as React from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 
-import { PATH_CRUMBS } from "@/shared/lib/nav";
+import { PATH_CRUMBS, RECIPE_TRAIL, REVIEW_TRAIL } from "@/shared/lib/nav";
 import {
   Breadcrumb,
   BreadcrumbItem,
+  BreadcrumbLink,
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
 import { PageActionsOutlet } from "@/shared/components/page-actions";
+import { usePageCrumb } from "@/shared/components/page-crumbs";
 import { SidebarTrigger } from "@/shared/components/ui/sidebar";
 
 /** 56px top bar: breadcrumb trail left, primary action right — the shell
@@ -21,16 +24,31 @@ import { SidebarTrigger } from "@/shared/components/ui/sidebar";
 export function TopBar() {
   const { t } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The record title for a detail surface, published by the page that
+  // loaded it (screen 5a's third crumb). Null everywhere else.
+  const pageCrumb = usePageCrumb();
   // Deliberately-broken fallback: an unmapped route must be OBVIOUS (the
   // key renders raw — "common:breadcrumb" — instead of a plausible label
   // that masks a missing PATH_CRUMBS entry during review).
-  const crumbs =
-    PATH_CRUMBS[pathname] ??
-    (pathname.startsWith("/review/")
-      ? { labelKey: "review:title", parentKey: "inbox:title" }
+  const trail: { label: string; to?: string }[] = React.useMemo(() => {
+    const detail = pathname.startsWith("/review/")
+      ? REVIEW_TRAIL
       : pathname.startsWith("/recipes/")
-        ? { labelKey: "recipe:title", parentKey: "common:library" }
-        : { labelKey: "common:breadcrumb" });
+        ? RECIPE_TRAIL
+        : null;
+    const statics = detail?.prefix ?? PATH_CRUMBS[pathname];
+    const resolved = (statics ?? [{ labelKey: "common:breadcrumb" }]).map(
+      (crumb) => ({ label: t(crumb.labelKey), to: crumb.to }),
+    );
+    if (detail === null) return resolved;
+    // The record title is already a display string — never an i18next key,
+    // so it must not go through t() (a title containing a colon would
+    // otherwise be read as "namespace:key" and come back mangled).
+    const tail =
+      pageCrumb ??
+      (detail.fallbackKey === undefined ? null : t(detail.fallbackKey));
+    return tail === null ? resolved : [...resolved, { label: tail }];
+  }, [pathname, pageCrumb, t]);
 
   return (
     <header
@@ -40,17 +58,31 @@ export function TopBar() {
       {/* Mobile-only: opens the offcanvas Sheet drawer (collapsible="offcanvas").
           Hidden on desktop where the 248px rail is always visible. */}
       <SidebarTrigger className="md:hidden" />
-      <Breadcrumb>
+      <Breadcrumb className="min-w-0">
         <BreadcrumbList>
-          {crumbs.parentKey ? (
-            <>
-              <BreadcrumbItem>{t(crumbs.parentKey)}</BreadcrumbItem>
-              <BreadcrumbSeparator />
-            </>
-          ) : null}
-          <BreadcrumbItem>
-            <BreadcrumbPage>{t(crumbs.labelKey)}</BreadcrumbPage>
-          </BreadcrumbItem>
+          {trail.map((crumb, index) => {
+            const last = index === trail.length - 1;
+            return (
+              <React.Fragment key={`${crumb.label}-${index}`}>
+                <BreadcrumbItem className="min-w-0">
+                  {last ? (
+                    <BreadcrumbPage className="truncate">
+                      {crumb.label}
+                    </BreadcrumbPage>
+                  ) : crumb.to === undefined || crumb.to === pathname ? (
+                    // The section root on its own page: still a level, but
+                    // linking it back to where you already are is noise.
+                    <span className="text-(--text-muted)">{crumb.label}</span>
+                  ) : (
+                    <BreadcrumbLink render={<Link to={crumb.to} />}>
+                      {crumb.label}
+                    </BreadcrumbLink>
+                  )}
+                </BreadcrumbItem>
+                {last ? null : <BreadcrumbSeparator />}
+              </React.Fragment>
+            );
+          })}
         </BreadcrumbList>
       </Breadcrumb>
 

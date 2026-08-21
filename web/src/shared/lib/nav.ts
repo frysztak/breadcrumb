@@ -59,22 +59,72 @@ export const PATH_TITLES: Record<string, string> = {
   "/capture": "common:addRecipe",
 };
 
-/** Breadcrumb trail per path, mirroring the mockup's crumbsInbox
- * ([{ Library }, { Import inbox }]). Main-section pages sit under the
- * "Library" root; Instance pages stand alone. Values are i18next keys. */
-export const PATH_CRUMBS: Record<
-  string,
-  { labelKey: string; parentKey?: string }
-> = {
-  "/library": { labelKey: "library:title", parentKey: "common:library" },
-  "/inbox": { labelKey: "inbox:title", parentKey: "common:library" },
-  "/foods": { labelKey: "foods:title", parentKey: "common:library" },
-  "/collections": {
-    labelKey: "collections:title",
-    parentKey: "common:library",
-  },
-  "/capture": { labelKey: "common:addRecipe", parentKey: "common:library" },
-  "/notifications": { labelKey: "common:notifications" },
-  "/settings": { labelKey: "settings:title" },
-  "/admin": { labelKey: "admin:title" },
+/** One crumb in the top-bar trail. `to` makes it a link; the section root
+ * ("Library") points at /library, so every crumb above the current page is
+ * navigable (the mockups draw all non-final crumbs as click targets). The
+ * final crumb is rendered as the current page and never links. Values are
+ * i18next keys. */
+export interface Crumb {
+  labelKey: string;
+  to?: string;
+}
+
+/** Breadcrumb trail per path, mirroring the mockups' crumb arrays
+ * (crumbsLibrary = [Library, All recipes], crumbsInbox = [Library, Import
+ * inbox]). Main-section pages sit under the "Library" root; Instance pages
+ * stand alone. Detail surfaces (/recipes/$id, /review/$jobId) extend their
+ * trail at render with the record's own title — see PageCrumb. */
+export const PATH_CRUMBS: Record<string, Crumb[]> = {
+  "/library": [
+    { labelKey: "common:library", to: "/library" },
+    { labelKey: "library:title" },
+  ],
+  "/inbox": [
+    { labelKey: "common:library", to: "/library" },
+    { labelKey: "inbox:title" },
+  ],
+  "/foods": [
+    { labelKey: "common:library", to: "/library" },
+    { labelKey: "foods:title" },
+  ],
+  "/collections": [
+    { labelKey: "common:library", to: "/library" },
+    { labelKey: "collections:title" },
+  ],
+  "/capture": [
+    { labelKey: "common:library", to: "/library" },
+    { labelKey: "common:addRecipe" },
+  ],
+  "/notifications": [{ labelKey: "common:notifications" }],
+  "/settings": [{ labelKey: "settings:title" }],
+  "/admin": [{ labelKey: "admin:title" }],
+};
+
+/** Trails for the two parameterised detail routes, as a static prefix plus
+ * the record title the page publishes at render (see PageCrumb).
+ *
+ * Screen 5a's crumbsDetail is three levels — Library / All recipes / Miso
+ * butter udon — so the recipe's own title IS the third level, and
+ * `fallbackKey` only stands in while the query is still in flight. 3c's
+ * crumbsReview is Import inbox / Review / Nan's ginger loaf: "Review" is a
+ * level of its own, so the title appends to a two-crumb prefix. */
+export interface DetailTrail {
+  prefix: Crumb[];
+  /** Rendered as the final crumb until the page publishes a title. */
+  fallbackKey?: string;
+}
+
+export const RECIPE_TRAIL: DetailTrail = {
+  prefix: [
+    { labelKey: "common:library", to: "/library" },
+    { labelKey: "library:title", to: "/library" },
+  ],
+  fallbackKey: "recipe:title",
+};
+
+export const REVIEW_TRAIL: DetailTrail = {
+  prefix: [
+    { labelKey: "inbox:title", to: "/inbox" },
+    { labelKey: "review:title" },
+  ],
 };

@@ -31,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
 import { PageActions } from "@/shared/components/page-actions";
+import { PageCrumb } from "@/shared/components/page-crumbs";
 import { Switch } from "@/shared/components/ui/switch";
 import { Tag, tagColor } from "@/shared/components/ui/tag";
 import {
@@ -110,6 +111,9 @@ export function RecipeDetail({
        the two columns do. Only from md up — the phone layout (5c) is a
        normal scrolling document with tabs. */
     <article className="recipe-print-root flex flex-col md:min-h-0 md:flex-1 md:overflow-hidden">
+      {/* crumbsDetail (5a) is Library / All recipes / <recipe title>: the
+          third level is this record, so the top bar can only get it here. */}
+      <PageCrumb label={recipe.title} />
       <PageActions>
         <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
           <Pencil data-icon="inline-start" />
