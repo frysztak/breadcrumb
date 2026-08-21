@@ -1,6 +1,5 @@
 {
   "title": "All recipes",
-  "summary": "{count, plural, one {# recipe} other {# recipes}} · newest first",
   "filterPlaceholder": "Filter by title",
   "filterScope": "Filtering loaded recipes — {shown} of {loaded} match",
   "draftsOnly": "Drafts only",

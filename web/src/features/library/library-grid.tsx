@@ -1,7 +1,10 @@
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { LoaderCircle, Plus, Search, Soup } from "lucide-react";
+import { LoaderCircle, Plus, Search, Soup, Users } from "lucide-react";
+
+import { useIsMobile } from "@/shared/hooks/use-mobile";
+import { PageActions } from "@/shared/components/page-actions";
 
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -47,13 +50,20 @@ export interface LibraryGridProps {
 
 /** Grid gap in px — keep in sync with gap-x-5 / pb-5 below. */
 const GRID_GAP = 20;
-/** Card height below the 4:3 thumbnail: body paddings + two-line title +
- * meta row + the row's bottom gap. The title area reserves two lines so the
- * row height is deterministic (no jumps when data lands, mockup 4e). */
-const CARD_BODY = 117;
+/** Card height below the 4:3 thumbnail, at the DS's .bc-recipe__body
+ * metrics: 12px top + 16px bottom padding, a two-line title at 17px/1.28,
+ * an 8px gap and the 16px meta row. The title area reserves both lines so
+ * the row height is deterministic (no jumps when data lands, mockup 4e) —
+ * the mockup's own titles all fit on one line, but real ones do not. */
+const CARD_BODY = 96;
 
+/** `width` is the GRID's width, not the viewport's — the rail and the page
+ * gutters are already subtracted. Screen 4a is 1280 wide, which leaves the
+ * grid 984px and draws four columns; thresholds keyed to viewport-sized
+ * numbers (1024) fell to three there and made every card ~80px too wide.
+ * 960 is 4 × 231 + 3 × 20, i.e. the mockup's own card width. */
 export function columnsForWidth(width: number): number {
-  if (width >= 1024) return 4;
+  if (width >= 960) return 4;
   if (width >= 640) return 3;
   return 2;
 }
@@ -101,6 +111,7 @@ function useGridColumns(
  */
 export function LibraryGrid(props: LibraryGridProps) {
   const { t } = useTranslation();
+  const isMobile = useIsMobile();
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const widthRef = React.useRef<HTMLDivElement | null>(null);
   const filterRef = React.useRef<HTMLInputElement | null>(null);
@@ -108,7 +119,10 @@ export function LibraryGrid(props: LibraryGridProps) {
   const estimateRef = React.useRef(250);
   const onWidth = React.useCallback((width: number) => {
     const columns = columnsForWidth(width);
-    const cardWidth = Math.max(120, (width - GRID_GAP * (columns - 1)) / columns);
+    const cardWidth = Math.max(
+      120,
+      (width - GRID_GAP * (columns - 1)) / columns,
+    );
     estimateRef.current = Math.round(cardWidth * 0.75 + CARD_BODY);
   }, []);
   const columns = useGridColumns(widthRef, onWidth);
@@ -253,49 +267,78 @@ export function LibraryGrid(props: LibraryGridProps) {
     setFocusIndex(next);
   };
 
+  // One input, two homes: exactly one of the two branches below renders it,
+  // so filterRef always points at the field the "/" shortcut should focus.
+  const filterInput = (
+    <>
+      <Input
+        ref={filterRef}
+        value={props.filterQuery}
+        onChange={(event) => props.onFilterChange(event.target.value)}
+        placeholder={t("library:filterPlaceholder")}
+        aria-label={t("library:filterPlaceholder")}
+        className={isMobile ? "h-[42px] pl-9" : "h-7 pr-9 pl-8"}
+      />
+      <Search
+        className={`pointer-events-none absolute inset-y-0 my-auto text-muted-foreground ${
+          isMobile ? "left-3 size-4" : "left-2.5 size-3.5"
+        }`}
+      />
+    </>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="mx-auto w-full max-w-(--content-max) px-6 pt-8 pb-5">
+      {/* Screen 4a puts the title filter and the add action in the 56px top
+          bar, not in the page header: the bar is the shell's action strip,
+          and the header below it is the title only. Publishing both replaces
+          the bar's global Add recipe fallback, which is the same button — so
+          the bar's contents are unchanged apart from the input arriving to
+          its left.
+
+          Desktop only. The phone (4f) has no room for a 280px input beside
+          the sidebar trigger and the crumb trail, and does not ask for one:
+          it stacks a full-width 42px field under the title instead. Leaving
+          the bar unpublished there also restores its own Add recipe button,
+          which is the only add affordance on a phone. */}
+      {isMobile ? null : (
+        <PageActions>
+          <div className="relative w-70">
+            {filterInput}
+            <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center">
+              <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                /
+              </kbd>
+            </span>
+          </div>
+          <Button type="button" size="sm" onClick={props.onCapture}>
+            <Plus data-icon="inline-start" />
+            {t("common:addRecipe")}
+          </Button>
+        </PageActions>
+      )}
+
+      <header className="mx-auto w-full max-w-(--content-max) px-4 pt-4 pb-3 md:px-6 md:pt-7">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="font-display text-3xl font-medium tracking-tight text-foreground">
-              {t("library:title")}
-            </h1>
-            {!props.isLoading && props.loadedCount > 0 ? (
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t("library:summary", { count: props.loadedCount })}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative w-64">
-              <Input
-                ref={filterRef}
-                value={props.filterQuery}
-                onChange={(event) => props.onFilterChange(event.target.value)}
-                placeholder={t("library:filterPlaceholder")}
-                aria-label={t("library:filterPlaceholder")}
-                className="pr-9"
-              />
-              <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center">
-                <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
-                  /
-                </kbd>
-              </span>
-            </div>
-            <label className="flex items-center gap-2 text-sm text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={props.draftsOnly}
-                onChange={(event) =>
-                  props.onDraftsOnlyChange(event.target.checked)
-                }
-                className="size-4 accent-primary"
-              />
-              {t("library:draftsOnly")}
-            </label>
-          </div>
+          <h1 className="font-display text-xl leading-[1.2] font-medium tracking-tight text-foreground md:text-3xl">
+            {t("library:title")}
+          </h1>
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={props.draftsOnly}
+              onChange={(event) =>
+                props.onDraftsOnlyChange(event.target.checked)
+              }
+              className="size-4 accent-primary"
+            />
+            {t("library:draftsOnly")}
+          </label>
         </div>
+        {/* 4f: the phone stacks the filter under the title as a full-width
+            42px field (--control-height-lg), with no "/" hint — there is no
+            keyboard to press it on. */}
+        {isMobile ? <div className="relative mt-2.5">{filterInput}</div> : null}
         {filterActive && !props.isLoading && props.loadedCount > 0 ? (
           <p className="mt-2 text-xs text-muted-foreground">
             {t("library:filterScope", {
@@ -312,7 +355,12 @@ export function LibraryGrid(props: LibraryGridProps) {
         data-scroll-container
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        <div className="mx-auto w-full max-w-(--content-max) px-6 pb-10">
+        {/* pt-2 is headroom, not spacing: the scroller clips (overflow-y:auto
+            computes overflow-x:auto too), so at scrollTop 0 the first row's
+            2px hover lift and the top of its shadow were cut off. The header
+            gives back the same 8px from its pb, keeping the mockup's 20px
+            gap between the title block and the grid. */}
+        <div className="mx-auto w-full max-w-(--content-max) px-4 pt-2 pb-10 md:px-6">
           <div ref={widthRef} data-grid-width>
             {props.isLoading ? <SkeletonGrid /> : null}
             {!props.isLoading && props.loadedCount === 0 ? (
@@ -407,6 +455,12 @@ const RecipeCardView = React.forwardRef<
     card.servings === null || card.servings.trim() === ""
       ? null
       : Number(card.servings);
+  const servingsLabel =
+    card.servings === null || card.servings.trim() === ""
+      ? null
+      : numericServings !== null && Number.isFinite(numericServings)
+        ? t("library:servings", { count: numericServings })
+        : card.servings;
   return (
     <a
       ref={ref}
@@ -427,12 +481,18 @@ const RecipeCardView = React.forwardRef<
         event.preventDefault();
         onOpen(card.id);
       }}
-      className="flex flex-col overflow-hidden rounded-xl border border-border bg-card outline-none transition-[border-color,transform] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="flex flex-col overflow-hidden rounded-xl border border-(--border-subtle) bg-card outline-none [transform:translateY(0)] [transition:var(--transition-card)] hover:border-(--primary-soft-border) hover:shadow-[var(--shadow-md)] hover:[transform:translateY(-2px)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       {/* Fixed 4:3 box: the image loads into reserved space, zero layout
           shift (acceptance). The src is ALWAYS the thumb derivative —
-          mainImageThumbUrl, never the full blob. */}
-      <div className="relative aspect-4/3 overflow-hidden bg-gradient-to-br from-(--crumb-750) to-(--crumb-850)">
+          mainImageThumbUrl, never the full blob.
+
+          after:* is the DS's .bc-recipe__photo::after — a 3px dot grid
+          (--texture-grain) at half opacity laid over the whole box. It reads
+          as paper tooth on the flat placeholder gradient and takes the
+          plastic sheen off a photo; the DS applies it to both, so this does
+          too. */}
+      <div className="relative aspect-4/3 overflow-hidden bg-gradient-to-br from-(--crumb-750) to-(--crumb-850) after:absolute after:inset-0 after:bg-[image:var(--texture-grain)] after:opacity-50 after:content-[''] after:[background-size:var(--texture-grain-size)]">
         {card.mainImageThumbUrl !== null ? (
           <img
             src={card.mainImageThumbUrl}
@@ -446,25 +506,34 @@ const RecipeCardView = React.forwardRef<
             <Soup aria-hidden className="size-8" />
           </div>
         )}
+        {/* .bc-recipe__scrim: the badge sits on the photo, so it gets its own
+            ground rather than relying on whatever the thumbnail happens to
+            be. Only drawn when there is a badge to carry. */}
         {draft ? (
-          <div className="absolute bottom-2 left-2">
-            <Badge variant="secondary">{t("library:draftBadge")}</Badge>
-          </div>
+          <>
+            <div className="absolute inset-x-0 bottom-0 z-1 h-[52%] bg-gradient-to-t from-[rgba(12,9,7,0.82)] to-transparent" />
+            <div className="absolute bottom-2 left-2 z-2">
+              <Badge variant="primary">{t("library:draftBadge")}</Badge>
+            </div>
+          </>
         ) : null}
       </div>
-      {/* Fixed-height body: the title reserves two lines and the meta row is
-          always 16px, so every card in a row is the same height and the
-          virtualizer's row estimate stays exact. */}
-      <div className="flex flex-1 flex-col gap-1.5 p-3.5">
-        <h3 className="line-clamp-2 min-h-[2.6em] font-display text-lg leading-[1.3] font-medium tracking-tight text-foreground">
+      {/* Fixed-height body at .bc-recipe__body's metrics: the title reserves
+          two lines and the meta row is always 16px, so every card in a row is
+          the same height and the virtualizer's row estimate stays exact. */}
+      <div className="flex flex-1 flex-col gap-2 px-4 pt-3 pb-4">
+        <h3 className="line-clamp-2 min-h-[2.56em] font-display text-lg leading-[1.28] font-medium tracking-tight text-(--text-strong)">
           {card.title}
         </h3>
-        <p className="h-4 text-xs text-muted-foreground">
-          {card.servings === null || card.servings.trim() === ""
-            ? ""
-            : numericServings !== null && Number.isFinite(numericServings)
-              ? t("library:servings", { count: numericServings })
-              : card.servings}
+        {/* .bc-recipe__meta: mono 11px with a 12px glyph, not the body sans —
+            the same tally face the inbox and the detail header use. */}
+        <p className="flex h-4 items-center gap-1 font-mono text-[11px] text-(--text-muted)">
+          {servingsLabel === null ? null : (
+            <>
+              <Users aria-hidden className="size-3" />
+              {servingsLabel}
+            </>
+          )}
         </p>
       </div>
     </a>
@@ -599,12 +668,14 @@ function SkeletonGrid() {
       {Array.from({ length: 8 }, (_, index) => (
         <div
           key={index}
-          className="overflow-hidden rounded-xl border border-border bg-card"
+          className="overflow-hidden rounded-xl border border-(--border-subtle) bg-card"
         >
           <Skeleton className="aspect-4/3 rounded-none" />
-          <div className="flex flex-col gap-2.5 p-3.5">
+          {/* Same body box as a real card (CARD_BODY): 12/16/16 padding, an
+              8px gap, two title lines and a 16px meta row. */}
+          <div className="flex flex-col gap-2 px-4 pt-3 pb-4">
             <Skeleton className="h-11 w-full" />
-            <Skeleton className="h-3 w-1/2" />
+            <Skeleton className="h-4 w-1/2" />
           </div>
         </div>
       ))}

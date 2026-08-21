@@ -18,12 +18,11 @@ import {
  * browser, and the tests assert that.
  */
 
-const ROW_H = 316; // 265px card width * 0.75 (4:3 image) + 117 body/gap
+// An arbitrary stand-in for the measured row height — jsdom measures
+// nothing, so estimate and "measured" value are both this number.
+const ROW_H = 316;
 
-function card(
-  id: number,
-  overrides: Partial<LibraryCard> = {},
-): LibraryCard {
+function card(id: number, overrides: Partial<LibraryCard> = {}): LibraryCard {
   return {
     id: `00000000-0000-0000-0000-${String(id).padStart(12, "0")}`,
     title: `Recipe ${id}`,
@@ -94,6 +93,9 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  // innerWidth is stubbed by the phone-layout test; leaking it would put
+  // every test after it into the mobile branch.
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth");
   Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight");
 });
@@ -112,6 +114,8 @@ describe("chunkCards / columnsForWidth", () => {
 
   it("picks 4 columns at desktop, 3 at tablet, 2 on phones", () => {
     expect(columnsForWidth(1120)).toBe(4);
+    // Screen 4a's own grid width at a 1280 viewport — must be four columns.
+    expect(columnsForWidth(984)).toBe(4);
     expect(columnsForWidth(900)).toBe(3);
     expect(columnsForWidth(500)).toBe(2);
   });
@@ -157,9 +161,7 @@ describe("LibraryGrid rendering", () => {
 
   it("shows the first-run empty state with a capture action", () => {
     const { onCapture } = renderGrid({ cards: [], loadedCount: 0 });
-    expect(
-      screen.getByText("Nothing on this shelf yet"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Nothing on this shelf yet")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Add your first/ }));
     expect(onCapture).toHaveBeenCalled();
   });
@@ -167,13 +169,16 @@ describe("LibraryGrid rendering", () => {
   it("shows grid-shaped skeletons while loading", () => {
     const { container } = renderGrid({ isLoading: true });
     expect(screen.getByRole("status")).toBeInTheDocument();
-    expect(
-      container.querySelectorAll('[data-slot="skeleton"]').length,
-    ).toBe(24); // 8 placeholder cards × image + title + meta bars
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(
+      24,
+    ); // 8 placeholder cards × image + title + meta bars
   });
 
   it("mounts only the visible row band plus overscan", () => {
-    renderGrid({ cards: Array.from({ length: 40 }, (_, i) => card(i + 1)), loadedCount: 40 });
+    renderGrid({
+      cards: Array.from({ length: 40 }, (_, i) => card(i + 1)),
+      loadedCount: 40,
+    });
     // 720px scrollport / 316px rows → 3 rows visible + 4 overscan → 7 rows
     // (28 cards) mounted. Row 8+ (cards 29–40) must NOT be in the DOM.
     expect(screen.getByText("Recipe 1")).toBeInTheDocument();
@@ -226,9 +231,7 @@ describe("client-side title filter", () => {
       hasMore: true,
       filterQuery: "soup",
     });
-    expect(
-      screen.getByText(/load more to search further/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/load more to search further/)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Load more/ }),
     ).toBeInTheDocument();
@@ -248,6 +251,32 @@ describe("draft toggle", () => {
     });
     fireEvent.click(screen.getByRole("checkbox", { name: "Drafts only" }));
     expect(onDraftsOnlyChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("filter placement", () => {
+  // The filter and Add recipe are published into the 56px top bar via
+  // PageActions (screen 4a). No provider is mounted here, so PageActions
+  // falls back to rendering inline — which is exactly what makes the split
+  // observable: on the phone (4f) the grid publishes nothing to the bar and
+  // stacks the filter under the title instead.
+  it("publishes the filter and add action to the top bar on desktop", () => {
+    renderGrid({ cards: [card(1)], loadedCount: 1 });
+    expect(screen.getByPlaceholderText("Filter by title")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add recipe" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the filter in the page header on the phone", () => {
+    vi.stubGlobal("innerWidth", 480);
+    renderGrid({ cards: [card(1)], loadedCount: 1 });
+    // Still one filter, never two — filterRef must point at a single field.
+    expect(screen.getAllByPlaceholderText("Filter by title")).toHaveLength(1);
+    // The bar keeps its own Add recipe on a phone, so the grid publishes none.
+    expect(
+      screen.queryByRole("button", { name: "Add recipe" }),
+    ).not.toBeInTheDocument();
   });
 });
 

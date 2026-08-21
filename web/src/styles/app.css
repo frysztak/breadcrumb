@@ -313,6 +313,13 @@
   --transition-surface:
     background-color var(--duration-base) var(--ease-out),
     transform var(--duration-base) var(--ease-out);
+  /* DS .bc-recipe (components/recipes/recipes.css): a library card lifts on
+     hover, so it animates border, transform AND shadow together — the three
+     properties --transition-surface leaves out. */
+  --transition-card:
+    border-color var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
 
   /* Elevation (tokens/elevation.css). Dark UI reads elevation as surface
      lightening plus a hairline, so the shadows stay tight and neutral. */

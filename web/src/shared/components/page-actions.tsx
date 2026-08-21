@@ -8,6 +8,13 @@ import { createPortal } from "react-dom";
  * element through context would re-fire an effect on every parent render. */
 const PageActionsContext = React.createContext<HTMLElement | null>(null);
 
+/** False only when no provider is mounted at all — Storybook and the unit
+ * tests render feature surfaces bare. That case renders the actions inline
+ * so they stay reachable; "provider mounted, outlet node not attached yet"
+ * still renders nothing, so the real shell never flashes them into the page
+ * body for a frame before the portal opens. */
+const HasPageActionsContext = React.createContext(false);
+
 export function PageActionsProvider({
   children,
 }: {
@@ -15,11 +22,13 @@ export function PageActionsProvider({
 }) {
   const [node, setNode] = React.useState<HTMLElement | null>(null);
   return (
-    <PageActionsSetterContext.Provider value={setNode}>
-      <PageActionsContext.Provider value={node}>
-        {children}
-      </PageActionsContext.Provider>
-    </PageActionsSetterContext.Provider>
+    <HasPageActionsContext.Provider value={true}>
+      <PageActionsSetterContext.Provider value={setNode}>
+        <PageActionsContext.Provider value={node}>
+          {children}
+        </PageActionsContext.Provider>
+      </PageActionsSetterContext.Provider>
+    </HasPageActionsContext.Provider>
   );
 }
 
@@ -37,6 +46,9 @@ export function PageActionsOutlet({ className }: { className?: string }) {
 /** Rendered by a page. Its children appear in the top bar. */
 export function PageActions({ children }: { children: React.ReactNode }) {
   const node = React.useContext(PageActionsContext);
-  if (node === null) return null;
+  const hasOutlet = React.useContext(HasPageActionsContext);
+  if (node === null) {
+    return hasOutlet ? null : <>{children}</>;
+  }
   return createPortal(children, node);
 }

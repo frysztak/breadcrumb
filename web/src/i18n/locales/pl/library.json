@@ -1,6 +1,5 @@
 {
   "title": "Wszystkie przepisy",
-  "summary": "{count, plural, one {# przepis} few {# przepisy} many {# przepisów} other {# przepisu}} · najpierw najnowsze",
   "filterPlaceholder": "Filtruj po tytule",
   "filterScope": "Filtruję wczytane przepisy — pasuje {shown} z {loaded}",
   "draftsOnly": "Tylko wersje robocze",
