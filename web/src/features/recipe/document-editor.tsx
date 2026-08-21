@@ -27,6 +27,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
+  Controller,
+  FormProvider,
+  useFieldArray,
+  useForm,
+  useFormContext,
+  useWatch,
+} from "react-hook-form";
+import {
   AlertTriangle,
   Check,
   GripVertical,
@@ -152,10 +160,7 @@ interface RecipeDocumentEditorProps {
   idPrefix: string;
   validationError: RecipeValidationError | null;
   beforeFields?: React.ReactNode;
-  onDraftChange: (patch: Partial<RecipeDocumentDraft>) => void;
-  onIngredientChange: (key: string, patch: Partial<EditableIngredient>) => void;
-  onIngredientRemove: (key: string) => void;
-  onAddIngredient: (section?: string | null) => void;
+  onDraftChange: (draft: RecipeDocumentDraft) => void;
 }
 
 /**
@@ -171,17 +176,132 @@ export function RecipeDocumentEditor({
   validationError,
   beforeFields,
   onDraftChange,
-  onIngredientChange,
-  onIngredientRemove,
-  onAddIngredient,
 }: RecipeDocumentEditorProps) {
   const { t } = useTranslation();
-  const updateSteps = (steps: RecipeDocumentDraft["steps"]) =>
-    onDraftChange({ steps });
-  const ingredientRuns = contiguousSectionRuns(draft.ingredients);
+  const form = useForm<RecipeDocumentDraft>({
+    defaultValues: draft,
+  });
+  const { control, getValues, reset, setValue, subscribe } = form;
+  const ingredients =
+    useWatch({
+      control,
+      name: "ingredients",
+      defaultValue: draft.ingredients,
+    }) ?? [];
+  const language =
+    useWatch({
+      control,
+      name: "language",
+      defaultValue: draft.language,
+    }) ?? "";
+  const tags =
+    useWatch({ control, name: "tags", defaultValue: draft.tags }) ?? [];
+  const {
+    fields: ingredientFields,
+    append: appendIngredient,
+    remove: removeIngredientAt,
+    replace: replaceIngredients,
+  } = useFieldArray({
+    control,
+    name: "ingredients",
+  });
+  const onDraftChangeRef = React.useRef(onDraftChange);
+
+  React.useEffect(() => {
+    onDraftChangeRef.current = onDraftChange;
+  }, [onDraftChange]);
+
+  React.useEffect(() => {
+    return subscribe({
+      formState: { values: true },
+      callback: ({ values }) => onDraftChangeRef.current(values),
+    });
+  }, [subscribe]);
+
+  React.useEffect(() => {
+    if (JSON.stringify(getValues()) !== JSON.stringify(draft)) reset(draft);
+  }, [draft, getValues, reset]);
+
+  const updateIngredient = (
+    key: string,
+    patch: Partial<EditableIngredient>,
+  ) => {
+    const index = ingredients.findIndex((ingredient) => ingredient.key === key);
+    if (index < 0) return;
+    if (patch.section !== undefined)
+      setValue(`ingredients.${index}.section`, patch.section, {
+        shouldDirty: true,
+      });
+    if (patch.quantityMin !== undefined)
+      setValue(`ingredients.${index}.quantityMin`, patch.quantityMin, {
+        shouldDirty: true,
+      });
+    if (patch.quantityMax !== undefined)
+      setValue(`ingredients.${index}.quantityMax`, patch.quantityMax, {
+        shouldDirty: true,
+      });
+    if (patch.quantityRaw !== undefined)
+      setValue(`ingredients.${index}.quantityRaw`, patch.quantityRaw, {
+        shouldDirty: true,
+      });
+    if (patch.unit !== undefined)
+      setValue(`ingredients.${index}.unit`, patch.unit, {
+        shouldDirty: true,
+      });
+    if (patch.foodId !== undefined)
+      setValue(`ingredients.${index}.foodId`, patch.foodId, {
+        shouldDirty: true,
+      });
+    if (patch.foodName !== undefined)
+      setValue(`ingredients.${index}.foodName`, patch.foodName, {
+        shouldDirty: true,
+      });
+    if (patch.prepNote !== undefined)
+      setValue(`ingredients.${index}.prepNote`, patch.prepNote, {
+        shouldDirty: true,
+      });
+    if (patch.rawText !== undefined)
+      setValue(`ingredients.${index}.rawText`, patch.rawText, {
+        shouldDirty: true,
+      });
+    if (patch.matchState !== undefined)
+      setValue(`ingredients.${index}.matchState`, patch.matchState, {
+        shouldDirty: true,
+      });
+    if (patch.foodText !== undefined)
+      setValue(`ingredients.${index}.foodText`, patch.foodText, {
+        shouldDirty: true,
+      });
+    if (patch.suggestions !== undefined)
+      setValue(`ingredients.${index}.suggestions`, patch.suggestions, {
+        shouldDirty: true,
+      });
+    if (patch.nameSuggestions !== undefined)
+      setValue(`ingredients.${index}.nameSuggestions`, patch.nameSuggestions, {
+        shouldDirty: true,
+      });
+  };
+  const updateIngredientSections = (
+    start: number,
+    end: number,
+    section: string | null,
+  ) => {
+    for (let index = start; index < end; index += 1) {
+      setValue(`ingredients.${index}.section`, section, {
+        shouldDirty: true,
+      });
+    }
+  };
+  const removeIngredient = (key: string) => {
+    const index = ingredients.findIndex((ingredient) => ingredient.key === key);
+    if (index >= 0) removeIngredientAt(index);
+  };
+  const addIngredient = (section: string | null = null) =>
+    appendIngredient(createEmptyIngredient(section), { shouldFocus: false });
+  const ingredientRuns = contiguousSectionRuns(ingredients);
   const moveIngredient = (fromKey: string, toKey: string) => {
-    const next = moveSectionedRow(draft.ingredients, fromKey, toKey);
-    if (next !== null) onDraftChange({ ingredients: next });
+    const next = moveSectionedRow(ingredients, fromKey, toKey);
+    if (next !== null) replaceIngredients(next);
   };
   const ingredientSensors = useSensors(
     useSensor(PointerSensor, {
@@ -196,7 +316,7 @@ export function RecipeDocumentEditor({
   >(null);
   const [activeIngredientSectionId, setActiveIngredientSectionId] =
     React.useState<string | null>(null);
-  const activeIngredient = draft.ingredients.find(
+  const activeIngredient = ingredients.find(
     (ingredient) => ingredient.key === activeIngredientKey,
   );
   const activeIngredientSection = ingredientRuns.find(
@@ -220,11 +340,11 @@ export function RecipeDocumentEditor({
       active.id !== over.id
     ) {
       const next = moveSectionRun(
-        draft.ingredients,
+        ingredients,
         String(active.id),
         String(over.id),
       );
-      if (next !== null) onDraftChange({ ingredients: next });
+      if (next !== null) replaceIngredients(next);
     } else if (over !== null && active.id !== over.id) {
       moveIngredient(String(active.id), String(over.id));
     }
@@ -235,223 +355,174 @@ export function RecipeDocumentEditor({
     setActiveIngredientKey(null);
     setActiveIngredientSectionId(null);
   };
-  const renderIngredientRow = (ingredient: EditableIngredient) => (
+  const renderIngredientRow = (
+    ingredient: EditableIngredient,
+    index: number,
+  ) => (
     <SortableIngredientRow
-      key={ingredient.key}
+      key={ingredientFields[index]?.id ?? ingredient.key}
       id={`${idPrefix}-ingredient-${ingredient.key}`}
       ingredient={ingredient}
       units={units}
-      language={draft.language}
+      language={language}
       translationNamespace={namespace}
-      onChange={(patch) => onIngredientChange(ingredient.key, patch)}
-      onRemove={() => onIngredientRemove(ingredient.key)}
+      onChange={(patch) => updateIngredient(ingredient.key, patch)}
+      onRemove={() => removeIngredient(ingredient.key)}
     />
   );
   const ingredientNs = `${namespace}:ingredients`;
 
   return (
-    <div className="flex flex-col gap-5">
-      {validationError !== null ? (
-        <Alert variant="destructive">
-          <AlertTriangle />
-          <AlertDescription>
-            {t(`${namespace}:validation.${validationError}`)}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+    <FormProvider {...form}>
+      <div className="flex flex-col gap-5">
+        {validationError !== null ? (
+          <Alert variant="destructive">
+            <AlertTriangle />
+            <AlertDescription>
+              {t(`${namespace}:validation.${validationError}`)}
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
-      {beforeFields}
+        {beforeFields}
 
-      <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor={`${idPrefix}-title`}>
-            {t(`${namespace}:fields.title`)}
-          </FieldLabel>
-          <Input
-            id={`${idPrefix}-title`}
-            value={draft.title}
-            aria-invalid={validationError === "title"}
-            onChange={(event) => onDraftChange({ title: event.target.value })}
-          />
-        </Field>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field data-invalid={validationError === "servings"}>
-            <FieldLabel htmlFor={`${idPrefix}-servings`}>
-              {t(`${namespace}:fields.servings`)}
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor={`${idPrefix}-title`}>
+              {t(`${namespace}:fields.title`)}
             </FieldLabel>
             <Input
-              id={`${idPrefix}-servings`}
-              value={draft.servings}
-              aria-invalid={validationError === "servings"}
-              onChange={(event) =>
-                onDraftChange({ servings: event.target.value })
-              }
+              {...form.register("title")}
+              id={`${idPrefix}-title`}
+              aria-invalid={validationError === "title"}
             />
           </Field>
-          <Field>
-            <FieldLabel>{t(`${namespace}:fields.language`)}</FieldLabel>
-            <Select
-              value={draft.language}
-              onValueChange={(value) =>
-                onDraftChange({ language: String(value ?? "") })
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field data-invalid={validationError === "servings"}>
+              <FieldLabel htmlFor={`${idPrefix}-servings`}>
+                {t(`${namespace}:fields.servings`)}
+              </FieldLabel>
+              <Input
+                {...form.register("servings")}
+                id={`${idPrefix}-servings`}
+                aria-invalid={validationError === "servings"}
+              />
+            </Field>
+            <Field>
+              <FieldLabel>{t(`${namespace}:fields.language`)}</FieldLabel>
+              <LanguageField namespace={namespace} />
+            </Field>
+          </div>
+        </FieldGroup>
+
+        <section id={`${idPrefix}-ingredients`}>
+          <h2 className="type-eyebrow">
+            {t(`${ingredientNs}.title`, { count: ingredients.length })}
+          </h2>
+          <div className="hidden md:grid grid-cols-[20px_200px_1fr_184px_132px_34px] gap-2 border-b border-border px-0 pt-2 pb-1.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
+            <div />
+            <div>{t(`${ingredientNs}.columnAmount`)}</div>
+            <div>{t(`${ingredientNs}.food`)}</div>
+            <div>{t(`${ingredientNs}.columnPreparation`)}</div>
+            <div />
+            <div />
+          </div>
+          <DndContext
+            sensors={ingredientSensors}
+            collisionDetection={editorCollisionDetection}
+            onDragStart={handleIngredientDragStart}
+            onDragCancel={cancelIngredientDrag}
+            onDragEnd={handleIngredientDragEnd}
+          >
+            <SortableContext
+              items={ingredients.map((ingredient) => ingredient.key)}
+              strategy={verticalListSortingStrategy}
+            >
+              <div>
+                {ingredientRuns.map((run) => {
+                  const rows = run.items.map((ingredient, itemIndex) =>
+                    renderIngredientRow(ingredient, run.start + itemIndex),
+                  );
+                  if (run.section === null) return rows;
+                  return (
+                    <SortableSection
+                      key={sectionIdForRun(run)}
+                      id={sectionIdForRun(run)}
+                      namespace={namespace}
+                      kind="ingredients"
+                      section={run.section}
+                      onChange={(section) =>
+                        updateIngredientSections(run.start, run.end, section)
+                      }
+                      onRemove={() =>
+                        updateIngredientSections(run.start, run.end, null)
+                      }
+                    >
+                      {rows}
+                    </SortableSection>
+                  );
+                })}
+              </div>
+            </SortableContext>
+            <DragOverlay>
+              {activeIngredientSection !== undefined ? (
+                <SectionDragPreview section={activeIngredientSection.section!}>
+                  {activeIngredientSection.items.map((ingredient) => (
+                    <div key={ingredient.key} className="truncate">
+                      {ingredient.foodName || ingredient.rawText || "—"}
+                    </div>
+                  ))}
+                </SectionDragPreview>
+              ) : activeIngredient !== undefined ? (
+                <IngredientDragPreview
+                  ingredient={activeIngredient}
+                  units={units}
+                />
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+          <div className="flex flex-wrap gap-2 pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                addIngredient(ingredientRuns.at(-1)?.section ?? null)
               }
             >
-              <SelectTrigger className="w-full">
-                <SelectValue>
-                  {/* Base UI renders the selected item's raw VALUE in the
-                   * trigger — map the code back to the translated label. */}
-                  {(value) =>
-                    value === "en" || value === "pl"
-                      ? t(
-                          `${namespace}:fields.${
-                            value === "en" ? "languageEn" : "languagePl"
-                          }`,
-                        )
-                      : value
-                  }
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="en">
-                    {t(`${namespace}:fields.languageEn`)}
-                  </SelectItem>
-                  <SelectItem value="pl">
-                    {t(`${namespace}:fields.languagePl`)}
-                  </SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
-      </FieldGroup>
+              <Plus data-icon="inline-start" />
+              {t(`${ingredientNs}.add`)}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => addIngredient("")}
+            >
+              <Plus data-icon="inline-start" />
+              {t(`${ingredientNs}.addSection`)}
+            </Button>
+          </div>
+        </section>
 
-      <section id={`${idPrefix}-ingredients`}>
-        <h2 className="type-eyebrow">
-          {t(`${ingredientNs}.title`, { count: draft.ingredients.length })}
-        </h2>
-        <div className="hidden md:grid grid-cols-[20px_200px_1fr_184px_132px_34px] gap-2 border-b border-border px-0 pt-2 pb-1.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-          <div />
-          <div>{t(`${ingredientNs}.columnAmount`)}</div>
-          <div>{t(`${ingredientNs}.food`)}</div>
-          <div>{t(`${ingredientNs}.columnPreparation`)}</div>
-          <div />
-          <div />
-        </div>
-        <DndContext
-          sensors={ingredientSensors}
-          collisionDetection={editorCollisionDetection}
-          onDragStart={handleIngredientDragStart}
-          onDragCancel={cancelIngredientDrag}
-          onDragEnd={handleIngredientDragEnd}
-        >
-          <SortableContext
-            items={draft.ingredients.map((ingredient) => ingredient.key)}
-            strategy={verticalListSortingStrategy}
-          >
-            <div>
-              {ingredientRuns.map((run) => {
-                const rows = run.items.map(renderIngredientRow);
-                if (run.section === null) return rows;
-                return (
-                  <SortableSection
-                    key={sectionIdForRun(run)}
-                    id={sectionIdForRun(run)}
-                    namespace={namespace}
-                    kind="ingredients"
-                    section={run.section}
-                    onChange={(section) =>
-                      onDraftChange({
-                        ingredients: updateSectionRange(
-                          draft.ingredients,
-                          run.start,
-                          run.end,
-                          section,
-                        ),
-                      })
-                    }
-                    onRemove={() =>
-                      onDraftChange({
-                        ingredients: updateSectionRange(
-                          draft.ingredients,
-                          run.start,
-                          run.end,
-                          null,
-                        ),
-                      })
-                    }
-                  >
-                    {rows}
-                  </SortableSection>
-                );
-              })}
-            </div>
-          </SortableContext>
-          <DragOverlay>
-            {activeIngredientSection !== undefined ? (
-              <SectionDragPreview section={activeIngredientSection.section!}>
-                {activeIngredientSection.items.map((ingredient) => (
-                  <div key={ingredient.key} className="truncate">
-                    {ingredient.foodName || ingredient.rawText || "—"}
-                  </div>
-                ))}
-              </SectionDragPreview>
-            ) : activeIngredient !== undefined ? (
-              <IngredientDragPreview
-                ingredient={activeIngredient}
-                units={units}
-              />
-            ) : null}
-          </DragOverlay>
-        </DndContext>
-        <div className="flex flex-wrap gap-2 pt-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              onAddIngredient(ingredientRuns.at(-1)?.section ?? null)
-            }
-          >
-            <Plus data-icon="inline-start" />
-            {t(`${ingredientNs}.add`)}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => onAddIngredient("")}
-          >
-            <Plus data-icon="inline-start" />
-            {t(`${ingredientNs}.addSection`)}
-          </Button>
-        </div>
-      </section>
+        <StepsEditor id={`${idPrefix}-steps`} namespace={namespace} />
 
-      <StepsEditor
-        id={`${idPrefix}-steps`}
-        namespace={namespace}
-        steps={draft.steps}
-        onChange={updateSteps}
-      />
-
-      <TagEditor
-        namespace={namespace}
-        tags={draft.tags}
-        onChange={(tags) => onDraftChange({ tags })}
-      />
-
-      <Field>
-        <FieldLabel htmlFor={`${idPrefix}-notes`}>
-          {t(`${namespace}:fields.notes`)}
-        </FieldLabel>
-        <Textarea
-          id={`${idPrefix}-notes`}
-          value={draft.notes}
-          onChange={(event) => onDraftChange({ notes: event.target.value })}
+        <TagEditor
+          namespace={namespace}
+          tags={tags}
+          onChange={(nextTags) =>
+            setValue("tags", nextTags, { shouldDirty: true })
+          }
         />
-      </Field>
-    </div>
+
+        <Field>
+          <FieldLabel htmlFor={`${idPrefix}-notes`}>
+            {t(`${namespace}:fields.notes`)}
+          </FieldLabel>
+          <Textarea {...form.register("notes")} id={`${idPrefix}-notes`} />
+        </Field>
+      </div>
+    </FormProvider>
   );
 }
 
@@ -614,18 +685,69 @@ function IngredientDragPreview({
   );
 }
 
+function LanguageField({ namespace }: { namespace: EditorNamespace }) {
+  const { t } = useTranslation();
+  const { control } = useFormContext<RecipeDocumentDraft>();
+
+  return (
+    <Controller
+      control={control}
+      name="language"
+      render={({ field }) => (
+        <Select
+          value={field.value}
+          onValueChange={(value) => field.onChange(String(value ?? ""))}
+        >
+          <SelectTrigger className="w-full">
+            <SelectValue>
+              {/* Base UI renders the selected item's raw VALUE in the trigger
+               * — map the code back to the translated label. */}
+              {(value) =>
+                value === "en" || value === "pl"
+                  ? t(
+                      `${namespace}:fields.${
+                        value === "en" ? "languageEn" : "languagePl"
+                      }`,
+                    )
+                  : value
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value="en">
+                {t(`${namespace}:fields.languageEn`)}
+              </SelectItem>
+              <SelectItem value="pl">
+                {t(`${namespace}:fields.languagePl`)}
+              </SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      )}
+    />
+  );
+}
+
 function StepsEditor({
   id,
   namespace,
-  steps,
-  onChange,
 }: {
   id: string;
   namespace: EditorNamespace;
-  steps: RecipeDocumentDraft["steps"];
-  onChange: (steps: RecipeDocumentDraft["steps"]) => void;
 }) {
   const { t } = useTranslation();
+  const { control, setValue } = useFormContext<RecipeDocumentDraft>();
+  const steps = useWatch({ control, name: "steps" }) ?? [];
+  const {
+    fields: stepFields,
+    append: appendStep,
+    remove: removeStep,
+    replace: replaceSteps,
+  } = useFieldArray({
+    control,
+    name: "steps",
+  });
   const stepSensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 8 },
@@ -645,9 +767,11 @@ function StepsEditor({
     (run) =>
       run.section !== null && sectionIdForRun(run) === activeStepSectionId,
   );
+  const updateSteps = (next: RecipeDocumentDraft["steps"]) =>
+    setValue("steps", next, { shouldDirty: true });
   const move = (fromKey: string, toKey: string) => {
     const next = moveSectionedRow(steps, fromKey, toKey);
-    if (next !== null) onChange(next);
+    if (next !== null) replaceSteps(next);
   };
   const handleStepDragStart = ({ active }: DragStartEvent) => {
     if (active.data.current?.type === "section") {
@@ -665,7 +789,7 @@ function StepsEditor({
       active.id !== over.id
     ) {
       const next = moveSectionRun(steps, String(active.id), String(over.id));
-      if (next !== null) onChange(next);
+      if (next !== null) replaceSteps(next);
     } else if (over !== null && active.id !== over.id) {
       move(String(active.id), String(over.id));
     }
@@ -681,12 +805,11 @@ function StepsEditor({
     index: number,
   ) => (
     <SortableStepRow
-      key={step.key}
+      key={stepFields[index]?.id ?? step.key}
       step={step}
       index={index}
       namespace={namespace}
-      steps={steps}
-      onChange={onChange}
+      onRemove={() => removeStep(index)}
     />
   );
 
@@ -720,12 +843,12 @@ function StepsEditor({
                   kind="steps"
                   section={run.section}
                   onChange={(section) =>
-                    onChange(
+                    updateSteps(
                       updateSectionRange(steps, run.start, run.end, section),
                     )
                   }
                   onRemove={() =>
-                    onChange(
+                    updateSteps(
                       updateSectionRange(steps, run.start, run.end, null),
                     )
                   }
@@ -756,14 +879,14 @@ function StepsEditor({
           variant="secondary"
           size="sm"
           onClick={() =>
-            onChange([
-              ...steps,
+            appendStep(
               {
                 key: `new-${crypto.randomUUID()}`,
                 text: "",
                 section: steps.at(-1)?.section ?? null,
               },
-            ])
+              { shouldFocus: false },
+            )
           }
         >
           <Plus data-icon="inline-start" />
@@ -774,10 +897,10 @@ function StepsEditor({
           variant="outline"
           size="sm"
           onClick={() =>
-            onChange([
-              ...steps,
+            appendStep(
               { key: `new-${crypto.randomUUID()}`, text: "", section: "" },
-            ])
+              { shouldFocus: false },
+            )
           }
         >
           <Plus data-icon="inline-start" />
@@ -792,16 +915,15 @@ function SortableStepRow({
   step,
   index,
   namespace,
-  steps,
-  onChange,
+  onRemove,
 }: {
   step: RecipeDocumentDraft["steps"][number];
   index: number;
   namespace: EditorNamespace;
-  steps: RecipeDocumentDraft["steps"];
-  onChange: (steps: RecipeDocumentDraft["steps"]) => void;
+  onRemove: () => void;
 }) {
   const { t } = useTranslation();
+  const { control } = useFormContext<RecipeDocumentDraft>();
   const sortable = useSortable({
     id: step.key,
     data: { type: "row" },
@@ -832,18 +954,16 @@ function SortableStepRow({
       <span className="mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs text-muted-foreground">
         {index + 1}
       </span>
-      <Textarea
-        value={step.text}
-        placeholder={t(`${namespace}:steps.placeholder`)}
-        onChange={(event) =>
-          onChange(
-            steps.map((candidate) =>
-              candidate.key === step.key
-                ? { ...candidate, text: event.target.value }
-                : candidate,
-            ),
-          )
-        }
+      <Controller
+        control={control}
+        name={`steps.${index}.text` as const}
+        render={({ field }) => (
+          <Textarea
+            {...field}
+            value={field.value}
+            placeholder={t(`${namespace}:steps.placeholder`)}
+          />
+        )}
       />
       <Button
         type="button"
@@ -851,9 +971,7 @@ function SortableStepRow({
         size="icon-sm"
         aria-label={t(`${namespace}:steps.remove`)}
         title={t(`${namespace}:steps.remove`)}
-        onClick={() =>
-          onChange(steps.filter((candidate) => candidate.key !== step.key))
-        }
+        onClick={onRemove}
       >
         <Trash2 />
       </Button>
@@ -938,6 +1056,25 @@ function SectionHeadingEditor({
       </Button>
     </div>
   );
+}
+
+function createEmptyIngredient(section: string | null): EditableIngredient {
+  return {
+    key: `new-${crypto.randomUUID()}`,
+    section,
+    quantityMin: "",
+    quantityMax: "",
+    quantityRaw: null,
+    unit: null,
+    foodId: null,
+    foodName: "",
+    prepNote: "",
+    rawText: "",
+    matchState: "unmatched",
+    foodText: null,
+    suggestions: [],
+    nameSuggestions: [],
+  };
 }
 
 function updateSectionRange<T extends { section: string | null }>(

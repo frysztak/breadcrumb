@@ -18,10 +18,7 @@ import {
   type RecipeValidationError,
   UnsavedNavigationGuard,
 } from "@/features/recipe/document-editor";
-import type {
-  EditableIngredient,
-  UnitOption,
-} from "@/features/recipe/ingredient-row-editor";
+import type { UnitOption } from "@/features/recipe/ingredient-row-editor";
 import { api } from "@/trpc/client";
 import { Alert, AlertDescription } from "@/shared/components/ui/alert";
 import { Badge } from "@/shared/components/ui/badge";
@@ -117,37 +114,7 @@ export function RecipeEditor({
     setStaleNotice(false);
   }, [initialRecipe?.id]);
 
-  const updateDraft = (patch: Partial<RecipeDocumentDraft>) =>
-    setDraft((current) => ({ ...current, ...patch }));
-  const updateIngredient = (key: string, patch: Partial<EditableIngredient>) =>
-    setDraft((current) => ({
-      ...current,
-      ingredients: current.ingredients.map((line) =>
-        line.key === key ? { ...line, ...patch } : line,
-      ),
-    }));
-  const addIngredient = (section: string | null = null) =>
-    updateDraft({
-      ingredients: [
-        ...draft.ingredients,
-        {
-          key: `new-${crypto.randomUUID()}`,
-          section,
-          quantityMin: "",
-          quantityMax: "",
-          quantityRaw: null,
-          unit: null,
-          foodId: null,
-          foodName: "",
-          prepNote: "",
-          rawText: "",
-          matchState: "unmatched",
-          foodText: null,
-          suggestions: [],
-          nameSuggestions: [],
-        },
-      ],
-    });
+  const updateDraft = (next: RecipeDocumentDraft) => setDraft(next);
 
   const validate = (): RecipeValidationError | null => {
     if (draft.title.trim() === "") return "title";
@@ -220,13 +187,6 @@ export function RecipeEditor({
         idPrefix="recipe"
         validationError={saveError}
         onDraftChange={updateDraft}
-        onIngredientChange={updateIngredient}
-        onIngredientRemove={(key) =>
-          updateDraft({
-            ingredients: draft.ingredients.filter((line) => line.key !== key),
-          })
-        }
-        onAddIngredient={addIngredient}
       />
 
       {initialRecipe !== null ? (

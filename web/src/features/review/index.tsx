@@ -19,10 +19,7 @@ import {
   type RecipeValidationError,
   UnsavedNavigationGuard,
 } from "@/features/recipe/document-editor";
-import type {
-  EditableIngredient,
-  UnitOption,
-} from "@/features/recipe/ingredient-row-editor";
+import type { UnitOption } from "@/features/recipe/ingredient-row-editor";
 import {
   draftFromRecipe as documentDraftFromRecipe,
   patchFromDraft,
@@ -328,15 +325,8 @@ export function ReviewEditor({
   }, [draft.recipeId, initialRecipe]);
 
   const summary = missingDataFor(draft);
-  const updateDraft = (patch: Partial<ReviewDraft>) =>
-    setDraft((current) => ({ ...current, ...patch }));
-  const updateIngredient = (key: string, patch: Partial<EditableIngredient>) =>
-    setDraft((current) => ({
-      ...current,
-      ingredients: current.ingredients.map((line) =>
-        line.key === key ? { ...line, ...patch } : line,
-      ),
-    }));
+  const updateDraft = (next: RecipeDocumentDraft) =>
+    setDraft((current) => ({ ...current, ...next }));
 
   const validate = (): RecipeValidationError | null => {
     if (draft.title.trim() === "") return "title";
@@ -388,30 +378,6 @@ export function ReviewEditor({
     }
   };
 
-  const addIngredient = (section: string | null = null) => {
-    const key = `new-${crypto.randomUUID()}`;
-    updateDraft({
-      ingredients: [
-        ...draft.ingredients,
-        {
-          key,
-          section,
-          quantityMin: "",
-          quantityMax: "",
-          quantityRaw: null,
-          unit: null,
-          foodId: null,
-          foodName: "",
-          prepNote: "",
-          rawText: "",
-          matchState: "unmatched",
-          foodText: null,
-          suggestions: [],
-          nameSuggestions: [],
-        },
-      ],
-    });
-  };
   const jumpTo = (id: string) =>
     document
       .getElementById(id)
@@ -426,13 +392,6 @@ export function ReviewEditor({
       validationError={saveError}
       beforeFields={<MissingDataSummary summary={summary} onJump={jumpTo} />}
       onDraftChange={updateDraft}
-      onIngredientChange={updateIngredient}
-      onIngredientRemove={(key) =>
-        updateDraft({
-          ingredients: draft.ingredients.filter((line) => line.key !== key),
-        })
-      }
-      onAddIngredient={addIngredient}
     />
   );
 
