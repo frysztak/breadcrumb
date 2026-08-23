@@ -7,8 +7,8 @@
  * offers the photo lane).
  *
  * One model call per import: the prepared image(s) ride the user message as
- * content parts, the response is schema-constrained to RecipeDraft (the SAME
- * Zod schema the structure step uses), and the draft is persisted through
+ * content parts, the response is schema-constrained to the shared RecipeDraft
+ * plus photo-region metadata, and the draft is persisted through
  * the shared persistDraft() so the downstream pipeline cannot tell a photo
  * import from a URL import.
  *
@@ -23,14 +23,15 @@
  * tokens + estimated cost in ai_usage for every wire call (task "vision").
  */
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, like } from "drizzle-orm";
 import sharp from "sharp";
+import { z } from "zod";
 
 import { visionSystemPrompt, visionUserText } from "../../ai/prompts/vision.js";
 import { callStructured } from "../../ai/structured.js";
 import type { AiProvider } from "../../ai/provider.js";
 import { config } from "../../config.js";
-import { db } from "../../db/client.js";
+import { db, type DbTx } from "../../db/client.js";
 import {
   blobDerivatives,
   blobs,
@@ -38,6 +39,15 @@ import {
   importJobs,
   sources,
 } from "../../db/schema/index.js";
+import {
+  cropOriginalImage,
+  findCvPhotoRegion,
+  inspectPreparedPage,
+  isUsablePhotoRegion,
+  PAGE_CROP_PURPOSE,
+  pageCropVariant,
+  type PhotoRegion,
+} from "../../domain/import/page-crops.js";
 import {
   recipeDraftSchema,
   sanitiseRecipeDraft,
@@ -49,7 +59,10 @@ import { blobStore as defaultBlobStore } from "../../storage/index.js";
 import { defineTask } from "../index.js";
 import { IMPORT_ERROR_KEYS, PermanentError, runImportStep } from "../retry.js";
 import { importJobPayloadSchema, loadImportJob } from "./imports.js";
+import { needsThumbnail, thumbnailJobKey, thumbnailTask } from "./thumbnail.js";
 import { persistDraft } from "./persist-draft.js";
+
+export { PAGE_CROP_PURPOSE } from "../../domain/import/page-crops.js";
 
 /** Derivative purpose tag for the vision-prepared image (see blobDerivatives). */
 export const VISION_PREP_PURPOSE = "vision-prep";
@@ -59,6 +72,21 @@ export const VISION_PREP_LONG_EDGE = 1600;
 export const VISION_PREP_QUALITY = 85;
 /** At most this many images go into ONE vision model call (issue step 4). */
 export const VISION_MAX_IMAGES = 4;
+
+export const photoRegionSchema = z.object({
+  page: z.number().int().min(1),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  w: z.number().min(0).max(1),
+  h: z.number().min(0).max(1),
+});
+
+/** Vision's recipe response carries detection metadata alongside the shared
+ * recipe draft. The default keeps older providers/fixtures readable while
+ * the prompt asks new responses to return the field. */
+export const visionOutputSchema = recipeDraftSchema.extend({
+  photoRegions: z.array(photoRegionSchema).default([]),
+});
 
 export const visionExtractTask = defineTask({
   name: "imports.vision_extract",
@@ -120,14 +148,23 @@ export async function visionExtractImport(
   // Prepare (or reuse the cached derivative of) every photo, then build the
   // data URLs for ONE vision call. Provider work happens OUTSIDE the db
   // transaction; only persistence + chaining are transactional (T6).
-  const dataUrls = await Promise.all(
+  const preparedPages = await Promise.all(
     sourceBlobs.map((blob) =>
-      prepareVisionDataUrl(store, blob, opts.prepare ?? prepareVisionImage),
+      prepareVisionPage(store, blob, opts.prepare ?? prepareVisionImage),
     ),
   );
 
-  const draft = await draftFromPhotos(job, dataUrls, opts.provider);
-  await persistVisionDraft(job, sourceBlobs, draft);
+  const result = await draftFromPhotos(
+    job,
+    preparedPages.map((page) => ({ dataUrl: page.dataUrl })),
+    opts.provider,
+  );
+  const imageBlobIds = await resolvePageImages(
+    store,
+    preparedPages,
+    result.photoRegions,
+  );
+  await persistVisionDraft(job, sourceBlobs, result.draft, imageBlobIds);
 }
 
 /** The ordered source blobs of the capture (import_job_blobs position 0..N;
@@ -159,6 +196,35 @@ async function loadSourceBlobs(
   return legacy === undefined ? [] : [legacy];
 }
 
+/** The prepared and original bytes for one page. Keeping both here avoids
+ * downscaling the source again when a crop is persisted. */
+interface PreparedVisionPage {
+  source: { id: string; backendKey: string };
+  original: Buffer;
+  prepared: Buffer;
+  dataUrl: string;
+}
+
+async function prepareVisionPage(
+  store: BlobStore,
+  source: { id: string; backendKey: string },
+  prepare: (buf: Buffer) => Promise<Buffer>,
+): Promise<PreparedVisionPage> {
+  const original = await readBlobBytes(store, source.backendKey);
+  const prepared = await getPreparedVisionBytes(
+    store,
+    source,
+    prepare,
+    original,
+  );
+  return {
+    source,
+    original,
+    prepared,
+    dataUrl: `data:image/jpeg;base64,${prepared.toString("base64")}`,
+  };
+}
+
 /** Returns the prepared image's bytes as a base64 data URL, deriving it
  * once (blob_derivatives cache) and reusing it on retries. Exported for
  * the derivative-cache acceptance test. */
@@ -167,6 +233,16 @@ export async function prepareVisionDataUrl(
   source: { id: string; backendKey: string },
   prepare: (buf: Buffer) => Promise<Buffer>,
 ): Promise<{ dataUrl: string }> {
+  const bytes = await getPreparedVisionBytes(store, source, prepare);
+  return { dataUrl: `data:image/jpeg;base64,${bytes.toString("base64")}` };
+}
+
+async function getPreparedVisionBytes(
+  store: BlobStore,
+  source: { id: string; backendKey: string },
+  prepare: (buf: Buffer) => Promise<Buffer>,
+  original?: Buffer,
+): Promise<Buffer> {
   const [cached] = await db
     .select({ backendKey: blobs.backendKey })
     .from(blobDerivatives)
@@ -181,8 +257,9 @@ export async function prepareVisionDataUrl(
 
   let backendKey = cached?.backendKey;
   if (backendKey === undefined) {
-    const original = await readBlobBytes(store, source.backendKey);
-    const prepared = await prepare(original);
+    const sourceBytes =
+      original ?? (await readBlobBytes(store, source.backendKey));
+    const prepared = await prepare(sourceBytes);
     const { id: derivativeBlobId, backendKey: key } = await store.put(
       prepared,
       "image/jpeg",
@@ -201,8 +278,7 @@ export async function prepareVisionDataUrl(
     backendKey = key;
   }
 
-  const bytes = await readBlobBytes(store, backendKey);
-  return { dataUrl: `data:image/jpeg;base64,${bytes.toString("base64")}` };
+  return readBlobBytes(store, backendKey);
 }
 
 /**
@@ -252,11 +328,11 @@ async function draftFromPhotos(
   job: typeof importJobs.$inferSelect,
   dataUrls: Array<{ dataUrl: string }>,
   provider: AiProvider | undefined,
-): Promise<RecipeDraft> {
+): Promise<{ draft: RecipeDraft; photoRegions: PhotoRegion[] }> {
   try {
-    const draft = await callStructured({
+    const output = await callStructured({
       task: "vision",
-      schema: recipeDraftSchema,
+      schema: visionOutputSchema,
       system: visionSystemPrompt(),
       user: visionUserText(dataUrls.length),
       images: dataUrls,
@@ -264,9 +340,10 @@ async function draftFromPhotos(
       jobId: job.id,
       provider,
     });
-    const sane = sanitiseRecipeDraft(draft);
-    if (sane === null) throw noRecipe();
-    return sane;
+    const { photoRegions, ...draftOutput } = output;
+    const draft = sanitiseRecipeDraft(draftOutput);
+    if (draft === null) throw noRecipe();
+    return { draft, photoRegions };
   } catch (err) {
     // The gateway made the one permitted repair call before it returned this
     // validation failure. Do not send another model request here.
@@ -277,10 +354,167 @@ async function draftFromPhotos(
   }
 }
 
+async function resolvePageImages(
+  store: BlobStore,
+  pages: PreparedVisionPage[],
+  modelRegions: PhotoRegion[],
+): Promise<string[]> {
+  const imageBlobIds: string[] = [];
+  for (const [pageIndex, page] of pages.entries()) {
+    const pageNumber = pageIndex + 1;
+    const cached = await loadCachedPageCrops(page.source.id, pageNumber);
+    if (cached.length > 0) {
+      imageBlobIds.push(...cached.map((crop) => crop.blobId));
+      continue;
+    }
+
+    const pageStats = await inspectPreparedPage(page.prepared);
+    const regions = modelRegions
+      .filter((region) => region.page === pageNumber)
+      .sort(comparePhotoRegions);
+    const usable: PhotoRegion[] = [];
+    for (const region of regions) {
+      if (await isUsablePhotoRegion(page.prepared, region, pageStats)) {
+        usable.push(region);
+      }
+    }
+
+    // An invalid/empty model result is not allowed to produce an empty gallery
+    // when deterministic CV can still find a likely dish photograph.
+    if (usable.length === 0) {
+      const cvRegion = await findCvPhotoRegion(page.prepared, pageNumber);
+      if (
+        cvRegion !== null &&
+        (await isUsablePhotoRegion(page.prepared, cvRegion, pageStats))
+      ) {
+        usable.push(cvRegion);
+      }
+    }
+
+    if (usable.length === 0) {
+      // Text-only and handwritten pages retain their original source blob.
+      imageBlobIds.push(page.source.id);
+      continue;
+    }
+
+    for (const [regionIndex, region] of usable.entries()) {
+      imageBlobIds.push(
+        await getOrCreatePageCrop(store, page, region, pageNumber, regionIndex),
+      );
+    }
+  }
+  return imageBlobIds;
+}
+
+function comparePhotoRegions(left: PhotoRegion, right: PhotoRegion): number {
+  return left.y - right.y || left.x - right.x;
+}
+
+async function loadCachedPageCrops(
+  sourceBlobId: string,
+  pageNumber: number,
+): Promise<Array<{ blobId: string; variant: string }>> {
+  return db
+    .select({
+      blobId: blobDerivatives.blobId,
+      variant: blobDerivatives.variant,
+    })
+    .from(blobDerivatives)
+    .innerJoin(blobs, eq(blobDerivatives.blobId, blobs.id))
+    .where(
+      and(
+        eq(blobDerivatives.sourceBlobId, sourceBlobId),
+        eq(blobDerivatives.purpose, PAGE_CROP_PURPOSE),
+        like(blobDerivatives.variant, `page-${pageNumber}-region-%`),
+      ),
+    )
+    .orderBy(asc(blobDerivatives.variant));
+}
+
+async function getOrCreatePageCrop(
+  store: BlobStore,
+  page: PreparedVisionPage,
+  region: PhotoRegion,
+  pageNumber: number,
+  regionIndex: number,
+): Promise<string> {
+  const variant = pageCropVariant(pageNumber, regionIndex);
+  const [cached] = await db
+    .select({ blobId: blobDerivatives.blobId })
+    .from(blobDerivatives)
+    .where(
+      and(
+        eq(blobDerivatives.sourceBlobId, page.source.id),
+        eq(blobDerivatives.purpose, PAGE_CROP_PURPOSE),
+        eq(blobDerivatives.variant, variant),
+      ),
+    )
+    .limit(1);
+  if (cached !== undefined) {
+    await ensureThumbnail(cached.blobId);
+    return cached.blobId;
+  }
+
+  const cropped = await cropOriginalImage(page.original, region);
+  const stored = await store.put(cropped, "image/jpeg");
+  return db.transaction(async (tx) => {
+    await tx
+      .insert(blobDerivatives)
+      .values({
+        sourceBlobId: page.source.id,
+        purpose: PAGE_CROP_PURPOSE,
+        variant,
+        blobId: stored.id,
+      })
+      .onConflictDoNothing();
+    const [mapping] = await tx
+      .select({ blobId: blobDerivatives.blobId })
+      .from(blobDerivatives)
+      .where(
+        and(
+          eq(blobDerivatives.sourceBlobId, page.source.id),
+          eq(blobDerivatives.purpose, PAGE_CROP_PURPOSE),
+          eq(blobDerivatives.variant, variant),
+        ),
+      )
+      .limit(1);
+    if (mapping === undefined) {
+      throw new Error("vision: page crop mapping insert returned no row");
+    }
+    await enqueueThumbnailIfNeeded(tx, mapping.blobId);
+    return mapping.blobId;
+  });
+}
+
+async function ensureThumbnail(blobId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await enqueueThumbnailIfNeeded(tx, blobId);
+  });
+}
+
+async function enqueueThumbnailIfNeeded(
+  tx: DbTx,
+  blobId: string,
+): Promise<void> {
+  const [blob] = await tx
+    .select({ mime: blobs.mime, thumbKey: blobs.thumbKey })
+    .from(blobs)
+    .where(eq(blobs.id, blobId))
+    .limit(1);
+  if (blob !== undefined && needsThumbnail(blob.mime, blob.thumbKey)) {
+    await thumbnailTask.enqueue(
+      tx,
+      { blobId },
+      { jobKey: thumbnailJobKey(blobId) },
+    );
+  }
+}
+
 async function persistVisionDraft(
   job: typeof importJobs.$inferSelect,
   sourceBlobs: Array<{ id: string; sha256: string }>,
   draft: RecipeDraft,
+  imageBlobIds: string[],
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const [source] = await tx
@@ -303,9 +537,10 @@ async function persistVisionDraft(
       job,
       source,
       draft,
-      // The user's own photos become the recipe's gallery, in page order —
-      // the same contract the structure step applies to downloaded images.
-      imageBlobIds: sourceBlobs.map((blob) => blob.id),
+      // Photo crops (or original source pages when no crop is usable) become
+      // the recipe's gallery in page order. The original first page remains
+      // the source/provenance blob above, even when its crop is attached.
+      imageBlobIds,
       nextStep: job.translate ? "translate" : "parse_ingredients",
     });
   });

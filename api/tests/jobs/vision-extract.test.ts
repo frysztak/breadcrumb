@@ -58,6 +58,19 @@ async function solidJpeg(width: number, height: number, color: string) {
     .toBuffer();
 }
 
+async function texturedScanJpeg() {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="3000">
+    <rect width="4000" height="3000" fill="#fff"/>
+    <rect x="800" y="600" width="2000" height="1500" fill="#c33b2e"/>
+    <circle cx="1400" cy="1100" r="350" fill="#f3c52e"/>
+    <circle cx="2200" cy="1600" r="400" fill="#3b78d1"/>
+    <rect x="1050" y="1850" width="1400" height="100" fill="#6e1f26"/>
+    <rect x="180" y="180" width="1000" height="24" fill="#202020"/>
+    <rect x="180" y="260" width="850" height="24" fill="#202020"/>
+  </svg>`;
+  return sharp(Buffer.from(svg)).jpeg().toBuffer();
+}
+
 async function putImage(bytes: Buffer) {
   const { id } = await store.put(bytes, "image/jpeg");
   const [blob] = await db
@@ -207,6 +220,53 @@ beforeAll(async () => {
       promptTokens: 20,
       completionTokens: 20,
     },
+    // A textured scan fixture for the page-crop path.
+    {
+      content: JSON.stringify({
+        title: "Zupa ze zdjęciem",
+        language: "pl",
+        servings: null,
+        notes: null,
+        ingredients: [{ rawText: "500 g warzyw", section: null }],
+        steps: [{ text: "Ugotuj.", section: null }],
+        photoRegions: [{ page: 1, x: 0.2, y: 0.2, w: 0.5, h: 0.5 }],
+      }),
+      model: "fixture-vision",
+      promptTokens: 1500,
+      completionTokens: 200,
+    },
+    {
+      content: JSON.stringify({
+        lines: [
+          {
+            quantityMin: 500,
+            quantityMax: null,
+            unitRaw: "g",
+            food: "warzywa",
+            prepNote: null,
+          },
+        ],
+      }),
+      model: "fixture-extraction",
+      promptTokens: 100,
+      completionTokens: 100,
+    },
+    {
+      content: JSON.stringify({
+        decisions: [
+          { line: 1, decision: { decision: "suggest", names: ["warzywo"] } },
+        ],
+      }),
+      model: "fixture-cheap",
+      promptTokens: 50,
+      completionTokens: 50,
+    },
+    {
+      content: JSON.stringify({ tags: ["zupa"] }),
+      model: "fixture-cheap",
+      promptTokens: 20,
+      completionTokens: 20,
+    },
   ]);
   const { _setProviderForTests } = await import("../../src/ai/client.js");
   _setProviderForTests(provider);
@@ -316,6 +376,63 @@ describe("vision import contracts", () => {
     expect(parts.find((part) => part.type === "text")?.text).toContain(
       "pages of ONE recipe",
     );
+  }, 90_000);
+
+  it("crops dish regions from the full-resolution source and caches thumbnails", async () => {
+    const source = await putImage(await texturedScanJpeg());
+    const job = await enqueueVisionJob([source.id]);
+    await waitFor(
+      "cropped vision pipeline to reach review",
+      async () => (await readJob(job.id)).status === "needs_review",
+    );
+
+    const completed = await readJob(job.id);
+    const [recipe] = await db
+      .select()
+      .from(schema.recipes)
+      .where(eq(schema.recipes.id, completed.recipeId!));
+    const [image] = await db
+      .select()
+      .from(schema.recipeImages)
+      .where(eq(schema.recipeImages.recipeId, recipe.id));
+    expect(image?.blobId).toBeDefined();
+    expect(image?.blobId).not.toBe(source.id);
+
+    const cropDerivatives = await db
+      .select()
+      .from(schema.blobDerivatives)
+      .where(eq(schema.blobDerivatives.sourceBlobId, source.id));
+    const cropDerivative = cropDerivatives.find(
+      (derivative) => derivative.purpose === "page-crop",
+    );
+    expect(cropDerivative).toMatchObject({
+      purpose: "page-crop",
+      variant: "page-1-region-0",
+      blobId: image!.blobId,
+    });
+    const [cropBlob] = await db
+      .select()
+      .from(schema.blobs)
+      .where(eq(schema.blobs.id, image!.blobId));
+    expect(
+      (await sharp(await readStoreBytes(cropBlob)).metadata()).width,
+    ).toBeGreaterThan(1600);
+    await waitFor(
+      "crop thumbnail to finish",
+      async () =>
+        (
+          await db
+            .select({ thumbKey: schema.blobs.thumbKey })
+            .from(schema.blobs)
+            .where(eq(schema.blobs.id, image!.blobId))
+        )[0]?.thumbKey !== null,
+    );
+
+    const [provenance] = await db
+      .select()
+      .from(schema.sources)
+      .where(eq(schema.sources.importJobId, job.id));
+    expect(provenance?.blobId).toBe(source.id);
   }, 90_000);
 
   it("rotates, bounds, and caches prepared JPEG derivatives", async () => {

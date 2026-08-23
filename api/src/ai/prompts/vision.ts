@@ -24,6 +24,7 @@ export function visionSystemPrompt(): string {
     "- Detect the language of the recipe (including handwriting) and set language to its ISO 639-1 code.",
     "- Transcribe the servings/yield wording exactly as printed, including ranges and units; use null when absent and never invent servings.",
     "- If the image does not show a recipe, return the closest schema-conforming empty fields rather than inventing one.",
+    "- Return photoRegions as an array of regions containing a photograph of the finished dish. Each region uses the one-based page number and normalised x, y, w, h coordinates (0 to 1) of the image; do not include text, handwriting, margins, or illustrations. Return an empty array when the pages are text or handwriting only.",
     `prompt_version=${PROMPT_VERSION}`,
   ].join("\n");
 }

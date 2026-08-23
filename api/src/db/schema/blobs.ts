@@ -41,8 +41,13 @@ export const blobDerivatives = pgTable(
       .notNull()
       .references(() => blobs.id, { onDelete: "cascade" }),
     // Stable purpose tag, e.g. "vision-prep" (1600px JPEG q85 for the
-    // vision model). Never prose — it is a lookup key.
+    // vision model) or "page-crop" (a detected dish photo). Never prose — it
+    // is a lookup key.
     purpose: text("purpose").notNull(),
+    // Most derivatives have one value per source/purpose and use the empty
+    // default. Page crops need several stable slots for one source page (one
+    // slot per page/region), while keeping purpose itself queryable.
+    variant: text("variant").notNull().default(""),
     blobId: uuid("blob_id")
       .notNull()
       .references(() => blobs.id),
@@ -51,7 +56,7 @@ export const blobDerivatives = pgTable(
       .defaultNow(),
   },
   (table) => [
-    primaryKey({ columns: [table.sourceBlobId, table.purpose] }),
+    primaryKey({ columns: [table.sourceBlobId, table.purpose, table.variant] }),
     index("blob_derivatives_blob_idx").on(table.blobId),
   ],
 );
