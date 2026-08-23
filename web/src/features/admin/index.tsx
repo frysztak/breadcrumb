@@ -1,18 +1,19 @@
-import { useTranslation } from "react-i18next";
-import { ShieldCheck } from "lucide-react";
+import { Outlet } from "@tanstack/react-router";
 
-import { PlaceholderPage } from "@/shared/components/placeholder-page";
+import { AdminTabs } from "./admin-tabs";
 
-/** Admin console (users, tokens, jobs) lands with breadcrumb-raz.10 + raz.13. */
+/** Admin layout: the route guard lives on the parent route; child routes own
+ * the Jobs, Users, and API keys surfaces. */
 export function AdminPage() {
-  const { t } = useTranslation();
   return (
-    <PlaceholderPage
-      title={t("admin:title")}
-      emptyTitle={t("admin:emptyTitle")}
-      glyph={<ShieldCheck size={22} />}
-    >
-      {t("admin:empty")}
-    </PlaceholderPage>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <AdminTabs />
+      <Outlet />
+    </div>
   );
 }
+
+export { JobDetailPage } from "./job-detail-page";
+export { JobsPage } from "./jobs-page";
+export { KeysPage } from "./keys-page";
+export { UsersPage } from "./users-page";

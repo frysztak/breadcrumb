@@ -3,7 +3,12 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 
-import { PATH_CRUMBS, RECIPE_TRAIL, REVIEW_TRAIL } from "@/shared/lib/nav";
+import {
+  ADMIN_JOB_TRAIL,
+  PATH_CRUMBS,
+  RECIPE_TRAIL,
+  REVIEW_TRAIL,
+} from "@/shared/lib/nav";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -41,7 +46,9 @@ export function TopBar() {
       ? REVIEW_TRAIL
       : pathname.startsWith("/recipes/")
         ? RECIPE_TRAIL
-        : null;
+        : pathname.startsWith("/admin/jobs/")
+          ? ADMIN_JOB_TRAIL
+          : null;
     const statics = detail?.prefix ?? PATH_CRUMBS[pathname];
     const resolved = (statics ?? [{ labelKey: "common:breadcrumb" }]).map(
       (crumb) => ({ label: t(crumb.labelKey), to: crumb.to }),

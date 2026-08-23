@@ -7,6 +7,8 @@ import { hashPassword } from "../../domain/auth/passwords.js";
 import { revokeAllForUser } from "../../domain/auth/sessions.js";
 import { AppError } from "../../errors.js";
 import { adminProcedure, t } from "../init.js";
+import { adminJobsRouter } from "./admin-jobs.js";
+import { adminTokensRouter } from "./admin-tokens.js";
 
 /**
  * Admin user management (breadcrumb-raz.10, TECH_DESIGN T10).
@@ -280,4 +282,7 @@ export const adminRouter = t.router({
         return toAdminUser(row);
       }),
   }),
+
+  jobs: adminJobsRouter,
+  tokens: adminTokensRouter,
 });

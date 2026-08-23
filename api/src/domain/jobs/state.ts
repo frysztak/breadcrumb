@@ -223,6 +223,62 @@ export async function chain(
 }
 
 /**
+ * Re-runs a FAILED import: resets it to queued at the step that failed and
+ * re-enqueues that step's task, atomically. Shared by the single-job
+ * `jobs.retry` route (caller has already resolved ownership via ownJob) and
+ * the admin `admin.jobs.retryBulk` route (admin, no ownership check needed)
+ * — the ownership/authorisation decision stays with the caller; this
+ * function is the one place that knows how to actually retry a job.
+ *
+ * Re-reads the row UNDER THE ROW LOCK (same discipline as advance/cancelJob)
+ * so a bulk retry racing something else on the same job cannot act on a
+ * stale status. NOT_FOUND for an unknown id, CONFLICT for a non-failed
+ * status or a step-less failure (nothing to re-enqueue).
+ */
+export async function retryFailedJob(
+  db: Db,
+  jobId: string,
+): Promise<ImportJob> {
+  return db.transaction(async (tx) => {
+    const [job] = await tx
+      .select()
+      .from(importJobs)
+      .where(eq(importJobs.id, jobId))
+      .for("update");
+    if (job === undefined) {
+      throw new AppError("NOT_FOUND", "import job not found");
+    }
+    if (job.status !== "failed") {
+      throw new AppError("CONFLICT", "only failed imports can be retried");
+    }
+    // The failed step is stored on the row (the task that was running when
+    // it failed). A step-less failure cannot be retried — there is no task
+    // to re-enqueue.
+    if (job.step === null || !isPipelineStep(job.step)) {
+      throw new AppError("CONFLICT", "failed import has no retryable step");
+    }
+    const failedStep = job.step;
+
+    // failed -> queued: step stays on the failed step (advance keeps it when
+    // not given), last_error is cleared for the re-run.
+    const updated = await advance(tx, job.id, { status: "queued", error: null });
+    // A retried job comes back to the inbox: dismiss is a hide flag that
+    // must not survive re-activation (otherwise the re-run would stay
+    // invisible in list() forever). No-op when it was never dismissed.
+    await tx
+      .update(importJobs)
+      .set({ dismissedAt: null })
+      .where(eq(importJobs.id, job.id));
+    // Same key the original capture enqueued under: a retry racing a still-
+    // pending task dedupes instead of scheduling a duplicate.
+    await enqueue(tx, taskNameForStep(failedStep), { importJobId: job.id }, {
+      jobKey: importJobKey(job.id),
+    });
+    return updated;
+  });
+}
+
+/**
  * Cancels a QUEUED import (capture.cancel, 2dn.1) — the user-stopped-it
  * path, deliberately distinct from a pipeline failure. The caller has
  * already resolved ownership (ownJob); this function is the authoritative

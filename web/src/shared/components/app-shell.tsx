@@ -197,7 +197,7 @@ export function AppShell() {
     // height and the rail hugs its content instead of filling the viewport.
     <SidebarProvider className="h-svh">
       <SidebarNav />
-      <SidebarInset>
+      <SidebarInset className="min-h-0 overflow-hidden">
         <PageActionsProvider>
           <TopBar />
           {/* Honest offline notice (2dn.15): the precached shell renders, but

@@ -1,5 +1,285 @@
 {
   "title": "Administracja",
   "emptyTitle": "Nie ma jeszcze nic do administrowania",
-  "empty": "Użytkownicy, tokeny API i kolejka zadań pojawią się w kolejnych iteracjach."
+  "empty": "Użytkownicy, klucze API i kolejka zadań pojawią się w kolejnych iteracjach.",
+  "tabs": {
+    "label": "Sekcje administracji",
+    "jobs": "Zadania",
+    "users": "Użytkownicy",
+    "keys": "Klucze API"
+  },
+  "close": "Zamknij",
+  "cancel": "Anuluj",
+  "yes": "Tak",
+  "no": "Nie",
+  "errors": {
+    "generic": "Nie udało się wykonać operacji. Spróbuj ponownie."
+  },
+  "jobs": {
+    "title": "Zadania",
+    "summary": "Wyświetlono {count, plural, one {# zadanie} few {# zadania} many {# zadań} other {# zadania}}",
+    "refresh": "Odśwież",
+    "filterLabel": "Filtruj zadania według statusu",
+    "filters": {
+      "all": "Wszystkie"
+    },
+    "columns": {
+      "input": "Wejście",
+      "owner": "Właściciel",
+      "status": "Status",
+      "step": "Etap",
+      "attempts": "Próby",
+      "age": "Wiek / aktualizacja",
+      "actions": "Akcje"
+    },
+    "status": {
+      "queued": "W kolejce",
+      "running": "Uruchomione",
+      "needsReview": "Czeka na sprawdzenie",
+      "failed": "Nieudane",
+      "done": "Gotowe",
+      "duplicate": "Już w bibliotece",
+      "wedged": "Stara blokada"
+    },
+    "step": {
+      "waiting": "Oczekiwanie",
+      "ingest": "Przyjęcie",
+      "fetch": "Pobranie strony",
+      "structure": "Strukturyzacja",
+      "visionExtract": "Odczyt obrazów",
+      "translate": "Tłumaczenie",
+      "parseIngredients": "Odczyt składników",
+      "matchFoods": "Dopasowanie produktów",
+      "suggestTags": "Sugestie tagów",
+      "embed": "Wektoryzacja",
+      "dedupe": "Usuwanie duplikatów"
+    },
+    "input": {
+      "url": "URL",
+      "image": "Obraz",
+      "text": "Tekst",
+      "video": "Wideo"
+    },
+    "unknownOwner": "Nieznany właściciel",
+    "dismissed": "Ukryte",
+    "selectAllFailed": "Zaznacz wszystkie nieudane zadania",
+    "selectJob": "Zaznacz zadanie {source}",
+    "open": "Otwórz zadanie",
+    "retry": "Ponów",
+    "retrySelected": "Ponów {count, plural, one {# zadanie} few {# zadania} many {# zadań} other {# zadania}}",
+    "retrySuccess": "Ponowiono {count, plural, one {# zadanie} few {# zadania} many {# zadań} other {# zadania}}",
+    "retryFailed": "Nie udało się ponowić {count, plural, one {# zadania} few {# zadań} many {# zadań} other {# zadań}}",
+    "emptyTitle": "Brak zadań",
+    "empty": "W tym widoku nie ma jeszcze zadań.",
+    "noMatchesTitle": "Brak pasujących zadań",
+    "noMatches": "Spróbuj innego filtra statusu.",
+    "fetchingMore": "Wczytywanie kolejnych zadań…",
+    "loadMore": "Wczytaj więcej",
+    "health": {
+      "title": "Stan kolejki",
+      "unavailable": "Nie udało się wczytać stanu kolejki.",
+      "running": "Uruchomione",
+      "queued": "W kolejce",
+      "oldestAge": "najstarsze {age}",
+      "failed24h": "Nieudane (24 h)",
+      "needsReview": "Do sprawdzenia",
+      "staleLocks": "Stare blokady",
+      "staleLocksFound": "wymaga uwagi",
+      "staleLocksHint": "{count, plural, one {# uruchomione zadanie ma} few {# uruchomione zadania mają} many {# uruchomionych zadań ma} other {# uruchomione zadania mają}} osieroconą blokadę kolejki.",
+      "aiSpend": "Koszt AI (24 h)",
+      "last24h": "ostatnie 24 godziny",
+      "none": "brak",
+      "release": "Zwolnij stare blokady",
+      "releasing": "Zwalnianie…",
+      "released": "Zwolniono {count, plural, one {# starą blokadę} few {# stare blokady} many {# starych blokad} other {# starej blokady}}"
+    },
+    "detail": {
+      "title": "Szczegóły zadania",
+      "back": "Wróć do zadań",
+      "retry": "Ponów zadanie",
+      "retrying": "Ponawianie…",
+      "retrySuccess": "Zadanie dodano do kolejnej próby",
+      "retryFailed": "Nie udało się ponowić zadania",
+      "openRecipe": "Otwórz przepis",
+      "openReview": "Otwórz sprawdzanie",
+      "inputTitle": "Wejście",
+      "inputImageAlt": "Przechwycone wejście",
+      "readerText": "Zapisany tekst",
+      "extractionPath": "Ścieżka ekstrakcji",
+      "noInput": "Oryginalne wejście nie jest dostępne.",
+      "facts": "Informacje",
+      "jobId": "ID zadania",
+      "copyId": "Kopiuj ID zadania",
+      "copied": "Skopiowano ID zadania",
+      "created": "Utworzono",
+      "ownerId": "ID właściciela",
+      "updated": "Zaktualizowano",
+      "translate": "Tłumaczenie",
+      "dismissed": "Ukryte",
+      "queue": "Stan kolejki",
+      "queueHint": "Najnowsze informacje kolejki dla tego zadania.",
+      "wedgedHint": "To zadanie ma osieroconą blokadę starszą niż bezpieczny próg.",
+      "noQueue": "Brak powiązanego wpisu kolejki.",
+      "runAt": "Uruchomienie",
+      "lockedAt": "Zablokowano",
+      "lockedBy": "Zablokowane przez",
+      "notLocked": "Niezablokowane",
+      "queueAttempts": "Próby kolejki",
+      "attemptsValue": "{attempts} z {maxAttempts} prób",
+      "failure": "Błąd",
+      "retryMayHelp": "Kolejna próba może pomóc.",
+      "exhausted": "Wyczerpano próby — osiągnięto limit kolejki.",
+      "unknownFailure": "Brak przetłumaczonego komunikatu błędu.",
+      "scheduled": "Kolejna próba zaplanowana na {date}",
+      "noRetryScheduled": "Kolejna próba nie jest zaplanowana.",
+      "pipeline": "Potok",
+      "pipelineHint": "Bieżący etap zgłoszony przez pracownika.",
+      "trace": "Ślad modeli",
+      "traceHint": "Wywołania zapisane przed zatrzymaniem zadania.",
+      "traceEmpty": "Nie zapisano wywołań modeli dla tego zadania.",
+      "step": "Etap",
+      "model": "Model",
+      "promptTokens": "Prompt",
+      "completionTokens": "Uzupełnienie",
+      "cost": "Koszt",
+      "total": "Razem"
+    }
+  },
+  "users": {
+    "title": "Użytkownicy",
+    "summary": "Wyświetlono {count, plural, one {# użytkownika} few {# użytkowników} many {# użytkowników} other {# użytkownika}}",
+    "add": "Dodaj użytkownika",
+    "searchPlaceholder": "Filtruj po nazwie lub adresie e-mail…",
+    "columns": {
+      "user": "Użytkownik",
+      "role": "Rola",
+      "preferences": "Preferencje",
+      "status": "Status",
+      "created": "Utworzono",
+      "actions": "Akcje"
+    },
+    "roles": {
+      "admin": "Administrator",
+      "user": "Użytkownik"
+    },
+    "roleDescriptions": {
+      "admin": "Zarządzanie użytkownikami, łączenie i usuwanie produktów, skrzynka wszystkich użytkowników i ten panel.",
+      "user": "Może przechwytywać, sprawdzać i zarządzać własnymi przepisami."
+    },
+    "languages": {
+      "en": "English",
+      "pl": "Polski"
+    },
+    "units": {
+      "metric": "Metryczne",
+      "imperial": "Anglosaskie"
+    },
+    "fields": {
+      "email": "E-mail",
+      "displayName": "Nazwa wyświetlana",
+      "password": "Hasło",
+      "newPassword": "Nowe hasło",
+      "passwordHint": "Co najmniej 10 znaków.",
+      "role": "Rola",
+      "language": "Język interfejsu",
+      "units": "Jednostki"
+    },
+    "you": "Ty",
+    "status": {
+      "active": "Aktywny",
+      "disabled": "Wyłączony {date}"
+    },
+    "actions": {
+      "details": "Pokaż szczegóły",
+      "edit": "Edytuj",
+      "resetPassword": "Zresetuj hasło",
+      "disable": "Wyłącz",
+      "enable": "Włącz",
+      "selfDisableBlocked": "Nie możesz wyłączyć własnego konta."
+    },
+    "rowMenu": "Akcje dla {name}",
+    "emptyTitle": "Brak użytkowników",
+    "empty": "Dodaj pierwszego użytkownika tej instancji.",
+    "noMatches": "Brak pasujących użytkowników",
+    "noMatchesHint": "Spróbuj innej nazwy lub adresu e-mail. Nadal możesz dodać użytkownika.",
+    "fetchingMore": "Wczytywanie kolejnych użytkowników…",
+    "loadMore": "Wczytaj więcej",
+    "errors": {
+      "duplicateEmail": "Użytkownik z tym adresem e-mail już istnieje."
+    },
+    "success": {
+      "created": "Utworzono użytkownika",
+      "updated": "Zaktualizowano użytkownika",
+      "passwordReset": "Zresetowano hasło; wylogowano wszystkie sesje.",
+      "disabled": "Wyłączono użytkownika",
+      "enabled": "Włączono użytkownika"
+    },
+    "dialogs": {
+      "saving": "Zapisywanie…",
+      "add": {
+        "title": "Dodaj użytkownika",
+        "description": "Utwórz konto dla osoby, która może korzystać z tej instancji.",
+        "submit": "Dodaj użytkownika"
+      },
+      "edit": {
+        "title": "Edytuj użytkownika",
+        "description": "E-mail jest tożsamością konta i nie można go tutaj zmienić.",
+        "submit": "Zapisz zmiany",
+        "demoteHint": "Dostęp administratora zostanie natychmiast usunięty."
+      },
+      "reset": {
+        "title": "Zresetuj hasło",
+        "description": "Ustaw nowe hasło dla {name}.",
+        "warning": "Użytkownik zostanie wylogowany z każdego urządzenia, a obecne hasło natychmiast przestanie działać.",
+        "submit": "Zresetuj hasło"
+      }
+    },
+    "confirm": {
+      "disableTitle": "Wyłączyć użytkownika?",
+      "disableDescription": "{name} zostanie teraz wylogowany wszędzie. Klucze API przestaną działać, a użytkownik nie będzie mógł się zalogować do ponownego włączenia. Przepisy i historia importów pozostaną bez zmian. Nie ma usuwania, ponieważ te dane zależą od użytkownika.",
+      "enableTitle": "Włączyć użytkownika?",
+      "enableDescription": "{name} będzie mógł ponownie się zalogować. Przepisy i historia importów pozostaną bez zmian.",
+      "keep": "Pozostaw aktywnego",
+      "disable": "Wyłącz użytkownika",
+      "enable": "Włącz użytkownika"
+    },
+    "drawer": {
+      "tokensTitle": "Klucze API",
+      "tokensHint": "Wyłączenie konta unieważnia wszystkie te klucze naraz."
+    }
+  },
+  "keys": {
+    "title": "Klucze API",
+    "description": "Te klucze pozwalają rozszerzeniom przeglądarki i skryptom wysyłać przepisy do tej instancji.",
+    "summary": "Wyświetlono {count, plural, one {# klucz} few {# klucze} many {# kluczy} other {# klucza}}",
+    "searchPlaceholder": "Filtruj po nazwie klucza lub właścicielu…",
+    "columns": {
+      "name": "Nazwa",
+      "owner": "Właściciel",
+      "created": "Utworzono",
+      "lastUsed": "Ostatnie użycie",
+      "actions": "Akcje"
+    },
+    "disabledOwner": "Właściciel wyłączony",
+    "neverUsed": "Nigdy nieużywany",
+    "lastUsedLabel": "Ostatnie użycie",
+    "createdOn": "Utworzono {date}",
+    "rowMenu": "Akcje dla {name}",
+    "revoke": "Unieważnij klucz",
+    "noTokens": "Brak kluczy API",
+    "noTokensHint": "Użytkownicy tworzą własny klucz w Ustawieniach i wklejają go w opcjach rozszerzenia.",
+    "noMatches": "Brak pasujących kluczy API",
+    "noMatchesHint": "Spróbuj innej nazwy lub właściciela.",
+    "fetchingMore": "Wczytywanie kolejnych kluczy…",
+    "loadMore": "Wczytaj więcej",
+    "success": {
+      "revoked": "Unieważniono klucz API"
+    },
+    "confirm": {
+      "title": "Unieważnić klucz API?",
+      "description": "Klucz {name} użytkownika {owner} przestanie działać natychmiast. To rozszerzenie przestanie wysyłać przepisy i nie odzyska tego klucza; wiersz zostanie usunięty, a tekst klucza i tak nie był możliwy do odzyskania.",
+      "keep": "Pozostaw klucz",
+      "revoke": "Unieważnij klucz"
+    }
+  }
 }

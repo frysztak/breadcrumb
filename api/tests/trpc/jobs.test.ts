@@ -119,17 +119,24 @@ describe("jobs.list (import inbox)", () => {
       new Date(BASE.getTime() + 60_000).toISOString(),
       BASE.toISOString(),
     ]);
-    // Projection is exactly the inbox contract — step is the stable
-    // identifier, lastError the prose.
+    // Projection is the inbox contract — step is the stable identifier,
+    // lastError the prose — plus the admin-panel additions (breadcrumb-2s3
+    // G2: attempts/translate/extractionPath/dismissedAt/createdByUserId),
+    // which are additive and shared with admin.jobs.
     expect(items[0]).toEqual({
       id: expect.any(String),
+      createdByUserId: user.id,
       inputKind: "url",
       inputRef: expect.stringMatching(/^https:\/\/example\.com\/recipe-/),
       blobId: null,
       status: "failed",
       step: "match_foods",
+      attempts: 0,
       lastError: "could not match foods",
       recipeId: null,
+      translate: true,
+      extractionPath: null,
+      dismissedAt: null,
       // Screen 2a's "{when} · {by}" column — the creator's display name
       // rides along on the list projection.
       createdBy: "Test User",

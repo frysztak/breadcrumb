@@ -1,5 +1,285 @@
 {
   "title": "Admin",
   "emptyTitle": "Nothing to administer yet",
-  "empty": "Users, API tokens, and the job queue land with later issues."
+  "empty": "Users, API keys, and the job queue land with later issues.",
+  "tabs": {
+    "label": "Admin sections",
+    "jobs": "Jobs",
+    "users": "Users",
+    "keys": "API keys"
+  },
+  "close": "Close",
+  "cancel": "Cancel",
+  "yes": "Yes",
+  "no": "No",
+  "errors": {
+    "generic": "The action could not be completed. Try again."
+  },
+  "jobs": {
+    "title": "Jobs",
+    "summary": "{count, plural, one {# job} other {# jobs}} shown",
+    "refresh": "Refresh",
+    "filterLabel": "Filter jobs by status",
+    "filters": {
+      "all": "All"
+    },
+    "columns": {
+      "input": "Input",
+      "owner": "Owner",
+      "status": "Status",
+      "step": "Step",
+      "attempts": "Att.",
+      "age": "Age / updated",
+      "actions": "Actions"
+    },
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "needsReview": "Awaiting review",
+      "failed": "Failed",
+      "done": "Done",
+      "duplicate": "Already in library",
+      "wedged": "Stale lock"
+    },
+    "step": {
+      "waiting": "Waiting",
+      "ingest": "Ingest",
+      "fetch": "Fetch page",
+      "structure": "Structure",
+      "visionExtract": "Read images",
+      "translate": "Translate",
+      "parseIngredients": "Parse ingredients",
+      "matchFoods": "Match foods",
+      "suggestTags": "Suggest tags",
+      "embed": "Embed",
+      "dedupe": "Deduplicate"
+    },
+    "input": {
+      "url": "URL",
+      "image": "Image",
+      "text": "Text",
+      "video": "Video"
+    },
+    "unknownOwner": "Unknown owner",
+    "dismissed": "Dismissed",
+    "selectAllFailed": "Select all failed jobs",
+    "selectJob": "Select job {source}",
+    "open": "Open job",
+    "retry": "Retry",
+    "retrySelected": "Retry {count, plural, one {# job} other {# jobs}}",
+    "retrySuccess": "Retried {count, plural, one {# job} other {# jobs}}",
+    "retryFailed": "{count, plural, one {# job could not be retried} other {# jobs could not be retried}}",
+    "emptyTitle": "No jobs yet",
+    "empty": "There are no jobs in this view yet.",
+    "noMatchesTitle": "No jobs match",
+    "noMatches": "Try a different status filter.",
+    "fetchingMore": "Loading more jobs…",
+    "loadMore": "Load more",
+    "health": {
+      "title": "Queue health",
+      "unavailable": "Queue health could not be loaded.",
+      "running": "Running",
+      "queued": "Queued",
+      "oldestAge": "oldest {age}",
+      "failed24h": "Failed (24h)",
+      "needsReview": "Needs review",
+      "staleLocks": "Stale locks",
+      "staleLocksFound": "needs attention",
+      "staleLocksHint": "{count, plural, one {# running job has} other {# running jobs have}} an orphaned queue lock.",
+      "aiSpend": "AI spend (24h)",
+      "last24h": "last 24 hours",
+      "none": "none",
+      "release": "Release stale locks",
+      "releasing": "Releasing…",
+      "released": "Released {count, plural, one {# stale lock} other {# stale locks}}"
+    },
+    "detail": {
+      "title": "Job details",
+      "back": "Back to Jobs",
+      "retry": "Retry job",
+      "retrying": "Retrying…",
+      "retrySuccess": "Job queued for another attempt",
+      "retryFailed": "This job could not be retried",
+      "openRecipe": "Open recipe",
+      "openReview": "Open review",
+      "inputTitle": "Input",
+      "inputImageAlt": "Captured input",
+      "readerText": "Stored text",
+      "extractionPath": "Extraction path",
+      "noInput": "The original input is not available.",
+      "facts": "Facts",
+      "jobId": "Job ID",
+      "copyId": "Copy job ID",
+      "copied": "Job ID copied",
+      "created": "Created",
+      "ownerId": "Owner ID",
+      "updated": "Updated",
+      "translate": "Translate",
+      "dismissed": "Dismissed",
+      "queue": "Queue state",
+      "queueHint": "The latest queue facts for this job.",
+      "wedgedHint": "This running job has an orphaned lock older than the safe threshold.",
+      "noQueue": "No queue record is attached.",
+      "runAt": "Run at",
+      "lockedAt": "Locked at",
+      "lockedBy": "Locked by",
+      "notLocked": "Not locked",
+      "queueAttempts": "Queue attempts",
+      "attemptsValue": "{attempts} of {maxAttempts} attempts",
+      "failure": "Failure",
+      "retryMayHelp": "Another attempt may still be useful.",
+      "exhausted": "Retries exhausted — it already tried the queue limit.",
+      "unknownFailure": "No translated failure message is available.",
+      "scheduled": "Next attempt scheduled for {date}",
+      "noRetryScheduled": "No retry is currently scheduled.",
+      "pipeline": "Pipeline",
+      "pipelineHint": "The current step reported by the worker.",
+      "trace": "Model trace",
+      "traceHint": "Calls recorded before the job stopped.",
+      "traceEmpty": "No model calls were recorded for this job.",
+      "step": "Step",
+      "model": "Model",
+      "promptTokens": "Prompt",
+      "completionTokens": "Completion",
+      "cost": "Cost",
+      "total": "Total"
+    }
+  },
+  "users": {
+    "title": "Users",
+    "summary": "{count, plural, one {# user} other {# users}} shown",
+    "add": "Add user",
+    "searchPlaceholder": "Filter by name or email…",
+    "columns": {
+      "user": "User",
+      "role": "Role",
+      "preferences": "Preferences",
+      "status": "Status",
+      "created": "Created",
+      "actions": "Actions"
+    },
+    "roles": {
+      "admin": "Admin",
+      "user": "User"
+    },
+    "roleDescriptions": {
+      "admin": "User management, food merge and delete, all-user inbox, and this panel.",
+      "user": "Can capture, review, and manage their own recipes."
+    },
+    "languages": {
+      "en": "English",
+      "pl": "Polski"
+    },
+    "units": {
+      "metric": "Metric",
+      "imperial": "Imperial"
+    },
+    "fields": {
+      "email": "Email",
+      "displayName": "Display name",
+      "password": "Password",
+      "newPassword": "New password",
+      "passwordHint": "At least 10 characters.",
+      "role": "Role",
+      "language": "UI language",
+      "units": "Units"
+    },
+    "you": "You",
+    "status": {
+      "active": "Active",
+      "disabled": "Disabled {date}"
+    },
+    "actions": {
+      "details": "View details",
+      "edit": "Edit",
+      "resetPassword": "Reset password",
+      "disable": "Disable",
+      "enable": "Enable",
+      "selfDisableBlocked": "You cannot disable your own account."
+    },
+    "rowMenu": "Actions for {name}",
+    "emptyTitle": "No users yet",
+    "empty": "Add the first user to this instance.",
+    "noMatches": "No users match",
+    "noMatchesHint": "Try a different name or email. Add user remains available.",
+    "fetchingMore": "Loading more users…",
+    "loadMore": "Load more",
+    "errors": {
+      "duplicateEmail": "A user with this email already exists."
+    },
+    "success": {
+      "created": "User created",
+      "updated": "User updated",
+      "passwordReset": "Password reset; all sessions were signed out.",
+      "disabled": "User disabled",
+      "enabled": "User enabled"
+    },
+    "dialogs": {
+      "saving": "Saving…",
+      "add": {
+        "title": "Add user",
+        "description": "Create an account for someone who can use this instance.",
+        "submit": "Add user"
+      },
+      "edit": {
+        "title": "Edit user",
+        "description": "Email is the account identity and cannot be changed here.",
+        "submit": "Save changes",
+        "demoteHint": "This removes admin access immediately."
+      },
+      "reset": {
+        "title": "Reset password",
+        "description": "Set a new password for {name}.",
+        "warning": "The user is signed out of every device and their current password stops working immediately.",
+        "submit": "Reset password"
+      }
+    },
+    "confirm": {
+      "disableTitle": "Disable user?",
+      "disableDescription": "{name} will be signed out everywhere now. API keys stop working and the user cannot sign in until re-enabled. Recipes and import history remain untouched. There is no delete because those records depend on the user.",
+      "enableTitle": "Enable user?",
+      "enableDescription": "{name} will be able to sign in again. Their recipes and import history are unchanged.",
+      "keep": "Keep active",
+      "disable": "Disable user",
+      "enable": "Enable user"
+    },
+    "drawer": {
+      "tokensTitle": "API keys",
+      "tokensHint": "Disabling this account neutralises all of these keys at once."
+    }
+  },
+  "keys": {
+    "title": "API keys",
+    "description": "These keys let browser extensions and scripts send recipes to this instance.",
+    "summary": "{count, plural, one {# key} other {# keys}} shown",
+    "searchPlaceholder": "Filter by key name or owner…",
+    "columns": {
+      "name": "Name",
+      "owner": "Owner",
+      "created": "Created",
+      "lastUsed": "Last used",
+      "actions": "Actions"
+    },
+    "disabledOwner": "Owner disabled",
+    "neverUsed": "Never used",
+    "lastUsedLabel": "Last used",
+    "createdOn": "Created {date}",
+    "rowMenu": "Actions for {name}",
+    "revoke": "Revoke key",
+    "noTokens": "No API keys yet",
+    "noTokensHint": "Users mint their own key in Settings and paste it into the extension options.",
+    "noMatches": "No API keys match",
+    "noMatchesHint": "Try a different name or owner.",
+    "fetchingMore": "Loading more keys…",
+    "loadMore": "Load more",
+    "success": {
+      "revoked": "API key revoked"
+    },
+    "confirm": {
+      "title": "Revoke API key?",
+      "description": "This will stop {owner}'s {name} key immediately. That extension stops sending recipes and cannot recover this key; the row is deleted and the plaintext was never recoverable.",
+      "keep": "Keep it",
+      "revoke": "Revoke key"
+    }
+  }
 }

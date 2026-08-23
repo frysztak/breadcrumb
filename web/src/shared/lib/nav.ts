@@ -42,7 +42,12 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { to: "/notifications", labelKey: "common:notifications", icon: Bell },
       { to: "/settings", labelKey: "settings:title", icon: Settings },
-      { to: "/admin", labelKey: "admin:title", icon: Shield, adminOnly: true },
+      {
+        to: "/admin/jobs",
+        labelKey: "admin:title",
+        icon: Shield,
+        adminOnly: true,
+      },
     ],
   },
 ];
@@ -85,7 +90,18 @@ export const PATH_CRUMBS: Record<string, Crumb[]> = {
   ],
   "/notifications": [{ labelKey: "common:notifications" }],
   "/settings": [{ labelKey: "settings:title" }],
-  "/admin": [{ labelKey: "admin:title" }],
+  "/admin/jobs": [
+    { labelKey: "admin:title", to: "/admin/jobs" },
+    { labelKey: "admin:jobs.title" },
+  ],
+  "/admin/users": [
+    { labelKey: "admin:title", to: "/admin/jobs" },
+    { labelKey: "admin:users.title" },
+  ],
+  "/admin/keys": [
+    { labelKey: "admin:title", to: "/admin/jobs" },
+    { labelKey: "admin:keys.title" },
+  ],
 };
 
 /** Trails for the two parameterised detail routes, as a static prefix plus
@@ -115,4 +131,12 @@ export const REVIEW_TRAIL: DetailTrail = {
     { labelKey: "inbox:title", to: "/inbox" },
     { labelKey: "review:title" },
   ],
+};
+
+export const ADMIN_JOB_TRAIL: DetailTrail = {
+  prefix: [
+    { labelKey: "admin:title", to: "/admin/jobs" },
+    { labelKey: "admin:jobs.title", to: "/admin/jobs" },
+  ],
+  fallbackKey: "admin:jobs.detail.title",
 };

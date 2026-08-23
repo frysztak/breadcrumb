@@ -5,12 +5,9 @@ import type { Context } from "../../context.js";
 import { importJobs, users, type ImportJob } from "../../db/schema/index.js";
 import {
   JOB_STATUSES,
-  advance,
-  isPipelineStep,
-  taskNameForStep,
+  retryFailedJob,
 } from "../../domain/jobs/state.js";
 import { AppError } from "../../errors.js";
-import { enqueue, importJobKey } from "../../jobs/index.js";
 import { publish } from "../../notifications/bus.js";
 import { protectedProcedure, t } from "../init.js";
 
@@ -26,13 +23,18 @@ import { protectedProcedure, t } from "../init.js";
  */
 const jobColumns = {
   id: importJobs.id,
+  createdByUserId: importJobs.createdByUserId,
   inputKind: importJobs.inputKind,
   inputRef: importJobs.inputRef,
   blobId: importJobs.blobId,
   status: importJobs.status,
   step: importJobs.step,
+  attempts: importJobs.attempts,
   lastError: importJobs.lastError,
   recipeId: importJobs.recipeId,
+  translate: importJobs.translate,
+  extractionPath: importJobs.extractionPath,
+  dismissedAt: importJobs.dismissedAt,
   createdAt: importJobs.createdAt,
   updatedAt: importJobs.updatedAt,
 };
@@ -151,13 +153,18 @@ export const jobsRouter = t.router({
       return {
         items: page.map((row) => ({
           id: row.id,
+          createdByUserId: row.createdByUserId,
           inputKind: row.inputKind,
           inputRef: row.inputRef,
           blobId: row.blobId,
           status: row.status,
           step: row.step,
+          attempts: row.attempts,
           lastError: row.lastError,
           recipeId: row.recipeId,
+          translate: row.translate,
+          extractionPath: row.extractionPath,
+          dismissedAt: row.dismissedAt,
           createdBy: row.createdBy,
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
@@ -193,14 +200,19 @@ export const jobsRouter = t.router({
       const job = await ownJob(ctx, input.id);
       return {
         id: job.id,
+        createdByUserId: job.createdByUserId,
         inputKind: job.inputKind,
         inputRef: job.inputRef,
         readerText: job.readerText,
         blobId: job.blobId,
         status: job.status,
         step: job.step,
+        attempts: job.attempts,
         lastError: job.lastError,
         recipeId: job.recipeId,
+        translate: job.translate,
+        extractionPath: job.extractionPath,
+        dismissedAt: job.dismissedAt,
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
       };
@@ -216,39 +228,10 @@ export const jobsRouter = t.router({
   retry: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      const job = await ownJob(ctx, input.id);
-      if (job.status !== "failed") {
-        throw new AppError("CONFLICT", "only failed imports can be retried");
-      }
-      // The failed step is stored on the row (the task that was running when
-      // it failed). A step-less failure cannot be retried — there is no task
-      // to re-enqueue.
-      if (job.step === null || !isPipelineStep(job.step)) {
-        throw new AppError("CONFLICT", "failed import has no retryable step");
-      }
-      const failedStep = job.step;
-
-      await ctx.db.transaction(async (tx) => {
-        // failed -> queued: step stays on the failed step (advance keeps it
-        // when not given), last_error is cleared for the re-run.
-        await advance(tx, job.id, { status: "queued", error: null });
-        // A retried job comes back to the inbox: dismiss is a hide flag that
-        // must not survive re-activation (otherwise the re-run would stay
-        // invisible in list() forever). No-op when it was never dismissed.
-        await tx
-          .update(importJobs)
-          .set({ dismissedAt: null })
-          .where(eq(importJobs.id, job.id));
-        // Same key the original capture enqueued under: a retry racing a
-        // still-pending task dedupes instead of scheduling a duplicate.
-        await enqueue(
-          tx,
-          taskNameForStep(failedStep),
-          { importJobId: job.id },
-          { jobKey: importJobKey(job.id) },
-        );
-      });
-
+      // ownJob resolves ownership/existence; retryFailedJob (shared with
+      // admin.jobs.retryBulk) does the actual state check + re-enqueue.
+      await ownJob(ctx, input.id);
+      await retryFailedJob(ctx.db, input.id);
       return { ok: true };
     }),
 

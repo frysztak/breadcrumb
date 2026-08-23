@@ -21,9 +21,14 @@ import { Route as AppLibraryRouteImport } from './routes/_app/library'
 import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as ShareAckRouteImport } from './routes/share.ack'
+import { Route as AppAdminIndexRouteImport } from './routes/_app/admin.index'
+import { Route as AppAdminJobsRouteImport } from './routes/_app/admin.jobs'
+import { Route as AppAdminKeysRouteImport } from './routes/_app/admin.keys'
+import { Route as AppAdminUsersRouteImport } from './routes/_app/admin.users'
 import { Route as AppRecipesRecipeIdRouteImport } from './routes/_app/recipes.$recipeId'
 import { Route as AppRecipesNewRouteImport } from './routes/_app/recipes.new'
 import { Route as AppReviewJobIdRouteImport } from './routes/_app/review.$jobId'
+import { Route as AppAdminJobsJobIdRouteImport } from './routes/_app/admin.jobs.$jobId'
 import { Route as AppRecipesRecipeIdIndexRouteImport } from './routes/_app/recipes.$recipeId.index'
 import { Route as AppRecipesRecipeIdEditRouteImport } from './routes/_app/recipes.$recipeId.edit'
 
@@ -86,6 +91,26 @@ const ShareAckRoute = ShareAckRouteImport.update({
   path: '/share/ack',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminJobsRoute = AppAdminJobsRouteImport.update({
+  id: '/jobs',
+  path: '/jobs',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminKeysRoute = AppAdminKeysRouteImport.update({
+  id: '/keys',
+  path: '/keys',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminUsersRoute = AppAdminUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppRecipesRecipeIdRoute = AppRecipesRecipeIdRouteImport.update({
   id: '/recipes/$recipeId',
   path: '/recipes/$recipeId',
@@ -101,6 +126,11 @@ const AppReviewJobIdRoute = AppReviewJobIdRouteImport.update({
   path: '/review/$jobId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdminJobsJobIdRoute = AppAdminJobsJobIdRouteImport.update({
+  id: '/$jobId',
+  path: '/$jobId',
+  getParentRoute: () => AppAdminJobsRoute,
+} as any)
 const AppRecipesRecipeIdIndexRoute = AppRecipesRecipeIdIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -115,7 +145,7 @@ const AppRecipesRecipeIdEditRoute = AppRecipesRecipeIdEditRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/admin': typeof AppAdminRoute
+  '/admin': typeof AppAdminRouteWithChildren
   '/capture': typeof AppCaptureRoute
   '/collections': typeof AppCollectionsRoute
   '/foods': typeof AppFoodsRoute
@@ -124,16 +154,20 @@ export interface FileRoutesByFullPath {
   '/notifications': typeof AppNotificationsRoute
   '/settings': typeof AppSettingsRoute
   '/share/ack': typeof ShareAckRoute
+  '/admin/jobs': typeof AppAdminJobsRouteWithChildren
+  '/admin/keys': typeof AppAdminKeysRoute
+  '/admin/users': typeof AppAdminUsersRoute
   '/recipes/$recipeId': typeof AppRecipesRecipeIdRouteWithChildren
   '/recipes/new': typeof AppRecipesNewRoute
   '/review/$jobId': typeof AppReviewJobIdRoute
+  '/admin/': typeof AppAdminIndexRoute
+  '/admin/jobs/$jobId': typeof AppAdminJobsJobIdRoute
   '/recipes/$recipeId/edit': typeof AppRecipesRecipeIdEditRoute
   '/recipes/$recipeId/': typeof AppRecipesRecipeIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/admin': typeof AppAdminRoute
   '/capture': typeof AppCaptureRoute
   '/collections': typeof AppCollectionsRoute
   '/foods': typeof AppFoodsRoute
@@ -142,8 +176,13 @@ export interface FileRoutesByTo {
   '/notifications': typeof AppNotificationsRoute
   '/settings': typeof AppSettingsRoute
   '/share/ack': typeof ShareAckRoute
+  '/admin/jobs': typeof AppAdminJobsRouteWithChildren
+  '/admin/keys': typeof AppAdminKeysRoute
+  '/admin/users': typeof AppAdminUsersRoute
   '/recipes/new': typeof AppRecipesNewRoute
   '/review/$jobId': typeof AppReviewJobIdRoute
+  '/admin': typeof AppAdminIndexRoute
+  '/admin/jobs/$jobId': typeof AppAdminJobsJobIdRoute
   '/recipes/$recipeId/edit': typeof AppRecipesRecipeIdEditRoute
   '/recipes/$recipeId': typeof AppRecipesRecipeIdIndexRoute
 }
@@ -152,7 +191,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
-  '/_app/admin': typeof AppAdminRoute
+  '/_app/admin': typeof AppAdminRouteWithChildren
   '/_app/capture': typeof AppCaptureRoute
   '/_app/collections': typeof AppCollectionsRoute
   '/_app/foods': typeof AppFoodsRoute
@@ -161,9 +200,14 @@ export interface FileRoutesById {
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/share/ack': typeof ShareAckRoute
+  '/_app/admin/jobs': typeof AppAdminJobsRouteWithChildren
+  '/_app/admin/keys': typeof AppAdminKeysRoute
+  '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/recipes/$recipeId': typeof AppRecipesRecipeIdRouteWithChildren
   '/_app/recipes/new': typeof AppRecipesNewRoute
   '/_app/review/$jobId': typeof AppReviewJobIdRoute
+  '/_app/admin/': typeof AppAdminIndexRoute
+  '/_app/admin/jobs/$jobId': typeof AppAdminJobsJobIdRoute
   '/_app/recipes/$recipeId/edit': typeof AppRecipesRecipeIdEditRoute
   '/_app/recipes/$recipeId/': typeof AppRecipesRecipeIdIndexRoute
 }
@@ -181,16 +225,20 @@ export interface FileRouteTypes {
     | '/notifications'
     | '/settings'
     | '/share/ack'
+    | '/admin/jobs'
+    | '/admin/keys'
+    | '/admin/users'
     | '/recipes/$recipeId'
     | '/recipes/new'
     | '/review/$jobId'
+    | '/admin/'
+    | '/admin/jobs/$jobId'
     | '/recipes/$recipeId/edit'
     | '/recipes/$recipeId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/login'
-    | '/admin'
     | '/capture'
     | '/collections'
     | '/foods'
@@ -199,8 +247,13 @@ export interface FileRouteTypes {
     | '/notifications'
     | '/settings'
     | '/share/ack'
+    | '/admin/jobs'
+    | '/admin/keys'
+    | '/admin/users'
     | '/recipes/new'
     | '/review/$jobId'
+    | '/admin'
+    | '/admin/jobs/$jobId'
     | '/recipes/$recipeId/edit'
     | '/recipes/$recipeId'
   id:
@@ -217,9 +270,14 @@ export interface FileRouteTypes {
     | '/_app/notifications'
     | '/_app/settings'
     | '/share/ack'
+    | '/_app/admin/jobs'
+    | '/_app/admin/keys'
+    | '/_app/admin/users'
     | '/_app/recipes/$recipeId'
     | '/_app/recipes/new'
     | '/_app/review/$jobId'
+    | '/_app/admin/'
+    | '/_app/admin/jobs/$jobId'
     | '/_app/recipes/$recipeId/edit'
     | '/_app/recipes/$recipeId/'
   fileRoutesById: FileRoutesById
@@ -317,6 +375,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShareAckRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/admin/': {
+      id: '/_app/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AppAdminIndexRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/jobs': {
+      id: '/_app/admin/jobs'
+      path: '/jobs'
+      fullPath: '/admin/jobs'
+      preLoaderRoute: typeof AppAdminJobsRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/keys': {
+      id: '/_app/admin/keys'
+      path: '/keys'
+      fullPath: '/admin/keys'
+      preLoaderRoute: typeof AppAdminKeysRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/users': {
+      id: '/_app/admin/users'
+      path: '/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof AppAdminUsersRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/recipes/$recipeId': {
       id: '/_app/recipes/$recipeId'
       path: '/recipes/$recipeId'
@@ -338,6 +424,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppReviewJobIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/admin/jobs/$jobId': {
+      id: '/_app/admin/jobs/$jobId'
+      path: '/$jobId'
+      fullPath: '/admin/jobs/$jobId'
+      preLoaderRoute: typeof AppAdminJobsJobIdRouteImport
+      parentRoute: typeof AppAdminJobsRoute
+    }
     '/_app/recipes/$recipeId/': {
       id: '/_app/recipes/$recipeId/'
       path: '/'
@@ -355,6 +448,36 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppAdminJobsRouteChildren {
+  AppAdminJobsJobIdRoute: typeof AppAdminJobsJobIdRoute
+}
+
+const AppAdminJobsRouteChildren: AppAdminJobsRouteChildren = {
+  AppAdminJobsJobIdRoute: AppAdminJobsJobIdRoute,
+}
+
+const AppAdminJobsRouteWithChildren = AppAdminJobsRoute._addFileChildren(
+  AppAdminJobsRouteChildren,
+)
+
+interface AppAdminRouteChildren {
+  AppAdminJobsRoute: typeof AppAdminJobsRouteWithChildren
+  AppAdminKeysRoute: typeof AppAdminKeysRoute
+  AppAdminUsersRoute: typeof AppAdminUsersRoute
+  AppAdminIndexRoute: typeof AppAdminIndexRoute
+}
+
+const AppAdminRouteChildren: AppAdminRouteChildren = {
+  AppAdminJobsRoute: AppAdminJobsRouteWithChildren,
+  AppAdminKeysRoute: AppAdminKeysRoute,
+  AppAdminUsersRoute: AppAdminUsersRoute,
+  AppAdminIndexRoute: AppAdminIndexRoute,
+}
+
+const AppAdminRouteWithChildren = AppAdminRoute._addFileChildren(
+  AppAdminRouteChildren,
+)
+
 interface AppRecipesRecipeIdRouteChildren {
   AppRecipesRecipeIdEditRoute: typeof AppRecipesRecipeIdEditRoute
   AppRecipesRecipeIdIndexRoute: typeof AppRecipesRecipeIdIndexRoute
@@ -369,7 +492,7 @@ const AppRecipesRecipeIdRouteWithChildren =
   AppRecipesRecipeIdRoute._addFileChildren(AppRecipesRecipeIdRouteChildren)
 
 interface AppRouteChildren {
-  AppAdminRoute: typeof AppAdminRoute
+  AppAdminRoute: typeof AppAdminRouteWithChildren
   AppCaptureRoute: typeof AppCaptureRoute
   AppCollectionsRoute: typeof AppCollectionsRoute
   AppFoodsRoute: typeof AppFoodsRoute
@@ -383,7 +506,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppAdminRoute: AppAdminRoute,
+  AppAdminRoute: AppAdminRouteWithChildren,
   AppCaptureRoute: AppCaptureRoute,
   AppCollectionsRoute: AppCollectionsRoute,
   AppFoodsRoute: AppFoodsRoute,

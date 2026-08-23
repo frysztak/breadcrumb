@@ -72,3 +72,22 @@ export async function revokeApiToken(
   }
   await db.delete(apiTokens).where(eq(apiTokens.id, row.id));
 }
+
+/**
+ * Revokes ANY token by id — the admin surface (specs/ui/admin-panel-brief.md
+ * §10, G14). No ownership check: admin-gated at the tRPC procedure level,
+ * not here. Deliberately separate from revokeApiToken rather than an
+ * "admin bypass" flag on it — the two have different authorisation
+ * stories and callers should not be able to blur them.
+ */
+export async function revokeApiTokenById(tokenId: string): Promise<void> {
+  const [row] = await db
+    .select({ id: apiTokens.id })
+    .from(apiTokens)
+    .where(eq(apiTokens.id, tokenId))
+    .limit(1);
+  if (row === undefined) {
+    throw new AppError("NOT_FOUND", "api token not found");
+  }
+  await db.delete(apiTokens).where(eq(apiTokens.id, row.id));
+}
