@@ -5,6 +5,8 @@ import { LoaderCircle, Plus, Search, Soup, Users } from "lucide-react";
 
 import { useIsMobile } from "@/shared/hooks/use-mobile";
 import { PageActions } from "@/shared/components/page-actions";
+import { QueryErrorState } from "@/shared/components/query-error-state";
+import { PaginationFooter } from "@/shared/components/pagination-footer";
 
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -37,6 +39,8 @@ export interface LibraryGridProps {
    * filter scope copy is honest about this split (item 3). */
   loadedCount: number;
   isLoading: boolean;
+  isError?: boolean;
+  onRetry?: () => unknown;
   hasMore: boolean;
   isFetchingMore: boolean;
   filterQuery: string;
@@ -98,7 +102,7 @@ function useGridColumns(
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [onWidth, ref]);
   return columns;
 }
 
@@ -199,8 +203,7 @@ export function LibraryGrid(props: LibraryGridProps) {
   // row) approaches the end. DISABLED while a title filter is active — a
   // filter that matches few loaded rows would otherwise chain-fetch every
   // remaining page; the filter UI shows an explicit "load more" instead.
-  const loadMoreRef = React.useRef(props.onLoadMore);
-  loadMoreRef.current = props.onLoadMore;
+  const loadMore = React.useEffectEvent(props.onLoadMore);
   const virtualItems = virtualizer.getVirtualItems();
   const lastVisibleRow = virtualItems.at(-1)?.index ?? 0;
   React.useEffect(() => {
@@ -212,7 +215,7 @@ export function LibraryGrid(props: LibraryGridProps) {
     ) {
       return;
     }
-    if (lastVisibleRow >= rows.length - 2) loadMoreRef.current();
+    if (lastVisibleRow >= rows.length - 2) loadMore();
   }, [
     filterActive,
     props.hasMore,
@@ -289,34 +292,11 @@ export function LibraryGrid(props: LibraryGridProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Screen 4a puts the title filter and the add action in the 56px top
-          bar, not in the page header: the bar is the shell's action strip,
-          and the header below it is the title only. Publishing both replaces
-          the bar's global Add recipe fallback, which is the same button — so
-          the bar's contents are unchanged apart from the input arriving to
-          its left.
-
-          Desktop only. The phone (4f) has no room for a 280px input beside
-          the sidebar trigger and the crumb trail, and does not ask for one:
-          it stacks a full-width 42px field under the title instead. Leaving
-          the bar unpublished there also restores its own Add recipe button,
-          which is the only add affordance on a phone. */}
-      {isMobile ? null : (
-        <PageActions>
-          <div className="relative w-70">
-            {filterInput}
-            <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center">
-              <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
-                /
-              </kbd>
-            </span>
-          </div>
-          <Button type="button" size="sm" onClick={props.onCapture}>
-            <Plus data-icon="inline-start" />
-            {t("common:addRecipe")}
-          </Button>
-        </PageActions>
-      )}
+      <LibraryToolbar
+        isMobile={isMobile}
+        filterInput={filterInput}
+        onCapture={props.onCapture}
+      />
 
       <header className="mx-auto w-full max-w-(--content-max) px-4 pt-4 pb-3 md:px-6 md:pt-7">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -338,7 +318,6 @@ export function LibraryGrid(props: LibraryGridProps) {
         {/* 4f: the phone stacks the filter under the title as a full-width
             42px field (--control-height-lg), with no "/" hint — there is no
             keyboard to press it on. */}
-        {isMobile ? <div className="relative mt-2.5">{filterInput}</div> : null}
         {filterActive && !props.isLoading && props.loadedCount > 0 ? (
           <p className="mt-2 text-xs text-muted-foreground">
             {t("library:filterScope", {
@@ -362,11 +341,15 @@ export function LibraryGrid(props: LibraryGridProps) {
             gap between the title block and the grid. */}
         <div className="mx-auto w-full max-w-(--content-max) px-4 pt-2 pb-10 md:px-6">
           <div ref={widthRef} data-grid-width>
-            {props.isLoading ? <SkeletonGrid /> : null}
-            {!props.isLoading && props.loadedCount === 0 ? (
+            {props.isError ? (
+              <QueryErrorState onRetry={props.onRetry ?? (() => {})} />
+            ) : null}
+            {!props.isError && props.isLoading ? <SkeletonGrid /> : null}
+            {!props.isError && !props.isLoading && props.loadedCount === 0 ? (
               <FirstRunEmpty onCapture={props.onCapture} />
             ) : null}
-            {!props.isLoading &&
+            {!props.isError &&
+            !props.isLoading &&
             props.loadedCount > 0 &&
             props.cards.length === 0 ? (
               <NoMatches
@@ -375,7 +358,7 @@ export function LibraryGrid(props: LibraryGridProps) {
                 onLoadMore={props.onLoadMore}
               />
             ) : null}
-            {!props.isLoading && props.cards.length > 0 ? (
+            {!props.isError && !props.isLoading && props.cards.length > 0 ? (
               <>
                 <div
                   role="grid"
@@ -425,11 +408,15 @@ export function LibraryGrid(props: LibraryGridProps) {
                     })}
                   </div>
                 </div>
-                <GridFooter
+                <PaginationFooter
                   hasMore={props.hasMore}
                   isFetchingMore={props.isFetchingMore}
                   filterActive={filterActive}
                   onLoadMore={props.onLoadMore}
+                  labels={{
+                    fetchingMore: t("library:fetchingMore"),
+                    loadMore: t("library:loadMore"),
+                  }}
                 />
               </>
             ) : null}
@@ -440,15 +427,52 @@ export function LibraryGrid(props: LibraryGridProps) {
   );
 }
 
-const RecipeCardView = React.forwardRef<
-  HTMLAnchorElement,
-  {
-    card: LibraryCard;
-    tabIndex: number;
-    onFocus: () => void;
-    onOpen: (id: string) => void;
-  }
->(function RecipeCardView({ card, tabIndex, onFocus, onOpen }, ref) {
+function LibraryToolbar({
+  isMobile,
+  filterInput,
+  onCapture,
+}: {
+  isMobile: boolean;
+  filterInput: React.ReactNode;
+  onCapture: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {isMobile ? null : (
+        <PageActions>
+          <div className="relative w-70">
+            {filterInput}
+            <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center">
+              <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                /
+              </kbd>
+            </span>
+          </div>
+          <Button type="button" size="sm" onClick={onCapture}>
+            <Plus data-icon="inline-start" />
+            {t("common:addRecipe")}
+          </Button>
+        </PageActions>
+      )}
+      {isMobile ? <div className="relative mt-2.5">{filterInput}</div> : null}
+    </>
+  );
+}
+
+function RecipeCardView({
+  card,
+  tabIndex,
+  onFocus,
+  onOpen,
+  ref,
+}: {
+  card: LibraryCard;
+  tabIndex: number;
+  onFocus: () => void;
+  onOpen: (id: string) => void;
+  ref?: React.Ref<HTMLAnchorElement>;
+}) {
   const { t } = useTranslation();
   const draft = card.state === "draft";
   const numericServings =
@@ -537,47 +561,6 @@ const RecipeCardView = React.forwardRef<
         </p>
       </div>
     </a>
-  );
-});
-
-function GridFooter({
-  hasMore,
-  isFetchingMore,
-  filterActive,
-  onLoadMore,
-}: {
-  hasMore: boolean;
-  isFetchingMore: boolean;
-  filterActive: boolean;
-  onLoadMore: () => void;
-}) {
-  const { t } = useTranslation();
-  if (!hasMore) return null;
-  if (!filterActive) {
-    // Unfiltered: the sentinel auto-fetches; the spinner marks the fetch.
-    return isFetchingMore ? (
-      <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" />
-        {t("library:fetchingMore")}
-      </div>
-    ) : null;
-  }
-  // Filter active: auto-fetch is off (see the sentinel comment), so the
-  // user loads pages explicitly — the filter scope stays honest.
-  return (
-    <div className="flex justify-center pb-6">
-      <Button
-        type="button"
-        variant="outline"
-        disabled={isFetchingMore}
-        onClick={onLoadMore}
-      >
-        {isFetchingMore ? (
-          <LoaderCircle data-icon="inline-start" className="animate-spin" />
-        ) : null}
-        {t("library:loadMore")}
-      </Button>
-    </div>
   );
 }
 

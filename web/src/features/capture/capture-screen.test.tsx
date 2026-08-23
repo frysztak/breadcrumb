@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
@@ -23,7 +23,7 @@ function oversizedPhoto(name: string): File {
   return file;
 }
 
-function renderScreen() {
+function renderScreen(onQueueUrl: () => Promise<void> = async () => {}) {
   const onQueuePhotos = vi.fn();
   const utils = render(
     <CaptureScreen
@@ -34,7 +34,7 @@ function renderScreen() {
       }}
       translate={false}
       onTranslateChange={() => {}}
-      onQueueUrl={async () => {}}
+      onQueueUrl={onQueueUrl}
       onQueuePhotos={onQueuePhotos}
       onOpenEditor={() => {}}
     />,
@@ -42,7 +42,7 @@ function renderScreen() {
   const input = utils.container.querySelector('input[type="file"]')!;
   const select = (files: File[]) =>
     fireEvent.change(input, { target: { files } });
-  return { ...utils, input, select, onQueuePhotos };
+  return { ...utils, input, select, onQueuePhotos, onQueueUrl };
 }
 
 beforeEach(async () => {
@@ -103,5 +103,45 @@ describe("CaptureScreen photo lane — cap errors", () => {
     select([photo("good.jpg")]);
     expect(await screen.findAllByAltText("")).toHaveLength(1);
     expect(screen.queryByText(/over 25 MB/)).not.toBeInTheDocument();
+  });
+
+  it("submits the URL action with a named uncontrolled input and resets on success", async () => {
+    const onQueueUrl = vi.fn().mockResolvedValue(undefined);
+    renderScreen(onQueueUrl);
+    const input = screen.getByRole("textbox", { name: "Paste a URL" });
+    fireEvent.change(input, {
+      target: { value: " https://example.com/recipe " },
+    });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() =>
+      expect(onQueueUrl).toHaveBeenCalledWith("https://example.com/recipe"),
+    );
+    expect(input).toHaveValue("");
+  });
+
+  it("renders URL validation errors from the form action", async () => {
+    const onQueueUrl = vi.fn().mockResolvedValue(undefined);
+    renderScreen(onQueueUrl);
+    const input = screen.getByRole("textbox", { name: "Paste a URL" });
+    fireEvent.change(input, { target: { value: "not-a-url" } });
+    fireEvent.submit(input.closest("form")!);
+
+    expect(
+      await screen.findByText("That doesn't look like a valid URL."),
+    ).toBeInTheDocument();
+    expect(onQueueUrl).not.toHaveBeenCalled();
+  });
+
+  it("submits the photo lane through its form action", async () => {
+    const { select, onQueuePhotos } = renderScreen();
+    const file = photo("page.jpg");
+    select([file]);
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Queue 1 photo" }).closest("form")!,
+    );
+
+    await waitFor(() => expect(onQueuePhotos).toHaveBeenCalledWith([file]));
+    await waitFor(() => expect(screen.queryAllByAltText("")).toHaveLength(0));
   });
 });

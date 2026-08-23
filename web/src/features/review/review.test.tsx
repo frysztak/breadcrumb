@@ -170,6 +170,7 @@ beforeEach(async () => {
 describe("reviewed save", () => {
   it("keeps the stale notice mounted before the completed-review navigation", async () => {
     const onReviewed = vi.fn();
+    let submittedAction: "draft" | "reviewed" | null = null;
     const client = new QueryClient();
     const user = userEvent.setup();
     render(
@@ -180,10 +181,14 @@ describe("reviewed save", () => {
           disableNavigationGuard
           onDiscard={async () => {}}
           onReviewed={onReviewed}
-          onSave={async () => ({
-            recipe: recipe({ state: "reviewed", version: 2 }),
-            stale: true,
-          })}
+          onSave={async (draft, action) => {
+            void draft;
+            submittedAction = action;
+            return {
+              recipe: recipe({ state: "reviewed", version: 2 }),
+              stale: true,
+            };
+          }}
         />
       </QueryClientProvider>,
     );
@@ -195,6 +200,7 @@ describe("reviewed save", () => {
         expect.objectContaining({ stale: true }),
       ),
     );
+    expect(submittedAction).toBe("reviewed");
     expect(
       screen.getByText(/changed elsewhere while you were editing/i),
     ).toBeInTheDocument();

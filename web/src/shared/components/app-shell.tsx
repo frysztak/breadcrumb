@@ -30,10 +30,9 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
-  useSidebar,
+  useSidebarActions,
 } from "@/shared/components/ui/sidebar";
 import { PageActionsProvider } from "@/shared/components/page-actions";
-import { PageCrumbProvider } from "@/shared/components/page-crumbs";
 import { TopBar } from "@/shared/components/top-bar";
 import { Wordmark } from "@/shared/components/logo";
 import { OfflineBanner } from "@/features/pwa/offline-banner";
@@ -72,7 +71,7 @@ function NavEntry({ item, badgeCount }: { item: NavItem; badgeCount: number }) {
 function SidebarNav() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { setOpenMobile } = useSidebar();
+  const { setOpenMobile } = useSidebarActions();
   const href = useRouterState({ select: (state) => state.location.href });
   const { user } = useAuth();
 
@@ -200,23 +199,21 @@ export function AppShell() {
       <SidebarNav />
       <SidebarInset>
         <PageActionsProvider>
-          <PageCrumbProvider>
-            <TopBar />
-            {/* Honest offline notice (2dn.15): the precached shell renders, but
+          <TopBar />
+          {/* Honest offline notice (2dn.15): the precached shell renders, but
             recipe data is online-only in Phase 1 — say so. */}
-            <OfflineBanner />
-            {/* SidebarInset already renders <main> — a second <main> would be
+          <OfflineBanner />
+          {/* SidebarInset already renders <main> — a second <main> would be
             duplicate landmarks for screen readers. */}
-            {/* A flex column, not a block scroller: a route that wants to
+          {/* A flex column, not a block scroller: a route that wants to
             fill the viewport (the recipe detail surface) can then say
             flex-1 instead of h-full, which would resolve against a parent
             whose computed height is auto and silently fall back to content
             size. Routes that do not opt in size to their content exactly as
             before and scroll here. */}
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <Outlet />
-            </div>
-          </PageCrumbProvider>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <Outlet />
+          </div>
         </PageActionsProvider>
       </SidebarInset>
     </SidebarProvider>

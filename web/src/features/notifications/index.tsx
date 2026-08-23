@@ -12,23 +12,31 @@ import { PlaceholderPage } from "@/shared/components/placeholder-page";
  * rail count stays correct in every tab instead of only looking cleared. */
 export function NotificationsPage() {
   const { t } = useTranslation();
-  const markAllRead = useMutation(
+  const { mutate: markAllRead } = useMutation(
     api.notifications.markAllRead.mutationOptions({
       onSuccess: () =>
         queryClient.invalidateQueries(api.notifications.pathFilter()),
     }),
   );
 
+  const acknowledgedOnEntry = React.useRef(false);
   React.useEffect(() => {
-    markAllRead.mutate();
-  }, [markAllRead.mutate]);
+    // Route entry owns acknowledgement; the ref prevents Strict Mode's
+    // effect replay from sending the mutation twice.
+    if (acknowledgedOnEntry.current) return;
+    acknowledgedOnEntry.current = true;
+    markAllRead();
+  }, [markAllRead]);
   return (
-    <PlaceholderPage
-      title={t("common:notifications")}
-      emptyTitle={t("common:notificationsEmptyTitle")}
-      glyph={<Bell size={22} />}
-    >
-      {t("common:notificationsEmpty")}
-    </PlaceholderPage>
+    <>
+      <title>{t("common:notifications")}</title>
+      <PlaceholderPage
+        title={t("common:notifications")}
+        emptyTitle={t("common:notificationsEmptyTitle")}
+        glyph={<Bell size={22} />}
+      >
+        {t("common:notificationsEmpty")}
+      </PlaceholderPage>
+    </>
   );
 }

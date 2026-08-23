@@ -6,13 +6,6 @@ import i18n from "./index.js";
  * state. Units themselves render via the units table's display_name, never
  * through translation files — these helpers cover counts/dates only.
  */
-export function formatNumber(
-  value: number,
-  options?: Intl.NumberFormatOptions,
-): string {
-  return new Intl.NumberFormat(i18n.language, options).format(value);
-}
-
 export function formatDateTime(
   value: string | Date,
   options?: Intl.DateTimeFormatOptions,

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
 import { toast } from "@/shared/components/ui/toast";
+import { QueryErrorState } from "@/shared/components/query-error-state";
 import { CaptureScreen, type CaptureCapabilities } from "./capture-screen";
 import { uploadPhotos } from "./upload";
 
@@ -39,9 +40,8 @@ export function CapturePage() {
   const router = useRouter();
   const [translate, setTranslate] = useStatePersisted();
 
-  const { data: capabilities } = useQuery(
-    api.settings.capabilities.queryOptions(),
-  );
+  const capabilitiesQuery = useQuery(api.settings.capabilities.queryOptions());
+  const capabilities = capabilitiesQuery.data;
 
   // Mirror the sticky toggle to the user row (auth.setDefaultTranslate) so
   // the OS share target — no toggle of its own — applies the same default
@@ -80,7 +80,10 @@ export function CapturePage() {
       actionProps: {
         children: t("capture:duplicate.viewRecipe"),
         onClick: () =>
-          void router.navigate({ to: "/recipes/$recipeId", params: { recipeId } }),
+          void router.navigate({
+            to: "/recipes/$recipeId",
+            params: { recipeId },
+          }),
       },
     });
   };
@@ -112,31 +115,44 @@ export function CapturePage() {
     }),
   );
 
+  if (capabilitiesQuery.isError) {
+    return (
+      <div className="mx-auto max-w-(--content-max) px-6 pt-8">
+        <QueryErrorState onRetry={() => capabilitiesQuery.refetch()} />
+      </div>
+    );
+  }
+
   return (
-    <CaptureScreen
-      capabilities={capabilities as CaptureCapabilities | undefined}
-      translate={translate}
-      onTranslateChange={onTranslateChange}
-      onQueueUrl={async (url) => {
-        try {
-          await queueUrl.mutateAsync({ url, translate });
-        } catch (err) {
-          console.warn("capture.fromUrl failed", err);
-          throw new Error(inlineSubmitError(err));
-        }
-      }}
-      onQueuePhotos={async (files) => {
-        try {
-          await uploadPhotos(files, translate);
-          queryClient.invalidateQueries(api.jobs.pathFilter());
-          queuedToast(t("capture:queued.photoTitle", { count: files.length }));
-        } catch (err) {
-          console.warn("photo upload failed", err);
-          throw new Error(t("capture:lanes.photo.errors.uploadFailed"));
-        }
-      }}
-      onOpenEditor={() => void router.navigate({ to: "/recipes/new" })}
-    />
+    <>
+      <title>{t("capture:title")}</title>
+      <CaptureScreen
+        capabilities={capabilities as CaptureCapabilities | undefined}
+        translate={translate}
+        onTranslateChange={onTranslateChange}
+        onQueueUrl={async (url) => {
+          try {
+            await queueUrl.mutateAsync({ url, translate });
+          } catch (err) {
+            console.warn("capture.fromUrl failed", err);
+            throw new Error(inlineSubmitError(err));
+          }
+        }}
+        onQueuePhotos={async (files) => {
+          try {
+            await uploadPhotos(files, translate);
+            queryClient.invalidateQueries(api.jobs.pathFilter());
+            queuedToast(
+              t("capture:queued.photoTitle", { count: files.length }),
+            );
+          } catch (err) {
+            console.warn("photo upload failed", err);
+            throw new Error(t("capture:lanes.photo.errors.uploadFailed"));
+          }
+        }}
+        onOpenEditor={() => void router.navigate({ to: "/recipes/new" })}
+      />
+    </>
   );
 }
 

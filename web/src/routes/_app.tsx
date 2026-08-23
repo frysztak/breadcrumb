@@ -1,9 +1,8 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { AppShell } from "@/shared/components/app-shell";
-import { api } from "@/trpc/client";
-import { queryClient } from "@/shared/lib/query-client";
 import { syncLanguageFromUser } from "@/i18n";
+import { probeMe } from "@/features/auth/probe-me";
 
 export const Route = createFileRoute("/_app")({
   beforeLoad: async () => {
@@ -34,15 +33,3 @@ export const Route = createFileRoute("/_app")({
   },
   component: AppShell,
 });
-
-/** auth.me with revalidation — cache hits would otherwise mask a
- * server-side revocation forever. Shared with the "/" redirect. */
-async function probeMe() {
-  return queryClient.ensureQueryData({
-    ...api.auth.me.queryOptions(),
-    // ensureQueryData returns cached data without refetching regardless of
-    // staleTime — without this a server-side revocation leaves the guard
-    // passing from cache forever.
-    revalidateIfStale: true,
-  });
-}

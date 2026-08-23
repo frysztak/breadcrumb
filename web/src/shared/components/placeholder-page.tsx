@@ -26,6 +26,7 @@ export function PlaceholderPage({
 }) {
   return (
     <div className="mx-auto max-w-(--content-max) px-6 pt-8">
+      <title>{title}</title>
       <h1 className="font-display text-3xl font-medium tracking-tight text-foreground">
         {title}
       </h1>

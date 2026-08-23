@@ -1,4 +1,6 @@
 import * as React from "react";
+import { useFormStatus } from "react-dom";
+import { FormProvider } from "react-hook-form";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -24,6 +26,7 @@ import { Alert, AlertDescription } from "@/shared/components/ui/alert";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { toast } from "@/shared/components/ui/toast";
+import { useRecipeFormController } from "./recipe-form-controller";
 import { draftFromRecipe, type RecipeDocumentSource } from "./recipe-document";
 import { uploadRecipeImages } from "./upload";
 
@@ -92,31 +95,14 @@ export function RecipeEditor({
   disableNavigationGuard?: boolean;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = React.useState(() =>
+  const [initialDraft] = React.useState<RecipeDocumentDraft>(() =>
     initialRecipe === null
       ? blankRecipeDraft(initialLanguage)
       : draftFromRecipe(initialRecipe),
   );
-  const [baseline, setBaseline] = React.useState(() => JSON.stringify(draft));
-  const [saveError, setSaveError] =
-    React.useState<RecipeValidationError | null>(null);
-  const [isSaving, setIsSaving] = React.useState(false);
-  const [staleNotice, setStaleNotice] = React.useState(false);
-  const isDirty = JSON.stringify(draft) !== baseline;
-
-  React.useEffect(() => {
-    const next =
-      initialRecipe === null
-        ? blankRecipeDraft(initialLanguage)
-        : draftFromRecipe(initialRecipe);
-    setDraft(next);
-    setBaseline(JSON.stringify(next));
-    setStaleNotice(false);
-  }, [initialRecipe?.id]);
-
-  const updateDraft = (next: RecipeDocumentDraft) => setDraft(next);
-
-  const validate = (): RecipeValidationError | null => {
+  const validate = (
+    draft: RecipeDocumentDraft,
+  ): RecipeValidationError | null => {
     if (draft.title.trim() === "") return "title";
     if (draft.servings.trim() === "") return "servings";
     if (draft.ingredients.some((line) => line.rawText.trim() === "")) {
@@ -128,88 +114,80 @@ export function RecipeEditor({
     return null;
   };
 
-  const save = async () => {
-    const error = validate();
-    setSaveError(error);
-    if (error !== null || isSaving) return;
-    setIsSaving(true);
-    try {
-      const result = await onSave(draft);
-      const next = draftFromRecipe(result.recipe);
-      setDraft(next);
-      setBaseline(JSON.stringify(next));
-      setStaleNotice(result.stale);
-      toast.add({ type: "success", title: t("recipe:editor.save.success") });
-      onSaved(result.recipe);
-    } catch {
-      toast.add({ type: "error", title: t("recipe:editor.save.failed") });
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  const { form, isDirty, staleNotice, saveState, saveAction } =
+    useRecipeFormController({
+      defaultValues: initialDraft,
+      validate,
+      save: async (draft) => {
+        const result = await onSave(draft);
+        return {
+          draft: draftFromRecipe(result.recipe),
+          result: result.recipe,
+          stale: result.stale,
+        };
+      },
+      onSaved: (saved) => onSaved(saved.result),
+      successTitle: () => t("recipe:editor.save.success"),
+      failureTitle: t("recipe:editor.save.failed"),
+      defaultIntent: "save",
+    });
 
   return (
-    <div className="mx-auto max-w-[860px] px-4 pt-6 pb-8 md:px-6 md:pt-8">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl font-medium tracking-tight text-foreground">
-            {t(
-              initialRecipe === null
-                ? "recipe:editor.newTitle"
-                : "recipe:editor.title",
-            )}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("recipe:editor.hint")}
-          </p>
+    <FormProvider {...form}>
+      <title>
+        {initialRecipe === null
+          ? t("recipe:editor.newTitle")
+          : initialRecipe.title}
+      </title>
+      <form
+        action={saveAction}
+        className="mx-auto max-w-[860px] px-4 pt-6 pb-8 md:px-6 md:pt-8"
+      >
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-display text-3xl font-medium tracking-tight text-foreground">
+              {t(
+                initialRecipe === null
+                  ? "recipe:editor.newTitle"
+                  : "recipe:editor.title",
+              )}
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t("recipe:editor.hint")}
+            </p>
+          </div>
+          <RecipeSaveButton />
         </div>
-        <Button type="button" disabled={isSaving} onClick={() => void save()}>
-          {isSaving ? (
-            <LoaderCircle data-icon="inline-start" className="animate-spin" />
-          ) : (
-            <Save data-icon="inline-start" />
-          )}
-          {t("recipe:editor.save.label")}
-        </Button>
-      </div>
 
-      {staleNotice ? (
-        <Alert className="mb-4">
-          <AlertTriangle />
-          <AlertDescription>{t("recipe:editor.stale")}</AlertDescription>
-        </Alert>
-      ) : null}
+        {staleNotice ? (
+          <Alert className="mb-4">
+            <AlertTriangle />
+            <AlertDescription>{t("recipe:editor.stale")}</AlertDescription>
+          </Alert>
+        ) : null}
 
-      <RecipeDocumentEditor
-        draft={draft}
-        units={units}
-        namespace="recipe"
-        idPrefix="recipe"
-        validationError={saveError}
-        onDraftChange={updateDraft}
-      />
+        <RecipeDocumentEditor
+          units={units}
+          namespace="recipe"
+          idPrefix="recipe"
+          validationError={saveState.validationError}
+        />
 
-      {initialRecipe !== null ? (
-        <>
-          <ImageManager recipe={initialRecipe} onChanged={onImagesChanged} />
-          <EditorSource source={initialRecipe.sources[0]} />
-        </>
-      ) : (
-        <p className="mt-5 text-sm text-muted-foreground">
-          {t("recipe:editor.images.afterSave")}
-        </p>
-      )}
+        {initialRecipe !== null ? (
+          <>
+            <ImageManager recipe={initialRecipe} onChanged={onImagesChanged} />
+            <EditorSource source={initialRecipe.sources[0]} />
+          </>
+        ) : (
+          <p className="mt-5 text-sm text-muted-foreground">
+            {t("recipe:editor.images.afterSave")}
+          </p>
+        )}
 
-      <div className="mt-6 flex justify-end">
-        <Button type="button" disabled={isSaving} onClick={() => void save()}>
-          {isSaving ? (
-            <LoaderCircle data-icon="inline-start" className="animate-spin" />
-          ) : (
-            <Check data-icon="inline-start" />
-          )}
-          {t("recipe:editor.save.label")}
-        </Button>
-      </div>
+        <div className="mt-6 flex justify-end">
+          <RecipeSaveButton bottom />
+        </div>
+      </form>
 
       {!disableNavigationGuard ? (
         <UnsavedNavigationGuard
@@ -220,7 +198,24 @@ export function RecipeEditor({
           leaveLabel={t("recipe:editor.unsavedDialog.leave")}
         />
       ) : null}
-    </div>
+    </FormProvider>
+  );
+}
+
+function RecipeSaveButton({ bottom = false }: { bottom?: boolean }) {
+  const { t } = useTranslation();
+  const { pending } = useFormStatus();
+  return (
+    <Button type="submit" name="intent" value="save" disabled={pending}>
+      {pending ? (
+        <LoaderCircle data-icon="inline-start" className="animate-spin" />
+      ) : bottom ? (
+        <Check data-icon="inline-start" />
+      ) : (
+        <Save data-icon="inline-start" />
+      )}
+      {t("recipe:editor.save.label")}
+    </Button>
   );
 }
 

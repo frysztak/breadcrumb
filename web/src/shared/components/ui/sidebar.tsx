@@ -35,24 +35,37 @@ const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "b";
 
-type SidebarContextProps = {
+type SidebarStateContextProps = {
   state: "expanded" | "collapsed";
   open: boolean;
-  setOpen: (open: boolean) => void;
   openMobile: boolean;
-  setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
+};
+
+type SidebarDispatchContextProps = {
+  setOpen: (open: boolean) => void;
+  setOpenMobile: (open: boolean) => void;
   toggleSidebar: () => void;
 };
 
-const SidebarContext = React.createContext<SidebarContextProps | null>(null);
+const SidebarStateContext =
+  React.createContext<SidebarStateContextProps | null>(null);
+const SidebarDispatchContext =
+  React.createContext<SidebarDispatchContextProps | null>(null);
 
-function useSidebar() {
-  const context = React.useContext(SidebarContext);
+export function useSidebarState() {
+  const context = React.useContext(SidebarStateContext);
   if (!context) {
-    throw new Error("useSidebar must be used within a SidebarProvider.");
+    throw new Error("useSidebarState must be used within a SidebarProvider.");
   }
+  return context;
+}
 
+export function useSidebarActions() {
+  const context = React.useContext(SidebarDispatchContext);
+  if (!context) {
+    throw new Error("useSidebarActions must be used within a SidebarProvider.");
+  }
   return context;
 }
 
@@ -116,39 +129,37 @@ function SidebarProvider({
   // This makes it easier to style the sidebar with Tailwind classes.
   const state = open ? "expanded" : "collapsed";
 
-  const contextValue = React.useMemo<SidebarContextProps>(
-    () => ({
-      state,
-      open,
-      setOpen,
-      isMobile,
-      openMobile,
-      setOpenMobile,
-      toggleSidebar,
-    }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar],
+  const stateValue = React.useMemo<SidebarStateContextProps>(
+    () => ({ state, open, isMobile, openMobile }),
+    [state, open, isMobile, openMobile],
+  );
+  const dispatchValue = React.useMemo<SidebarDispatchContextProps>(
+    () => ({ setOpen, setOpenMobile, toggleSidebar }),
+    [setOpen, setOpenMobile, toggleSidebar],
   );
 
   return (
-    <SidebarContext.Provider value={contextValue}>
-      <div
-        data-slot="sidebar-wrapper"
-        style={
-          {
-            "--sidebar-width": SIDEBAR_WIDTH,
-            "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
-            ...style,
-          } as React.CSSProperties
-        }
-        className={cn(
-          "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </div>
-    </SidebarContext.Provider>
+    <SidebarStateContext value={stateValue}>
+      <SidebarDispatchContext value={dispatchValue}>
+        <div
+          data-slot="sidebar-wrapper"
+          style={
+            {
+              "--sidebar-width": SIDEBAR_WIDTH,
+              "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
+              ...style,
+            } as React.CSSProperties
+          }
+          className={cn(
+            "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
+            className,
+          )}
+          {...props}
+        >
+          {children}
+        </div>
+      </SidebarDispatchContext>
+    </SidebarStateContext>
   );
 }
 
@@ -165,7 +176,8 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset";
   collapsible?: "offcanvas" | "icon" | "none";
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const { isMobile, state, openMobile } = useSidebarState();
+  const { setOpenMobile } = useSidebarActions();
 
   if (collapsible === "none") {
     return (
@@ -259,7 +271,7 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar } = useSidebarActions();
 
   return (
     <Button
@@ -281,7 +293,7 @@ function SidebarTrigger({
 }
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar } = useSidebarActions();
 
   return (
     <button
@@ -512,7 +524,7 @@ function SidebarMenuButton({
     isActive?: boolean;
     tooltip?: string | React.ComponentProps<typeof TooltipContent>;
   } & VariantProps<typeof sidebarMenuButtonVariants>) {
-  const { isMobile, state } = useSidebar();
+  const { isMobile, state } = useSidebarState();
   const comp = useRender({
     defaultTagName: "button",
     props: mergeProps<"button">(
@@ -722,5 +734,4 @@ export {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
-  useSidebar,
 };

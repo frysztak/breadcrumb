@@ -13,5 +13,7 @@
   "offline": "You're offline — the shell is available, but recipe data needs a connection.",
   "updateAvailable": "New version available",
   "updateHint": "A new version is ready — reload to get it.",
-  "reload": "Reload"
+  "reload": "Reload",
+  "loadFailed": "Couldn't load this section.",
+  "retry": "Try again"
 }

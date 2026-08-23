@@ -65,6 +65,7 @@ export const WithPreview: Story = {
 export const Submitting: Story = {
   args: {
     ...EmptyForm.args,
-    initialSubmitting: true,
+    onQueueUrl: () => new Promise<void>(() => {}),
+    onQueuePhotos: () => new Promise<void>(() => {}),
   },
 };

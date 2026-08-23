@@ -10,6 +10,3 @@ export function useAuth() {
   const query = useQuery(api.auth.me.queryOptions());
   return { user: query.data ?? null, isPending: query.isPending };
 }
-
-/** Wire shape of the signed-in user (what auth.me resolves to). */
-export type AuthUser = NonNullable<ReturnType<typeof useAuth>["user"]>;

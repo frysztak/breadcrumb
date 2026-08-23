@@ -2,6 +2,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier";
 import i18next from "eslint-plugin-i18next";
+import reactHooks from "eslint-plugin-react-hooks";
 
 export default tseslint.config(
   {
@@ -18,6 +19,23 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  {
+    ...reactHooks.configs.flat["recommended-latest"],
+    files: ["web/src/**/*.{ts,tsx}"],
+  },
+  {
+    // dnd-kit and TanStack's table/virtualizer expose callback refs and
+    // imperative handles as part of their identity contracts.
+    files: [
+      "web/src/features/recipe/**/*.{ts,tsx}",
+      "web/src/features/foods/foods-table.tsx",
+      "web/src/features/library/library-grid.tsx",
+    ],
+    rules: {
+      "react-hooks/incompatible-library": "off",
+      "react-hooks/refs": "off",
+    },
+  },
   // breadcrumb-raz.25: no hardcoded user-facing strings in feature code.
   // jsx-text-only flags plain JSX text (not attributes/templates); the web
   // lint script runs --max-warnings 0, so a warning here fails the gate.

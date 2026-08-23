@@ -22,6 +22,7 @@ import { useAuth } from "@/features/auth/use-auth";
 import { parseUserMessage, userMessageText } from "@/i18n/user-message";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
+import { useRelativeTime } from "@/shared/lib/relative-time";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -49,6 +50,7 @@ import {
   EmptyTitle,
 } from "@/shared/components/ui/empty";
 import { PageActions } from "@/shared/components/page-actions";
+import { QueryErrorState } from "@/shared/components/query-error-state";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { toast } from "@/shared/components/ui/toast";
 
@@ -144,25 +146,11 @@ export function ImportInboxContent({
     // page to their own min-content and the list stops filling the content
     // column (and, before the columns moved to lg, overflowed it sideways).
     <div className="mx-auto w-full max-w-(--content-max) px-6 pt-8 pb-10">
-      {/* Screen 2a's top bar carries Refresh alongside the global Add recipe.
-          Publishing both keeps the bar's fallback action visible — the outlet
-          replaces the right-hand side wholesale once a page fills it. */}
-      <PageActions>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={t("inbox:refresh")}
-          disabled={isRefreshing}
-          onClick={onRefresh}
-        >
-          <RefreshCw className={isRefreshing ? "animate-spin" : undefined} />
-        </Button>
-        <Button type="button" size="sm" onClick={onCapture}>
-          <Plus data-icon="inline-start" />
-          {t("common:addRecipe")}
-        </Button>
-      </PageActions>
+      <InboxToolbar
+        isRefreshing={isRefreshing}
+        onRefresh={onRefresh}
+        onCapture={onCapture}
+      />
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -218,19 +206,14 @@ export function ImportInboxContent({
       ) : null}
       {!isLoading && jobs.length > 0 ? (
         <div className="mt-6 overflow-hidden rounded-xl border border-(--border-subtle) bg-card">
-          <ul>
-            {jobs.map((job) => (
-              <InboxRow
-                key={job.id}
-                job={job}
-                onReview={onReview}
-                onRetry={onRetry}
-                onDismiss={() => setDismissCandidate(job)}
-                onOpenRecipe={onOpenRecipe}
-                onOpenLibraryCopy={onOpenLibraryCopy}
-              />
-            ))}
-          </ul>
+          <InboxRows
+            jobs={jobs}
+            onReview={onReview}
+            onRetry={onRetry}
+            onDismiss={(job) => setDismissCandidate(job)}
+            onOpenRecipe={onOpenRecipe}
+            onOpenLibraryCopy={onOpenLibraryCopy}
+          />
         </div>
       ) : null}
       {hasMore ? (
@@ -292,6 +275,68 @@ export function ImportInboxContent({
   );
 }
 
+function InboxToolbar({
+  isRefreshing,
+  onRefresh,
+  onCapture,
+}: {
+  isRefreshing: boolean;
+  onRefresh?: () => void;
+  onCapture?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <PageActions>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={t("inbox:refresh")}
+        disabled={isRefreshing}
+        onClick={onRefresh}
+      >
+        <RefreshCw className={isRefreshing ? "animate-spin" : undefined} />
+      </Button>
+      <Button type="button" size="sm" onClick={onCapture}>
+        <Plus data-icon="inline-start" />
+        {t("common:addRecipe")}
+      </Button>
+    </PageActions>
+  );
+}
+
+function InboxRows({
+  jobs,
+  onReview,
+  onRetry,
+  onDismiss,
+  onOpenRecipe,
+  onOpenLibraryCopy,
+}: {
+  jobs: InboxJob[];
+  onReview?: (id: string) => void;
+  onRetry?: (id: string) => Promise<void>;
+  onDismiss: (job: InboxJob) => void;
+  onOpenRecipe?: (id: string) => void;
+  onOpenLibraryCopy?: (id: string) => void;
+}) {
+  return (
+    <ul>
+      {jobs.map((job) => (
+        <InboxRow
+          key={job.id}
+          job={job}
+          onReview={onReview}
+          onRetry={onRetry}
+          onDismiss={() => onDismiss(job)}
+          onOpenRecipe={onOpenRecipe}
+          onOpenLibraryCopy={onOpenLibraryCopy}
+        />
+      ))}
+    </ul>
+  );
+}
+
 function InboxRow({
   job,
   onReview,
@@ -313,11 +358,10 @@ function InboxRow({
   const error = parseUserMessage(job.lastError);
   const isPending = status === "queued" || status === "running";
   const createdBy = createdByLabel(job.createdBy, t);
+  const createdTime = useRelativeTime(job.createdAt, i18n.language);
   // "2 days ago · Ola" — one column on 2a, one line under the label on 2d.
   const meta =
-    createdBy == null
-      ? relativeTime(job.createdAt, i18n.language)
-      : `${relativeTime(job.createdAt, i18n.language)} · ${createdBy}`;
+    createdBy == null ? createdTime : `${createdTime} · ${createdBy}`;
 
   const retry = async () => {
     if (onRetry === undefined) return;
@@ -653,25 +697,7 @@ export function createdByLabel(
   return createdBy === "You" ? t("recipe:detail.you") : createdBy;
 }
 
-export function relativeTime(value: Date | string, locale: string): string {
-  const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1_000);
-  const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
-    ["year", 31_536_000],
-    ["month", 2_592_000],
-    ["week", 604_800],
-    ["day", 86_400],
-    ["hour", 3_600],
-    ["minute", 60],
-    ["second", 1],
-  ];
-  const [unit, divisor] =
-    units.find(([, size]) => Math.abs(seconds) >= size) ??
-    units[units.length - 1]!;
-  return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(
-    Math.round(seconds / divisor),
-    unit,
-  );
-}
+export { formatRelativeTime as relativeTime } from "@/shared/lib/relative-time";
 
 export function ImportInboxPage() {
   const { t } = useTranslation();
@@ -705,40 +731,54 @@ export function ImportInboxPage() {
     }
   };
 
+  if (imports.isError) {
+    return (
+      <>
+        <title>{t("inbox:title")}</title>
+        <div className="mx-auto max-w-(--content-max) px-6 pt-8">
+          <QueryErrorState onRetry={() => imports.refetch()} />
+        </div>
+      </>
+    );
+  }
+
   return (
-    <ImportInboxContent
-      jobs={jobs}
-      isLoading={imports.isLoading}
-      hasMore={imports.hasNextPage}
-      isFetchingMore={imports.isFetchingNextPage}
-      // Refetching, but not the first load (that has its own skeleton) and
-      // not a "load more" (that spins on its own button).
-      isRefreshing={imports.isRefetching}
-      showAllUsers={showAllUsers}
-      showAdminToggle={user?.role === "admin"}
-      onShowAllUsersChange={setShowAllUsers}
-      onRefresh={() =>
-        void queryClient.invalidateQueries(api.jobs.pathFilter())
-      }
-      onLoadMore={() => void imports.fetchNextPage()}
-      onCapture={() => void router.navigate({ to: "/capture" })}
-      onReview={(id) =>
-        void router.navigate({ to: "/review/$jobId", params: { jobId: id } })
-      }
-      onRetry={(id) => mutate(() => retry.mutateAsync({ id }))}
-      onDismiss={(id) => mutate(() => dismiss.mutateAsync({ id }))}
-      onOpenRecipe={(recipeId) =>
-        void router.navigate({
-          to: "/recipes/$recipeId",
-          params: { recipeId },
-        })
-      }
-      onOpenLibraryCopy={(recipeId) =>
-        void router.navigate({
-          to: "/recipes/$recipeId",
-          params: { recipeId },
-        })
-      }
-    />
+    <>
+      <title>{t("inbox:title")}</title>
+      <ImportInboxContent
+        jobs={jobs}
+        isLoading={imports.isLoading}
+        hasMore={imports.hasNextPage}
+        isFetchingMore={imports.isFetchingNextPage}
+        // Refetching, but not the first load (that has its own skeleton) and
+        // not a "load more" (that spins on its own button).
+        isRefreshing={imports.isRefetching}
+        showAllUsers={showAllUsers}
+        showAdminToggle={user?.role === "admin"}
+        onShowAllUsersChange={setShowAllUsers}
+        onRefresh={() =>
+          void queryClient.invalidateQueries(api.jobs.pathFilter())
+        }
+        onLoadMore={() => void imports.fetchNextPage()}
+        onCapture={() => void router.navigate({ to: "/capture" })}
+        onReview={(id) =>
+          void router.navigate({ to: "/review/$jobId", params: { jobId: id } })
+        }
+        onRetry={(id) => mutate(() => retry.mutateAsync({ id }))}
+        onDismiss={(id) => mutate(() => dismiss.mutateAsync({ id }))}
+        onOpenRecipe={(recipeId) =>
+          void router.navigate({
+            to: "/recipes/$recipeId",
+            params: { recipeId },
+          })
+        }
+        onOpenLibraryCopy={(recipeId) =>
+          void router.navigate({
+            to: "/recipes/$recipeId",
+            params: { recipeId },
+          })
+        }
+      />
+    </>
   );
 }

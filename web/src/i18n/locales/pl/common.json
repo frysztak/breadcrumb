@@ -13,5 +13,7 @@
   "offline": "Brak połączenia — powłoka aplikacji jest dostępna, ale dane przepisów wymagają sieci.",
   "updateAvailable": "Dostępna nowa wersja",
   "updateHint": "Nowa wersja jest gotowa — przeładuj, aby ją włączyć.",
-  "reload": "Przeładuj"
+  "reload": "Przeładuj",
+  "loadFailed": "Nie udało się wczytać tej sekcji.",
+  "retry": "Spróbuj ponownie"
 }

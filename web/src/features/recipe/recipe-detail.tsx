@@ -31,7 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
 import { PageActions } from "@/shared/components/page-actions";
-import { PageCrumb } from "@/shared/components/page-crumbs";
+import { useRelativeDate } from "@/shared/lib/relative-time";
 import { Switch } from "@/shared/components/ui/switch";
 import { Tag, tagColor } from "@/shared/components/ui/tag";
 import {
@@ -85,6 +85,7 @@ export function RecipeDetail({
     rawByline === "You"
       ? t("recipe:detail.you")
       : rawByline;
+  const createdTime = useRelativeDate(recipe.createdAt, i18n.language);
 
   const archive = async () => {
     if (isArchiving) return;
@@ -121,9 +122,9 @@ export function RecipeDetail({
        the two columns do. Only from md up — the phone layout (5c) is a
        normal scrolling document with tabs. */
     <article className="recipe-print-root flex flex-col md:min-h-0 md:flex-1 md:overflow-hidden">
+      <title>{recipe.title}</title>
       {/* crumbsDetail (5a) is Library / All recipes / <recipe title>: the
           third level is this record, so the top bar can only get it here. */}
-      <PageCrumb label={recipe.title} />
       <PageActions>
         <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
           <Pencil data-icon="inline-start" />
@@ -274,11 +275,9 @@ export function RecipeDetail({
           <div className="flex flex-none flex-col gap-2 text-xs leading-4 text-(--text-subtle) md:items-end">
             <span>
               {byline === null
-                ? t("recipe:detail.added", {
-                    time: relativeDate(recipe.createdAt, i18n.language, t),
-                  })
+                ? t("recipe:detail.added", { time: createdTime })
                 : t("recipe:detail.addedBy", {
-                    time: relativeDate(recipe.createdAt, i18n.language, t),
+                    time: createdTime,
                     name: byline,
                   })}
             </span>
@@ -721,20 +720,4 @@ function sourceHost(url: string): string {
   } catch {
     return url;
   }
-}
-
-function relativeDate(
-  value: string | Date,
-  language: string,
-  t: (key: string, options?: Record<string, unknown>) => string,
-): string {
-  const days = Math.max(
-    0,
-    Math.floor((Date.now() - new Date(value).getTime()) / 86_400_000),
-  );
-  if (days === 0) return t("recipe:detail.today");
-  return new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(
-    -days,
-    "day",
-  );
 }

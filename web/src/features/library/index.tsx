@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 
 import { api } from "@/trpc/client";
 import { LibraryGrid, type LibraryCard } from "./library-grid";
@@ -15,6 +16,7 @@ import { LibraryGrid, type LibraryCard } from "./library-grid";
  * The grid component below owns presentation, virtualisation and keyboard.
  */
 export function LibraryPage() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [filterQuery, setFilterQuery] = React.useState("");
   const [draftsOnly, setDraftsOnly] = React.useState(false);
@@ -31,41 +33,44 @@ export function LibraryPage() {
 
   const loaded = recipes.data?.pages.flatMap((page) => page.items) ?? [];
   const query = filterQuery.trim().toLocaleLowerCase();
-  const cards = React.useMemo<LibraryCard[]>(() => {
-    const matches =
-      query === ""
-        ? loaded
-        : loaded.filter((recipe) =>
-            recipe.title.toLocaleLowerCase().includes(query),
-          );
-    return matches.map((recipe) => ({
-      id: recipe.id,
-      title: recipe.title,
-      servings: recipe.servings,
-      state: recipe.state,
-      mainImageThumbUrl: recipe.mainImageThumbUrl,
-    }));
-  }, [loaded, query]);
+  const matches =
+    query === ""
+      ? loaded
+      : loaded.filter((recipe) =>
+          recipe.title.toLocaleLowerCase().includes(query),
+        );
+  const cards: LibraryCard[] = matches.map((recipe) => ({
+    id: recipe.id,
+    title: recipe.title,
+    servings: recipe.servings,
+    state: recipe.state,
+    mainImageThumbUrl: recipe.mainImageThumbUrl,
+  }));
 
   return (
-    <LibraryGrid
-      cards={cards}
-      loadedCount={loaded.length}
-      isLoading={recipes.isLoading}
-      hasMore={recipes.hasNextPage === true}
-      isFetchingMore={recipes.isFetchingNextPage}
-      filterQuery={filterQuery}
-      onFilterChange={setFilterQuery}
-      draftsOnly={draftsOnly}
-      onDraftsOnlyChange={setDraftsOnly}
-      onOpen={(id) =>
-        void router.navigate({
-          to: "/recipes/$recipeId",
-          params: { recipeId: id },
-        })
-      }
-      onCapture={() => void router.navigate({ to: "/capture" })}
-      onLoadMore={() => void recipes.fetchNextPage()}
-    />
+    <>
+      <title>{t("library:title")}</title>
+      <LibraryGrid
+        cards={cards}
+        loadedCount={loaded.length}
+        isLoading={recipes.isLoading}
+        isError={recipes.isError}
+        onRetry={() => recipes.refetch()}
+        hasMore={recipes.hasNextPage === true}
+        isFetchingMore={recipes.isFetchingNextPage}
+        filterQuery={filterQuery}
+        onFilterChange={setFilterQuery}
+        draftsOnly={draftsOnly}
+        onDraftsOnlyChange={setDraftsOnly}
+        onOpen={(id) =>
+          void router.navigate({
+            to: "/recipes/$recipeId",
+            params: { recipeId: id },
+          })
+        }
+        onCapture={() => void router.navigate({ to: "/capture" })}
+        onLoadMore={() => void recipes.fetchNextPage()}
+      />
+    </>
   );
 }

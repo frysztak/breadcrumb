@@ -14,7 +14,6 @@ import {
 } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
 import { PageActionsOutlet } from "@/shared/components/page-actions";
-import { usePageCrumb } from "@/shared/components/page-crumbs";
 import { SidebarTrigger } from "@/shared/components/ui/sidebar";
 
 /** 56px top bar: breadcrumb trail left, primary action right — the shell
@@ -24,13 +23,20 @@ import { SidebarTrigger } from "@/shared/components/ui/sidebar";
 export function TopBar() {
   const { t } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  // The record title for a detail surface, published by the page that
-  // loaded it (screen 5a's third crumb). Null everywhere else.
-  const pageCrumb = usePageCrumb();
+  // Detail titles come from the active route loader, so the top bar reads
+  // committed match data instead of waiting for a leaf effect to notify it.
+  const pageCrumb = useRouterState({
+    select: (state) => {
+      const match = state.matches.at(-1);
+      const data = match?.loaderData as
+        { pageCrumb?: string | null } | undefined;
+      return data?.pageCrumb ?? null;
+    },
+  });
   // Deliberately-broken fallback: an unmapped route must be OBVIOUS (the
   // key renders raw — "common:breadcrumb" — instead of a plausible label
   // that masks a missing PATH_CRUMBS entry during review).
-  const trail: { label: string; to?: string }[] = React.useMemo(() => {
+  const trail: { label: string; to?: string }[] = (() => {
     const detail = pathname.startsWith("/review/")
       ? REVIEW_TRAIL
       : pathname.startsWith("/recipes/")
@@ -48,7 +54,7 @@ export function TopBar() {
       pageCrumb ??
       (detail.fallbackKey === undefined ? null : t(detail.fallbackKey));
     return tail === null ? resolved : [...resolved, { label: tail }];
-  }, [pathname, pageCrumb, t]);
+  })();
 
   return (
     <header

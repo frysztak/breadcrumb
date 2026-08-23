@@ -13,6 +13,7 @@ import { ArrowRightLeft, LoaderCircle, Trash2 } from "lucide-react";
 import type { inferOutput } from "@trpc/tanstack-react-query";
 
 import { useAuth } from "@/features/auth/use-auth";
+import { useDebouncedValue } from "@/shared/hooks/use-debounced-value";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
 import {
@@ -26,6 +27,8 @@ import {
   AlertDialogTitle,
 } from "@/shared/components/ui/alert-dialog";
 import { Button } from "@/shared/components/ui/button";
+import { QueryErrorState } from "@/shared/components/query-error-state";
+import { PaginationFooter } from "@/shared/components/pagination-footer";
 import { Input } from "@/shared/components/ui/input";
 import {
   ToggleGroup,
@@ -36,7 +39,6 @@ import {
   FoodsEmptyState,
   FoodsFilterEmptyState,
   FoodsTable,
-  FoodsTableFooter,
   FoodsTableSkeleton,
   type FoodRow,
 } from "./foods-table";
@@ -45,18 +47,6 @@ import { MergeConfirmDialog } from "./merge-dialog";
 
 type FoodsListOutput = inferOutput<typeof api.foods.list>;
 type FoodStateFacet = "complete" | "partial" | "missing";
-
-/** Debounced input value — the name filter runs server-side (foods.list q),
- * so keystrokes must not fire a request each. Mirrors the picker's helper
- * (ingredient-row-editor). */
-function useDebouncedValue(value: string, delay: number): string {
-  const [debounced, setDebounced] = React.useState(value);
-  React.useEffect(() => {
-    const timeout = window.setTimeout(() => setDebounced(value), delay);
-    return () => window.clearTimeout(timeout);
-  }, [delay, value]);
-  return debounced;
-}
 
 /** Optimistic rename patch over the infinite list cache: every page, every
  * item with the id, displayName replaced. */
@@ -116,20 +106,6 @@ export function FoodsPage() {
     ),
   );
 
-  // A facet change swaps the query key and with it the row universe: any
-  // selection/pick-mode/rename target that referred to rows in the old
-  // result must not linger — ghost ids would silently occupy the two
-  // selection slots (raz.26 review).
-  const filterKey = `${debouncedName.trim()}|${stateFacet ?? ""}|${unusedOnly}`;
-  const prevFilterKeyRef = React.useRef(filterKey);
-  React.useEffect(() => {
-    if (prevFilterKeyRef.current === filterKey) return;
-    prevFilterKeyRef.current = filterKey;
-    setSelection({});
-    setMergingSourceId(null);
-    setRenameTargetId(null);
-  }, [filterKey]);
-
   const rows: FoodRow[] = React.useMemo(
     () => foods.data?.pages.flatMap((page) => page.items) ?? [],
     [foods.data],
@@ -138,22 +114,19 @@ export function FoodsPage() {
 
   // --- selection (admin-only merge path), capped at two rows ---
   const [selection, setSelection] = React.useState<RowSelectionState>({});
-  const onSelectionChange = React.useCallback<OnChangeFn<RowSelectionState>>(
-    (updater) => {
-      setSelection((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
-        const ids = Object.keys(next);
-        if (ids.length <= 2) return next;
-        // Cap at two (merge is binary): keep the first two of the resulting
-        // selection — insertion order, so a select-all leaves a stable,
-        // visible pair rather than a wall of checked-but-unusable rows.
-        const capped: RowSelectionState = {};
-        for (const id of ids.slice(0, 2)) capped[id] = true;
-        return capped;
-      });
-    },
-    [],
-  );
+  const onSelectionChange: OnChangeFn<RowSelectionState> = (updater) => {
+    setSelection((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      const ids = Object.keys(next);
+      if (ids.length <= 2) return next;
+      // Cap at two (merge is binary): keep the first two of the resulting
+      // selection — insertion order, so a select-all leaves a stable,
+      // visible pair rather than a wall of checked-but-unusable rows.
+      const capped: RowSelectionState = {};
+      for (const id of ids.slice(0, 2)) capped[id] = true;
+      return capped;
+    });
+  };
 
   // --- inline rename (issue item 2) ---
   const [renameTargetId, setRenameTargetId] = React.useState<string | null>(
@@ -233,6 +206,12 @@ export function FoodsPage() {
     loserId: string;
     winnerId: string;
   } | null>(null);
+
+  const resetRowActions = () => {
+    setSelection({});
+    setMergingSourceId(null);
+    setRenameTargetId(null);
+  };
 
   // Selection-driven pair: first selected is the loser, second the winner.
   // (Direction is swappable in the bar; the ids below only seed the order.)
@@ -346,27 +325,17 @@ export function FoodsPage() {
   const autoFetchDisabled = filterActive || !hasIntersectionObserver;
   const hasRows = loadedCount > 0;
   const sentinelRef = React.useRef<HTMLDivElement | null>(null);
-  const fetchStateRef = React.useRef({
-    hasNextPage: foods.hasNextPage,
-    isFetchingNextPage: foods.isFetchingNextPage,
+  const fetchMore = React.useEffectEvent(() => {
+    if (!foods.hasNextPage || foods.isFetchingNextPage) return;
+    void foods.fetchNextPage();
   });
-  fetchStateRef.current = {
-    hasNextPage: foods.hasNextPage,
-    isFetchingNextPage: foods.isFetchingNextPage,
-  };
-  const fetchMoreRef = React.useRef(foods.fetchNextPage);
-  fetchMoreRef.current = foods.fetchNextPage;
 
   React.useEffect(() => {
     const el = sentinelRef.current;
     if (el === null || autoFetchDisabled) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        const state = fetchStateRef.current;
-        if (!state.hasNextPage || state.isFetchingNextPage) return;
-        if (entries.some((entry) => entry.isIntersecting)) {
-          void fetchMoreRef.current();
-        }
+        if (entries.some((entry) => entry.isIntersecting)) fetchMore();
       },
       { rootMargin: "800px" },
     );
@@ -375,281 +344,308 @@ export function FoodsPage() {
   }, [autoFetchDisabled, hasRows]);
 
   return (
-    <div className="flex min-h-0 flex-col">
-      <header className="mx-auto w-full max-w-(--content-max) px-6 pt-8 pb-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="font-display text-3xl font-medium tracking-tight text-foreground">
-              {t("foods:title")}
-            </h1>
-            {!foods.isLoading && loadedCount > 0 ? (
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t("foods:summary", { count: loadedCount })}
-              </p>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <div className="relative w-72">
-            <Input
-              value={nameQuery}
-              onChange={(event) => setNameQuery(event.target.value)}
-              placeholder={t("foods:filterPlaceholder")}
-              aria-label={t("foods:filterPlaceholder")}
-              className="pr-9"
-              data-name-filter
-            />
-            <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center">
-              <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
-                /
-              </kbd>
-            </span>
+    <>
+      <title>{t("foods:title")}</title>
+      <div className="flex min-h-0 flex-col">
+        <header className="mx-auto w-full max-w-(--content-max) px-6 pt-8 pb-5">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="font-display text-3xl font-medium tracking-tight text-foreground">
+                {t("foods:title")}
+              </h1>
+              {!foods.isError && !foods.isLoading && loadedCount > 0 ? (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t("foods:summary", { count: loadedCount })}
+                </p>
+              ) : null}
+            </div>
           </div>
 
-          <ToggleGroup
-            variant="outline"
-            size="sm"
-            value={stateFacet === null ? ["all"] : [stateFacet]}
-            onValueChange={(values) => {
-              const next = values[0] as FoodStateFacet | "all" | undefined;
-              setStateFacet(next === undefined || next === "all" ? null : next);
-            }}
-          >
-            <ToggleGroupItem value="all">{t("foods:stateAll")}</ToggleGroupItem>
-            <ToggleGroupItem value="complete">
-              {t("foods:stateComplete")}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="partial">
-              {t("foods:statePartial")}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="missing">
-              {t("foods:stateMissing")}
-            </ToggleGroupItem>
-          </ToggleGroup>
-
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={unusedOnly}
-              onChange={(event) => setUnusedOnly(event.target.checked)}
-              className="size-4 accent-primary"
-              data-unused-filter
-            />
-            {t("foods:unusedOnly")}
-          </label>
-        </div>
-
-        {mergingSourceId !== null ? (
-          <div
-            data-pick-target-banner
-            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
-          >
-            <span>
-              {t("foods:pickTarget.title", {
-                name:
-                  rowsById.get(mergingSourceId)?.displayName ?? mergingSourceId,
-              })}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setMergingSourceId(null)}
-            >
-              {t("foods:pickTarget.cancel")}
-            </Button>
-          </div>
-        ) : null}
-
-        {isAdmin && selectedRows.length === 2 ? (
-          <div
-            data-merge-bar
-            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
-          >
-            <span className="flex items-center gap-2">
-              <span className="text-muted-foreground">
-                {t("foods:selection.barLabel")}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <div className="relative w-72">
+              <Input
+                value={nameQuery}
+                onChange={(event) => {
+                  setNameQuery(event.target.value);
+                  resetRowActions();
+                }}
+                placeholder={t("foods:filterPlaceholder")}
+                aria-label={t("foods:filterPlaceholder")}
+                className="pr-9"
+                data-name-filter
+              />
+              <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center">
+                <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                  /
+                </kbd>
               </span>
-              <span className="font-medium">
-                {t("foods:selection.summary", {
-                  loser: selectedRows[0]?.displayName,
-                  winner: selectedRows[1]?.displayName,
+            </div>
+
+            <ToggleGroup
+              variant="outline"
+              size="sm"
+              value={stateFacet === null ? ["all"] : [stateFacet]}
+              onValueChange={(values) => {
+                const next = values[0] as FoodStateFacet | "all" | undefined;
+                setStateFacet(
+                  next === undefined || next === "all" ? null : next,
+                );
+                resetRowActions();
+              }}
+            >
+              <ToggleGroupItem value="all">
+                {t("foods:stateAll")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="complete">
+                {t("foods:stateComplete")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="partial">
+                {t("foods:statePartial")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="missing">
+                {t("foods:stateMissing")}
+              </ToggleGroupItem>
+            </ToggleGroup>
+
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={unusedOnly}
+                onChange={(event) => {
+                  setUnusedOnly(event.target.checked);
+                  resetRowActions();
+                }}
+                className="size-4 accent-primary"
+                data-unused-filter
+              />
+              {t("foods:unusedOnly")}
+            </label>
+          </div>
+
+          {mergingSourceId !== null ? (
+            <div
+              data-pick-target-banner
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
+            >
+              <span>
+                {t("foods:pickTarget.title", {
+                  name:
+                    rowsById.get(mergingSourceId)?.displayName ??
+                    mergingSourceId,
                 })}
               </span>
-            </span>
-            <span className="flex items-center gap-2">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label={t("foods:selection.swap")}
-                title={t("foods:selection.swap")}
-                onClick={() => {
-                  const first = selectedRows[0];
-                  const second = selectedRows[1];
-                  if (first === undefined || second === undefined) return;
-                  setSelection({
-                    [second.id]: true,
-                    [first.id]: true,
-                  });
-                }}
+                onClick={() => setMergingSourceId(null)}
               >
-                <ArrowRightLeft />
+                {t("foods:pickTarget.cancel")}
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  const first = selectedRows[0];
-                  const second = selectedRows[1];
-                  if (first === undefined || second === undefined) return;
-                  setMergePair({
-                    loserId: first.id,
-                    winnerId: second.id,
-                  });
-                }}
-              >
-                {t("foods:selection.review")}
-              </Button>
-            </span>
-          </div>
-        ) : null}
-      </header>
+            </div>
+          ) : null}
 
-      <div className="mx-auto w-full max-w-(--content-max) px-6 pb-10">
-        {foods.isLoading ? <FoodsTableSkeleton /> : null}
-        {!foods.isLoading && loadedCount === 0 && !filterActive ? (
-          <FoodsEmptyState />
-        ) : null}
-        {!foods.isLoading && loadedCount === 0 && filterActive ? (
-          <FoodsFilterEmptyState />
-        ) : null}
-        {!foods.isLoading && loadedCount > 0 ? (
-          <>
-            <FoodsTable
-              rows={rows}
-              isLoading={foods.isLoading}
-              loadedCount={loadedCount}
-              isAdmin={isAdmin === true}
-              selection={selection}
-              onSelectionChange={onSelectionChange}
-              mergingSourceId={mergingSourceId}
-              onPickMergeTarget={(targetId) => {
-                if (mergingSourceId === null) return;
-                setMergePair({
-                  loserId: mergingSourceId,
-                  winnerId: targetId,
-                });
-                setMergingSourceId(null);
-              }}
-              onCancelPickMergeTarget={() => setMergingSourceId(null)}
-              renameTargetId={renameTargetId}
-              onRenameStart={setRenameTargetId}
-              onRenameCancel={() => setRenameTargetId(null)}
-              onRenameCommit={commitRename}
-              onOpenDetail={setDetailId}
-              onMergeInto={(id) => {
-                // One flow at a time: pick mode supersedes selection.
-                setSelection({});
-                setMergingSourceId(id);
-              }}
-              onDelete={(id) => {
-                const row = rowsById.get(id);
-                if (row !== undefined) setDeleteTarget(row);
-              }}
-            />
-            <FoodsTableFooter
-              hasMore={foods.hasNextPage === true}
-              isFetchingMore={foods.isFetchingNextPage}
-              filterActive={autoFetchDisabled}
-              onLoadMore={() => void foods.fetchNextPage()}
-            />
-            {/* The sentinel the IntersectionObserver watches. */}
-            <div ref={sentinelRef} className="h-px" aria-hidden />
-          </>
-        ) : null}
-      </div>
-
-      <MergeConfirmDialog
-        open={mergePair !== null}
-        winnerName={mergeWinnerName}
-        loserName={mergeLoserName}
-        preview={preview.data}
-        isFetching={mergePair !== null && preview.isLoading}
-        hasError={mergePair !== null && preview.isError}
-        isConfirming={mergeFoods.isPending}
-        onConfirm={() => {
-          if (mergePair === null) return;
-          mergeFoods.mutate({
-            id: mergePair.loserId,
-            intoFoodId: mergePair.winnerId,
-          });
-        }}
-        onCancel={() => setMergePair(null)}
-      />
-
-      <AlertDialog
-        open={deleteTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !deleteFood.isPending) setDeleteTarget(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("foods:deleteDialog.title")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteTarget === null
-                ? null
-                : t("foods:deleteDialog.description", {
-                    name: deleteTarget.displayName,
-                  })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteFood.isPending}>
-              {t("foods:deleteDialog.cancel")}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleteFood.isPending}
-              onClick={() => void confirmDelete()}
+          {isAdmin && selectedRows.length === 2 ? (
+            <div
+              data-merge-bar
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"
             >
-              {deleteFood.isPending ? (
-                <LoaderCircle
-                  data-icon="inline-start"
-                  className="animate-spin"
-                />
-              ) : (
-                <Trash2 data-icon="inline-start" />
-              )}
-              {deleteFood.isPending
-                ? t("foods:deleteDialog.confirming")
-                : t("foods:deleteDialog.confirm")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              <span className="flex items-center gap-2">
+                <span className="text-muted-foreground">
+                  {t("foods:selection.barLabel")}
+                </span>
+                <span className="font-medium">
+                  {t("foods:selection.summary", {
+                    loser: selectedRows[0]?.displayName,
+                    winner: selectedRows[1]?.displayName,
+                  })}
+                </span>
+              </span>
+              <span className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t("foods:selection.swap")}
+                  title={t("foods:selection.swap")}
+                  onClick={() => {
+                    const first = selectedRows[0];
+                    const second = selectedRows[1];
+                    if (first === undefined || second === undefined) return;
+                    setSelection({
+                      [second.id]: true,
+                      [first.id]: true,
+                    });
+                  }}
+                >
+                  <ArrowRightLeft />
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const first = selectedRows[0];
+                    const second = selectedRows[1];
+                    if (first === undefined || second === undefined) return;
+                    setMergePair({
+                      loserId: first.id,
+                      winnerId: second.id,
+                    });
+                  }}
+                >
+                  {t("foods:selection.review")}
+                </Button>
+              </span>
+            </div>
+          ) : null}
+        </header>
 
-      <FoodDrawer
-        open={detailId !== null}
-        food={detail.data}
-        usage={usageItems}
-        usageHasMore={usage.hasNextPage === true}
-        isFetchingUsage={
-          usage.isFetchingNextPage || (detailId !== null && usage.isLoading)
-        }
-        onLoadMoreUsage={() => void usage.fetchNextPage()}
-        onOpenRecipe={(recipeId) =>
-          void router.navigate({
-            to: "/recipes/$recipeId",
-            params: { recipeId },
-          })
-        }
-        onClose={() => {
-          setDetailId(null);
-        }}
-      />
-    </div>
+        <div className="mx-auto w-full max-w-(--content-max) px-6 pb-10">
+          {foods.isError ? (
+            <QueryErrorState onRetry={() => foods.refetch()} />
+          ) : null}
+          {!foods.isError && foods.isLoading ? <FoodsTableSkeleton /> : null}
+          {!foods.isError &&
+          !foods.isLoading &&
+          loadedCount === 0 &&
+          !filterActive ? (
+            <FoodsEmptyState />
+          ) : null}
+          {!foods.isError &&
+          !foods.isLoading &&
+          loadedCount === 0 &&
+          filterActive ? (
+            <FoodsFilterEmptyState />
+          ) : null}
+          {!foods.isError && !foods.isLoading && loadedCount > 0 ? (
+            <>
+              <FoodsTable
+                rows={rows}
+                isAdmin={isAdmin === true}
+                selection={selection}
+                onSelectionChange={onSelectionChange}
+                mergingSourceId={mergingSourceId}
+                onPickMergeTarget={(targetId) => {
+                  if (mergingSourceId === null) return;
+                  setMergePair({
+                    loserId: mergingSourceId,
+                    winnerId: targetId,
+                  });
+                  setMergingSourceId(null);
+                }}
+                renameTargetId={renameTargetId}
+                onRenameStart={setRenameTargetId}
+                onRenameCancel={() => setRenameTargetId(null)}
+                onRenameCommit={commitRename}
+                onOpenDetail={setDetailId}
+                onMergeInto={(id) => {
+                  // One flow at a time: pick mode supersedes selection.
+                  setSelection({});
+                  setMergingSourceId(id);
+                }}
+                onDelete={(id) => {
+                  const row = rowsById.get(id);
+                  if (row !== undefined) setDeleteTarget(row);
+                }}
+              />
+              <PaginationFooter
+                hasMore={foods.hasNextPage === true}
+                isFetchingMore={foods.isFetchingNextPage}
+                filterActive={autoFetchDisabled}
+                onLoadMore={() => void foods.fetchNextPage()}
+                labels={{
+                  fetchingMore: t("foods:fetchingMore"),
+                  loadMore: t("foods:loadMore"),
+                }}
+              />
+              {/* The sentinel the IntersectionObserver watches. */}
+              <div ref={sentinelRef} className="h-px" aria-hidden />
+            </>
+          ) : null}
+        </div>
+
+        <MergeConfirmDialog
+          open={mergePair !== null}
+          winnerName={mergeWinnerName}
+          loserName={mergeLoserName}
+          preview={preview.data}
+          isFetching={mergePair !== null && preview.isLoading}
+          hasError={mergePair !== null && preview.isError}
+          isConfirming={mergeFoods.isPending}
+          onConfirm={() => {
+            if (mergePair === null) return;
+            mergeFoods.mutate({
+              id: mergePair.loserId,
+              intoFoodId: mergePair.winnerId,
+            });
+          }}
+          onCancel={() => setMergePair(null)}
+        />
+
+        <AlertDialog
+          open={deleteTarget !== null}
+          onOpenChange={(open) => {
+            if (!open && !deleteFood.isPending) setDeleteTarget(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t("foods:deleteDialog.title")}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {deleteTarget === null
+                  ? null
+                  : t("foods:deleteDialog.description", {
+                      name: deleteTarget.displayName,
+                    })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deleteFood.isPending}>
+                {t("foods:deleteDialog.cancel")}
+              </AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={deleteFood.isPending}
+                onClick={() => void confirmDelete()}
+              >
+                {deleteFood.isPending ? (
+                  <LoaderCircle
+                    data-icon="inline-start"
+                    className="animate-spin"
+                  />
+                ) : (
+                  <Trash2 data-icon="inline-start" />
+                )}
+                {deleteFood.isPending
+                  ? t("foods:deleteDialog.confirming")
+                  : t("foods:deleteDialog.confirm")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <FoodDrawer
+          open={detailId !== null}
+          food={detail.data}
+          usage={usageItems}
+          usageHasMore={usage.hasNextPage === true}
+          isFetchingUsage={
+            usage.isFetchingNextPage || (detailId !== null && usage.isLoading)
+          }
+          onLoadMoreUsage={() => void usage.fetchNextPage()}
+          onOpenRecipe={(recipeId) =>
+            void router.navigate({
+              to: "/recipes/$recipeId",
+              params: { recipeId },
+            })
+          }
+          onClose={() => {
+            setDetailId(null);
+          }}
+        />
+      </div>
+    </>
   );
 }

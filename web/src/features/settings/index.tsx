@@ -8,6 +8,7 @@ import { useAuth } from "@/features/auth/use-auth";
 import { applyUiLanguage, normalizeLanguage, UI_LANGUAGES } from "@/i18n";
 import { formatDateTime } from "@/i18n/format";
 import { Button } from "@/shared/components/ui/button";
+import { QueryErrorState } from "@/shared/components/query-error-state";
 import {
   Card,
   CardContent,
@@ -23,9 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
 import { Separator } from "@/shared/components/ui/separator";
-import {
-  useInstallPromptStore,
-} from "@/features/pwa/install-prompt";
+import { useInstallPromptStore } from "@/features/pwa/install-prompt";
 import { toast } from "@/shared/components/ui/toast";
 import { Download } from "lucide-react";
 
@@ -61,9 +60,8 @@ export function SettingsPage() {
   // deployment is configured to do. Shared with the capture screen — a
   // silently degraded instance reads as "the app is bad", so the state is
   // stated, not hidden.
-  const { data: capabilities } = useQuery(
-    api.settings.capabilities.queryOptions(),
-  );
+  const capabilitiesQuery = useQuery(api.settings.capabilities.queryOptions());
+  const capabilities = capabilitiesQuery.data;
   const primaryLanguageName =
     capabilities === undefined
       ? null
@@ -73,6 +71,7 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-(--content-max) px-6 pt-8">
+      <title>{t("settings:title")}</title>
       <h1 className="font-display text-3xl font-medium tracking-tight text-foreground">
         {t("settings:title")}
       </h1>
@@ -158,64 +157,77 @@ export function SettingsPage() {
           <CardDescription>{t("settings:instanceHint")}</CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
-          <div className="flex flex-col gap-0.5 py-1">
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-muted-foreground">{t("settings:vision")}</span>
-              <span
-                className={
-                  capabilities?.hasVision
-                    ? "font-medium text-emerald-500"
-                    : "font-medium text-muted-foreground"
-                }
-              >
-                {capabilities === undefined
-                  ? "…"
-                  : capabilities.hasVision
-                    ? t("settings:enabled")
-                    : t("settings:disabled")}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                capabilities?.hasVision
-                  ? "settings:visionEnabledHint"
-                  : "settings:visionDisabledHint",
-              )}
-            </p>
-          </div>
-          <div className="flex flex-col gap-0.5 py-1">
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-muted-foreground">
-                {t("settings:embeddings")}
-              </span>
-              <span
-                className={
-                  capabilities?.hasEmbeddings
-                    ? "font-medium text-emerald-500"
-                    : "font-medium text-muted-foreground"
-                }
-              >
-                {capabilities === undefined
-                  ? "…"
-                  : capabilities.hasEmbeddings
-                    ? t("settings:enabled")
-                    : t("settings:disabled")}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                capabilities?.hasEmbeddings
-                  ? "settings:embeddingsEnabledHint"
-                  : "settings:embeddingsDisabledHint",
-              )}
-            </p>
-          </div>
-          <div className="flex justify-between gap-4 py-1">
-            <span className="text-muted-foreground">
-              {t("settings:primaryLanguage")}
-            </span>
-            <span className="font-medium">{primaryLanguageName ?? "…"}</span>
-          </div>
+          {capabilitiesQuery.isError ? (
+            <QueryErrorState
+              className="sm:col-span-2"
+              onRetry={() => capabilitiesQuery.refetch()}
+            />
+          ) : (
+            <>
+              <div className="flex flex-col gap-0.5 py-1">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-muted-foreground">
+                    {t("settings:vision")}
+                  </span>
+                  <span
+                    className={
+                      capabilities?.hasVision
+                        ? "font-medium text-emerald-500"
+                        : "font-medium text-muted-foreground"
+                    }
+                  >
+                    {capabilities === undefined
+                      ? "…"
+                      : capabilities.hasVision
+                        ? t("settings:enabled")
+                        : t("settings:disabled")}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    capabilities?.hasVision
+                      ? "settings:visionEnabledHint"
+                      : "settings:visionDisabledHint",
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-col gap-0.5 py-1">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-muted-foreground">
+                    {t("settings:embeddings")}
+                  </span>
+                  <span
+                    className={
+                      capabilities?.hasEmbeddings
+                        ? "font-medium text-emerald-500"
+                        : "font-medium text-muted-foreground"
+                    }
+                  >
+                    {capabilities === undefined
+                      ? "…"
+                      : capabilities.hasEmbeddings
+                        ? t("settings:enabled")
+                        : t("settings:disabled")}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    capabilities?.hasEmbeddings
+                      ? "settings:embeddingsEnabledHint"
+                      : "settings:embeddingsDisabledHint",
+                  )}
+                </p>
+              </div>
+              <div className="flex justify-between gap-4 py-1">
+                <span className="text-muted-foreground">
+                  {t("settings:primaryLanguage")}
+                </span>
+                <span className="font-medium">
+                  {primaryLanguageName ?? "…"}
+                </span>
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
 

@@ -409,14 +409,11 @@ function food(id: string, overrides: Partial<FoodRow> = {}): FoodRow {
 function renderTable(props: Partial<Parameters<typeof FoodsTable>[0]> = {}) {
   const defaults: Parameters<typeof FoodsTable>[0] = {
     rows: [],
-    isLoading: false,
-    loadedCount: 0,
     isAdmin: false,
     selection: {},
     onSelectionChange: vi.fn(),
     mergingSourceId: null,
     onPickMergeTarget: vi.fn(),
-    onCancelPickMergeTarget: vi.fn(),
     renameTargetId: null,
     onRenameStart: vi.fn(),
     onRenameCancel: vi.fn(),
@@ -431,7 +428,7 @@ function renderTable(props: Partial<Parameters<typeof FoodsTable>[0]> = {}) {
 describe("FoodsTable", () => {
   it("renders the display name column with names only — never aliases", () => {
     const tomato = food("f1", { displayName: "Tomato", language: "pl" });
-    renderTable({ rows: [tomato], loadedCount: 1 });
+    renderTable({ rows: [tomato] });
 
     // The name column is the display name; the alias ("pomidor malinowy")
     // has no place in this table (it lives in the drawer only).
@@ -445,7 +442,6 @@ describe("FoodsTable", () => {
     const onRenameCommit = vi.fn();
     renderTable({
       rows: [food("f1", { displayName: "Tomato" })],
-      loadedCount: 1,
       renameTargetId: "f1",
       onRenameCommit,
     });
@@ -462,7 +458,6 @@ describe("FoodsTable", () => {
     const onRenameCancel = vi.fn();
     renderTable({
       rows: [food("f1", { displayName: "Tomato" })],
-      loadedCount: 1,
       renameTargetId: "f1",
       onRenameCommit,
       onRenameCancel,
@@ -480,7 +475,6 @@ describe("FoodsTable", () => {
     const onMergeInto = vi.fn();
     renderTable({
       rows: [food("f1", { displayName: "Tomato" })],
-      loadedCount: 1,
       isAdmin: true,
       onMergeInto,
     });
@@ -500,7 +494,6 @@ describe("FoodsTable", () => {
     const onDelete = vi.fn();
     renderTable({
       rows: [food("f1", { displayName: "Salt", usageCount: 0 })],
-      loadedCount: 1,
       isAdmin: true,
       onDelete,
     });
@@ -517,7 +510,6 @@ describe("FoodsTable", () => {
         food("f1", { displayName: "Tomato", language: "en" }),
         food("f2", { displayName: "Onion", language: "pl" }),
       ],
-      loadedCount: 2,
       isAdmin: true,
       mergingSourceId: "f1",
       onPickMergeTarget,

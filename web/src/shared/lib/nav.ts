@@ -47,18 +47,6 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-/** Section title for the top-bar breadcrumb, keyed by path. */
-export const PATH_TITLES: Record<string, string> = {
-  "/library": "library:title",
-  "/inbox": "inbox:title",
-  "/foods": "foods:title",
-  "/collections": "collections:title",
-  "/notifications": "common:notifications",
-  "/settings": "settings:title",
-  "/admin": "admin:title",
-  "/capture": "common:addRecipe",
-};
-
 /** One crumb in the top-bar trail. `to` makes it a link; the section root
  * ("Library") points at /library, so every crumb above the current page is
  * navigable (the mockups draw all non-final crumbs as click targets). The
@@ -73,7 +61,7 @@ export interface Crumb {
  * (crumbsLibrary = [Library, All recipes], crumbsInbox = [Library, Import
  * inbox]). Main-section pages sit under the "Library" root; Instance pages
  * stand alone. Detail surfaces (/recipes/$id, /review/$jobId) extend their
- * trail at render with the record's own title — see PageCrumb. */
+ * trail from the active detail route's loader data. */
 export const PATH_CRUMBS: Record<string, Crumb[]> = {
   "/library": [
     { labelKey: "common:library", to: "/library" },
@@ -101,7 +89,7 @@ export const PATH_CRUMBS: Record<string, Crumb[]> = {
 };
 
 /** Trails for the two parameterised detail routes, as a static prefix plus
- * the record title the page publishes at render (see PageCrumb).
+ * the record title supplied by the active route loader.
  *
  * Screen 5a's crumbsDetail is three levels — Library / All recipes / Miso
  * butter udon — so the recipe's own title IS the third level, and

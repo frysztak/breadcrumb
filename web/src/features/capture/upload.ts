@@ -11,6 +11,8 @@
 export const MAX_PHOTOS = 4;
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024; // matches ALLOWED_MIME size cap
 
+import { postMultipart } from "@/shared/lib/multipart";
+
 /** Mirrors api/src/domain/capture/upload.ts ALLOWED_MIME (image side). */
 export const ALLOWED_PHOTO_MIME = new Set([
   "image/jpeg",
@@ -43,17 +45,16 @@ export async function uploadPhotos(
   files: File[],
   translate: boolean,
 ): Promise<UploadResponse> {
-  const form = new FormData();
-  for (const file of files) form.append("file", file, file.name);
-  const res = await fetch(`/api/upload?translate=${translate ? "1" : "0"}`, {
-    method: "POST",
-    body: form,
-    credentials: "include",
-  });
-  if (!res.ok) {
+  try {
+    return await postMultipart<UploadResponse>(
+      `/api/upload?translate=${translate ? "1" : "0"}`,
+      files,
+    );
+  } catch (error) {
     // 413 (oversized), 400 (bad type), 500 — one generic inline message;
     // the client pre-validation catches the common cases before this.
-    throw new Error(`upload failed: HTTP ${res.status}`);
+    throw new Error(
+      `upload failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
-  return (await res.json()) as UploadResponse;
 }

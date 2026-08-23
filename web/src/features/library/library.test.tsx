@@ -270,6 +270,14 @@ describe("filter placement", () => {
 
   it("keeps the filter in the page header on the phone", () => {
     vi.stubGlobal("innerWidth", 480);
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockReturnValue({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
     renderGrid({ cards: [card(1)], loadedCount: 1 });
     // Still one filter, never two — filterRef must point at a single field.
     expect(screen.getAllByPlaceholderText("Filter by title")).toHaveLength(1);

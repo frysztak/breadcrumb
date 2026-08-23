@@ -56,6 +56,7 @@ export function ShareAckPage({
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background p-6">
+      <title>{isError ? t("share:errorTitle") : t("share:ackTitle")}</title>
       <Card className="w-full max-w-sm">
         <CardHeader className="items-center text-center">
           <LogoMark className="size-12" />

@@ -1,4 +1,6 @@
 import * as React from "react";
+import { useFormStatus } from "react-dom";
+import { FormProvider, useWatch } from "react-hook-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -28,7 +30,6 @@ import {
 import { ImageManager } from "@/features/recipe/recipe-editor";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
-import { PageCrumb } from "@/shared/components/page-crumbs";
 import { useIsMobile } from "@/shared/hooks/use-mobile";
 import {
   AlertDialog,
@@ -42,6 +43,7 @@ import {
 } from "@/shared/components/ui/alert-dialog";
 import { Alert, AlertDescription } from "@/shared/components/ui/alert";
 import { Button } from "@/shared/components/ui/button";
+import { QueryErrorState } from "@/shared/components/query-error-state";
 import {
   Empty,
   EmptyContent,
@@ -65,6 +67,7 @@ import {
   TabsTrigger,
 } from "@/shared/components/ui/tabs";
 import { toast } from "@/shared/components/ui/toast";
+import { useRecipeFormController } from "@/features/recipe/recipe-form-controller";
 
 export { UnsavedChangesDialog } from "@/features/recipe/document-editor";
 
@@ -134,17 +137,12 @@ function draftFromRecipe(recipe: ReviewRecipe): ReviewDraft {
   };
 }
 
-function serialiseDraft(draft: ReviewDraft): string {
-  return JSON.stringify(draft);
-}
-
 /** Data-loading shell for a single needs_review import. */
 export function ReviewPage({ jobId }: { jobId: string }) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const [reviewedRecipe, setReviewedRecipe] =
     React.useState<ReviewRecipe | null>(null);
-  const [wasReviewable, setWasReviewable] = React.useState(false);
   const jobQuery = useQuery(api.jobs.byId.queryOptions({ id: jobId }));
   const job = jobQuery.data;
   const recipeId = job?.recipeId ?? reviewedRecipe?.id ?? null;
@@ -167,18 +165,7 @@ export function ReviewPage({ jobId }: { jobId: string }) {
     api.recipes.discardReview.mutationOptions(),
   );
 
-  React.useEffect(() => {
-    if (job?.status === "needs_review") setWasReviewable(true);
-  }, [job?.status]);
-
-  React.useEffect(() => {
-    if (reviewedRecipe !== null) {
-      void queryClient.invalidateQueries(api.jobs.pathFilter());
-    }
-  }, [reviewedRecipe]);
-
-  const reviewComplete =
-    reviewedRecipe !== null || (wasReviewable && job?.status === "done");
+  const reviewComplete = reviewedRecipe !== null || job?.status === "done";
 
   if (jobQuery.isLoading || (recipeId !== null && recipeQuery.isLoading)) {
     return <ReviewSkeleton />;
@@ -192,6 +179,10 @@ export function ReviewPage({ jobId }: { jobId: string }) {
     recipe === undefined
   ) {
     return <ReviewUnavailable />;
+  }
+  if (unitsQuery.isPending) return <ReviewSkeleton />;
+  if (unitsQuery.isError) {
+    return <ReviewDataError onRetry={() => unitsQuery.refetch()} />;
   }
 
   const save = async (draft: ReviewDraft, action: SaveAction) => {
@@ -219,7 +210,6 @@ export function ReviewPage({ jobId }: { jobId: string }) {
         queryClient.invalidateQueries(api.jobs.pathFilter()),
         queryClient.invalidateQueries(api.recipes.pathFilter()),
       ]);
-      toast.add({ type: "error", title: t("review:save.failed") });
       throw error;
     }
   };
@@ -253,9 +243,10 @@ export function ReviewPage({ jobId }: { jobId: string }) {
 
   return (
     <>
-      {/* crumbsReview (3c) closes on the recipe under review. */}
-      <PageCrumb label={recipe.title} />
+      <title>{t("review:title")}</title>
+      {/* The route loader supplies the committed recipe title to TopBar. */}
       <ReviewEditor
+        key={recipe.id}
         initialRecipe={recipe}
         units={unitsQuery.data ?? []}
         reviewComplete={reviewComplete}
@@ -300,35 +291,11 @@ export function ReviewEditor({
 }) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
-  const [draft, setDraft] = React.useState(() =>
-    draftFromRecipe(initialRecipe),
-  );
-  const [baseline, setBaseline] = React.useState(() => serialiseDraft(draft));
   const [sourceOpen, setSourceOpen] = React.useState(false);
-  const [saveError, setSaveError] =
-    React.useState<RecipeValidationError | null>(null);
-  const [isSaving, setIsSaving] = React.useState(false);
   const [isDiscarding, setIsDiscarding] = React.useState(false);
   const [discardOpen, setDiscardOpen] = React.useState(false);
-  const [staleNotice, setStaleNotice] = React.useState(false);
-  const isDirty = serialiseDraft(draft) !== baseline;
 
-  // A new route may reuse this component instance. Do not reset if a query
-  // refetches the same recipe while the person is editing it.
-  React.useEffect(() => {
-    if (draft.recipeId !== initialRecipe.id) {
-      const next = draftFromRecipe(initialRecipe);
-      setDraft(next);
-      setBaseline(serialiseDraft(next));
-      setStaleNotice(false);
-    }
-  }, [draft.recipeId, initialRecipe]);
-
-  const summary = missingDataFor(draft);
-  const updateDraft = (next: RecipeDocumentDraft) =>
-    setDraft((current) => ({ ...current, ...next }));
-
-  const validate = (): RecipeValidationError | null => {
+  const validate = (draft: ReviewDraft): RecipeValidationError | null => {
     if (draft.title.trim() === "") return "title";
     if (draft.ingredients.some((line) => line.rawText.trim() === "")) {
       return "ingredientText";
@@ -339,32 +306,42 @@ export function ReviewEditor({
     return null;
   };
 
-  const save = async (action: SaveAction) => {
-    const error = validate();
-    setSaveError(error);
-    if (error !== null || isSaving) return;
-    setIsSaving(true);
-    try {
-      const result = await onSave(draft, action);
-      const next = draftFromRecipe(result.recipe);
-      setDraft(next);
-      setBaseline(serialiseDraft(next));
-      setStaleNotice(result.stale);
-      toast.add({
-        type: "success",
-        title: t(
-          action === "reviewed"
+  const { form, isDirty, staleNotice, saveState, saveAction } =
+    useRecipeFormController<ReviewDraft, ReviewRecipe, RecipeValidationError>({
+      defaultValues: draftFromRecipe(initialRecipe),
+      validate,
+      save: async (draft, intent) => {
+        const result = await onSave(draft, intent as SaveAction);
+        return {
+          draft: draftFromRecipe(result.recipe),
+          result: result.recipe,
+          stale: result.stale,
+        };
+      },
+      onSaved: (saved, intent) => {
+        if (intent === "reviewed") {
+          onReviewed?.({ recipe: saved.result, stale: saved.stale });
+        }
+      },
+      successTitle: (intent) =>
+        t(
+          intent === "reviewed"
             ? "review:save.reviewedSaved"
             : "review:save.draftSaved",
         ),
-      });
-      if (action === "reviewed") onReviewed?.(result);
-    } catch {
-      // The container already presents the translated failure toast.
-    } finally {
-      setIsSaving(false);
-    }
-  };
+      failureTitle: t("review:save.failed"),
+      defaultIntent: "draft",
+    });
+  const ingredients = useWatch({
+    control: form.control,
+    name: "ingredients",
+  });
+  const steps = useWatch({ control: form.control, name: "steps" });
+  const summary = missingDataFor({
+    ...form.getValues(),
+    ingredients: ingredients ?? [],
+    steps: steps ?? [],
+  });
 
   const discard = async () => {
     if (isDiscarding) return;
@@ -383,22 +360,20 @@ export function ReviewEditor({
       .getElementById(id)
       ?.scrollIntoView({ behavior: "smooth", block: "center" });
 
-  const form = (
+  const documentEditor = (
     <RecipeDocumentEditor
-      draft={draft}
       units={units}
       namespace="review"
       idPrefix="review"
-      validationError={saveError}
+      validationError={saveState.validationError}
       beforeFields={<MissingDataSummary summary={summary} onJump={jumpTo} />}
-      onDraftChange={updateDraft}
     />
   );
 
   const actions = reviewComplete ? (
     <Button
       render={
-        <Link to="/recipes/$recipeId" params={{ recipeId: draft.recipeId }} />
+        <Link to="/recipes/$recipeId" params={{ recipeId: initialRecipe.id }} />
       }
     >
       <Check data-icon="inline-start" />
@@ -406,9 +381,7 @@ export function ReviewEditor({
     </Button>
   ) : (
     <SaveActions
-      isSaving={isSaving}
-      onSaveDraft={() => void save("draft")}
-      onSaveReviewed={() => void save("reviewed")}
+      isDiscarding={isDiscarding}
       onDiscard={() => setDiscardOpen(true)}
     />
   );
@@ -418,63 +391,70 @@ export function ReviewEditor({
   );
 
   return (
-    <div className="mx-auto max-w-190 px-4 pt-6 pb-8 md:px-6">
-      {staleNotice ? (
-        <Alert className="mb-4">
-          <AlertTriangle />
-          <AlertDescription>{t("review:stale")}</AlertDescription>
-        </Alert>
-      ) : null}
+    <FormProvider {...form}>
+      <form
+        action={saveAction}
+        className="mx-auto max-w-190 px-4 pt-6 pb-8 md:px-6"
+      >
+        {staleNotice ? (
+          <Alert className="mb-4">
+            <AlertTriangle />
+            <AlertDescription>{t("review:stale")}</AlertDescription>
+          </Alert>
+        ) : null}
 
-      {isMobile ? (
-        <Tabs defaultValue="extraction">
-          <TabsList className="w-full">
-            <TabsTrigger value="extraction">
-              {t("review:tabs.extraction")}
-            </TabsTrigger>
-            <TabsTrigger value="source">{t("review:tabs.source")}</TabsTrigger>
-          </TabsList>
-          <TabsContent value="extraction" className="mt-4">
-            {form}
-            {photoManager}
-            <div className="sticky bottom-0 mt-4 border-t bg-background pt-3 pb-2">
-              {actions}
-            </div>
-          </TabsContent>
-          <TabsContent value="source" className="mt-4">
-            <SourceDocument source={initialRecipe.sources[0]} />
-          </TabsContent>
-        </Tabs>
-      ) : (
-        <>
-          {/* Sticky so Discard/Save stay reachable while the document below
+        {isMobile ? (
+          <Tabs defaultValue="extraction">
+            <TabsList className="w-full">
+              <TabsTrigger value="extraction">
+                {t("review:tabs.extraction")}
+              </TabsTrigger>
+              <TabsTrigger value="source">
+                {t("review:tabs.source")}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="extraction" className="mt-4">
+              {documentEditor}
+              {photoManager}
+              <div className="sticky bottom-0 mt-4 border-t bg-background pt-3 pb-2">
+                {actions}
+              </div>
+            </TabsContent>
+            <TabsContent value="source" className="mt-4">
+              <SourceDocument source={initialRecipe.sources[0]} />
+            </TabsContent>
+          </Tabs>
+        ) : (
+          <>
+            {/* Sticky so Discard/Save stay reachable while the document below
               scrolls — the design's centrepiece review screen keeps these
               in a fixed top bar rather than only at the bottom. */}
-          <div className="sticky top-0 z-10 -mx-4 mb-4 flex items-center justify-end gap-2 border-b bg-background/90 px-4 py-3 backdrop-blur-sm md:-mx-6 md:px-6">
-            {actions}
-          </div>
-          <section className="mb-4 flex items-center gap-3 rounded-xl border bg-card p-3">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-              <Image />
+            <div className="sticky top-0 z-10 -mx-4 mb-4 flex items-center justify-end gap-2 border-b bg-background/90 px-4 py-3 backdrop-blur-sm md:-mx-6 md:px-6">
+              {actions}
             </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-medium text-foreground">
-                {t("review:source.title")}
-              </h2>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setSourceOpen(true)}
-            >
-              {t("review:source.peek")}
-            </Button>
-          </section>
-          {photoManager}
-          {form}
-        </>
-      )}
+            <section className="mb-4 flex items-center gap-3 rounded-xl border bg-card p-3">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                <Image />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm font-medium text-foreground">
+                  {t("review:source.title")}
+                </h2>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setSourceOpen(true)}
+              >
+                {t("review:source.peek")}
+              </Button>
+            </section>
+            {photoManager}
+            {documentEditor}
+          </>
+        )}
+      </form>
 
       <Sheet open={sourceOpen} onOpenChange={setSourceOpen}>
         <SheetContent
@@ -538,7 +518,7 @@ export function ReviewEditor({
           leaveLabel={t("review:unsavedDialog.leave")}
         />
       ) : null}
-    </div>
+    </FormProvider>
   );
 }
 
@@ -607,43 +587,46 @@ function MissingDataSummary({
 }
 
 function SaveActions({
-  isSaving,
-  onSaveDraft,
-  onSaveReviewed,
+  isDiscarding,
   onDiscard,
 }: {
-  isSaving: boolean;
-  onSaveDraft: () => void;
-  onSaveReviewed: () => void;
+  isDiscarding: boolean;
   onDiscard: () => void;
 }) {
   const { t } = useTranslation();
+  const { pending } = useFormStatus();
+  const disabled = pending || isDiscarding;
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <Button
         type="button"
         variant="ghost"
-        disabled={isSaving}
+        disabled={disabled}
         onClick={onDiscard}
       >
-        <Trash2 data-icon="inline-start" />
+        {isDiscarding ? (
+          <LoaderCircle data-icon="inline-start" className="animate-spin" />
+        ) : (
+          <Trash2 data-icon="inline-start" />
+        )}
         {t("review:actions.discard")}
       </Button>
       <Button
-        type="button"
+        type="submit"
+        name="intent"
+        value="draft"
         variant="secondary"
-        disabled={isSaving}
-        onClick={onSaveDraft}
+        disabled={disabled}
       >
-        {isSaving ? (
+        {pending ? (
           <LoaderCircle data-icon="inline-start" className="animate-spin" />
         ) : (
           <Save data-icon="inline-start" />
         )}
         {t("review:actions.saveDraft")}
       </Button>
-      <Button type="button" disabled={isSaving} onClick={onSaveReviewed}>
-        {isSaving ? (
+      <Button type="submit" name="intent" value="reviewed" disabled={disabled}>
+        {pending ? (
           <LoaderCircle data-icon="inline-start" className="animate-spin" />
         ) : (
           <Check data-icon="inline-start" />
@@ -712,6 +695,14 @@ function SourceDocument({ source }: { source: ReviewSource | undefined }) {
     <pre className="max-h-[70dvh] overflow-auto whitespace-pre-wrap rounded-xl border bg-card p-4 font-sans text-sm leading-6 text-foreground">
       {text}
     </pre>
+  );
+}
+
+function ReviewDataError({ onRetry }: { onRetry: () => unknown }) {
+  return (
+    <div className="mx-auto max-w-(--content-max) px-6 pt-8">
+      <QueryErrorState onRetry={onRetry} />
+    </div>
   );
 }
 

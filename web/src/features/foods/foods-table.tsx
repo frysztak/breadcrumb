@@ -10,7 +10,6 @@ import {
 } from "@tanstack/react-table";
 import {
   Check,
-  LoaderCircle,
   MoreHorizontal,
   Pencil,
   Search,
@@ -83,9 +82,6 @@ const DATA_STATE_LABELS = {
 export interface FoodsTableProps {
   /** Loaded rows, newest first (server order; the table never re-sorts). */
   rows: FoodRow[];
-  isLoading: boolean;
-  /** Rows loaded so far BEFORE any client-side trimming — honest filter copy. */
-  loadedCount: number;
   /** Admin gate: checkboxes, merge, and delete entry points render ONLY for
    * admins (UI_DESIGN §9.3 — these actions have instance-wide blast radius). */
   isAdmin: boolean;
@@ -95,7 +91,6 @@ export interface FoodsTableProps {
    * choosing the winner by clicking another row. */
   mergingSourceId: string | null;
   onPickMergeTarget: (id: string) => void;
-  onCancelPickMergeTarget: () => void;
   /** Row whose name is being edited inline (one at a time). */
   renameTargetId: string | null;
   onRenameStart: (id: string) => void;
@@ -129,10 +124,20 @@ const COL_WIDTHS = {
  */
 export function FoodsTable(props: FoodsTableProps) {
   const { t } = useTranslation();
+  const {
+    isAdmin,
+    onDelete,
+    onMergeInto,
+    onOpenDetail,
+    onRenameCancel,
+    onRenameCommit,
+    onRenameStart,
+    renameTargetId,
+  } = props;
 
   const columns = React.useMemo<ColumnDef<FoodRow>[]>(() => {
     const cols: ColumnDef<FoodRow>[] = [];
-    if (props.isAdmin) {
+    if (isAdmin) {
       cols.push({
         id: "select",
         // No select-all: merge is binary and selection is capped at two,
@@ -158,10 +163,10 @@ export function FoodsTable(props: FoodsTableProps) {
         cell: ({ row }) => (
           <NameCell
             row={row.original}
-            editing={props.renameTargetId === row.original.id}
-            onRenameStart={props.onRenameStart}
-            onRenameCancel={props.onRenameCancel}
-            onRenameCommit={props.onRenameCommit}
+            editing={renameTargetId === row.original.id}
+            onRenameStart={onRenameStart}
+            onRenameCancel={onRenameCancel}
+            onRenameCommit={onRenameCommit}
           />
         ),
         size: COL_WIDTHS.name,
@@ -192,7 +197,7 @@ export function FoodsTable(props: FoodsTableProps) {
         cell: ({ row }) => (
           <button
             type="button"
-            onClick={() => props.onOpenDetail(row.original.id)}
+            onClick={() => onOpenDetail(row.original.id)}
             className="rounded-sm font-mono text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
             title={t("foods:usageCount", { count: row.original.usageCount })}
           >
@@ -223,10 +228,10 @@ export function FoodsTable(props: FoodsTableProps) {
         cell: ({ row }) => (
           <RowActions
             row={row.original}
-            isAdmin={props.isAdmin}
-            onOpenDetail={props.onOpenDetail}
-            onMergeInto={props.onMergeInto}
-            onDelete={props.onDelete}
+            isAdmin={isAdmin}
+            onOpenDetail={onOpenDetail}
+            onMergeInto={onMergeInto}
+            onDelete={onDelete}
           />
         ),
         size: COL_WIDTHS.actions,
@@ -234,14 +239,14 @@ export function FoodsTable(props: FoodsTableProps) {
     );
     return cols;
   }, [
-    props.isAdmin,
-    props.onDelete,
-    props.onMergeInto,
-    props.onOpenDetail,
-    props.onRenameCancel,
-    props.onRenameCommit,
-    props.onRenameStart,
-    props.renameTargetId,
+    isAdmin,
+    onDelete,
+    onMergeInto,
+    onOpenDetail,
+    onRenameCancel,
+    onRenameCommit,
+    onRenameStart,
+    renameTargetId,
     t,
   ]);
 
@@ -337,16 +342,6 @@ function NameCell({
   onRenameCommit: (id: string, value: string) => void;
 }) {
   const { t } = useTranslation();
-  const [value, setValue] = React.useState(row.displayName);
-  const inputRef = React.useRef<HTMLInputElement | null>(null);
-
-  React.useEffect(() => {
-    if (editing) {
-      setValue(row.displayName);
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }
-  }, [editing, row.displayName]);
 
   if (!editing) {
     return (
@@ -368,6 +363,28 @@ function NameCell({
     );
   }
 
+  return (
+    <RenameInput
+      key={`${row.id}:${row.displayName}`}
+      row={row}
+      onRenameCancel={onRenameCancel}
+      onRenameCommit={onRenameCommit}
+    />
+  );
+}
+
+function RenameInput({
+  row,
+  onRenameCancel,
+  onRenameCommit,
+}: {
+  row: FoodRow;
+  onRenameCancel: () => void;
+  onRenameCommit: (id: string, value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [value, setValue] = React.useState(() => row.displayName);
+
   const commit = () => {
     const trimmed = value.trim();
     if (trimmed === "" || trimmed === row.displayName) {
@@ -379,7 +396,7 @@ function NameCell({
 
   return (
     <Input
-      ref={inputRef}
+      autoFocus
       data-rename-input
       value={value}
       onChange={(event) => setValue(event.target.value)}
@@ -388,7 +405,6 @@ function NameCell({
           event.preventDefault();
           commit();
         } else if (event.key === "Escape") {
-          setValue(row.displayName);
           onRenameCancel();
         }
       }}
@@ -522,47 +538,6 @@ export function FoodsTableSkeleton() {
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-/** Footer under the table: explicit load-more while a name filter is active
- * (auto-fetch is disabled then, same contract as the library grid), and a
- * spinner when the sentinel is fetching the next page. */
-export function FoodsTableFooter({
-  hasMore,
-  isFetchingMore,
-  filterActive,
-  onLoadMore,
-}: {
-  hasMore: boolean;
-  isFetchingMore: boolean;
-  filterActive: boolean;
-  onLoadMore: () => void;
-}) {
-  const { t } = useTranslation();
-  if (!hasMore) return null;
-  if (!filterActive) {
-    return isFetchingMore ? (
-      <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" />
-        {t("foods:fetchingMore")}
-      </div>
-    ) : null;
-  }
-  return (
-    <div className="flex justify-center py-4">
-      <Button
-        type="button"
-        variant="outline"
-        disabled={isFetchingMore}
-        onClick={onLoadMore}
-      >
-        {isFetchingMore ? (
-          <LoaderCircle data-icon="inline-start" className="animate-spin" />
-        ) : null}
-        {t("foods:loadMore")}
-      </Button>
     </div>
   );
 }

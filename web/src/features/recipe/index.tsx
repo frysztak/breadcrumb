@@ -7,6 +7,7 @@ import { useAuth } from "@/features/auth/use-auth";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
 import { Button } from "@/shared/components/ui/button";
+import { QueryErrorState } from "@/shared/components/query-error-state";
 import {
   Empty,
   EmptyContent,
@@ -58,6 +59,10 @@ export function RecipePage({ recipeId }: { recipeId: string }) {
 
   if (recipeQuery.isLoading) return <RecipeSkeleton />;
   if (recipeQuery.isError || recipe === undefined) return <RecipeUnavailable />;
+  if (unitsQuery.isPending) return <RecipeSkeleton />;
+  if (unitsQuery.isError) {
+    return <RecipeDataError onRetry={() => unitsQuery.refetch()} />;
+  }
 
   const refresh = async () => {
     await Promise.all([
@@ -91,6 +96,7 @@ export function RecipePage({ recipeId }: { recipeId: string }) {
 
   return (
     <RecipeDetail
+      key={recipe.id}
       recipe={recipe}
       units={unitsQuery.data ?? []}
       canDelete={user?.role === "admin" || recipe.importedByUserId === user?.id}
@@ -125,6 +131,10 @@ export function RecipeEditPage({ recipeId }: { recipeId: string }) {
 
   if (recipeQuery.isLoading) return <RecipeSkeleton />;
   if (recipeQuery.isError || recipe === undefined) return <RecipeUnavailable />;
+  if (unitsQuery.isPending) return <RecipeSkeleton />;
+  if (unitsQuery.isError) {
+    return <RecipeDataError onRetry={() => unitsQuery.refetch()} />;
+  }
 
   const refresh = async () => {
     await Promise.all([
@@ -138,6 +148,7 @@ export function RecipeEditPage({ recipeId }: { recipeId: string }) {
 
   return (
     <RecipeEditor
+      key={recipe.id}
       initialRecipe={recipe}
       initialLanguage={i18n.language}
       units={unitsQuery.data ?? []}
@@ -178,8 +189,14 @@ export function RecipeCreatePage() {
   );
   const create = useMutation(api.recipes.create.mutationOptions());
 
+  if (unitsQuery.isPending) return <RecipeSkeleton />;
+  if (unitsQuery.isError) {
+    return <RecipeDataError onRetry={() => unitsQuery.refetch()} />;
+  }
+
   return (
     <RecipeEditor
+      key="new"
       initialRecipe={null}
       initialLanguage={i18n.language}
       units={unitsQuery.data ?? []}
@@ -203,6 +220,14 @@ export function RecipeCreatePage() {
         })
       }
     />
+  );
+}
+
+function RecipeDataError({ onRetry }: { onRetry: () => unknown }) {
+  return (
+    <div className="mx-auto max-w-(--content-max) px-6 pt-8">
+      <QueryErrorState onRetry={onRetry} />
+    </div>
   );
 }
 

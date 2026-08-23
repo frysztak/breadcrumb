@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useFormStatus } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Camera, ImagePlus, Link2, PencilLine, Upload, X } from "lucide-react";
 
@@ -41,14 +42,15 @@ interface CaptureScreenProps {
   onOpenEditor: () => void;
   /** Story/test seam: seed the photo previews (object URLs created here). */
   initialPhotos?: File[];
-  /** Story/test seam: render a lane mid-queue (button pending state). */
-  initialSubmitting?: boolean;
 }
 
 interface PhotoItem {
+  id: string;
   file: File;
-  /** object URL for the preview thumbnail — revoked on remove. */
-  preview: string;
+}
+
+interface CaptureActionState {
+  error: string | null;
 }
 
 /**
@@ -68,30 +70,69 @@ export function CaptureScreen({
   onQueuePhotos,
   onOpenEditor,
   initialPhotos = [],
-  initialSubmitting = false,
 }: CaptureScreenProps) {
   const { t } = useTranslation();
   // Mockup §1.3 decision: dedicated screen on desktop, sheet on mobile.
   // The phone shell itself (share target, mobile nav) lands with 2dn.15;
   // here the page bottom-anchors with sheet chrome on small screens.
   const isMobile = useIsMobile();
-  const [url, setUrl] = React.useState("");
-  const [urlError, setUrlError] = React.useState<string | null>(null);
-  const [submittingUrl, setSubmittingUrl] = React.useState(initialSubmitting);
+  const urlFormRef = React.useRef<HTMLFormElement>(null);
+  const [urlState, urlAction] = React.useActionState(
+    async (
+      _previous: CaptureActionState,
+      formData: FormData,
+    ): Promise<CaptureActionState> => {
+      const rawUrl = formData.get("url");
+      const url = typeof rawUrl === "string" ? rawUrl : "";
+      const errorKey = checkCaptureUrl(url);
+      if (errorKey !== null) {
+        return {
+          error: t(`capture:lanes.url.errors.${errorKey}`),
+        };
+      }
 
+      try {
+        await onQueueUrl(url.trim());
+        urlFormRef.current?.reset();
+        return { error: null };
+      } catch (err) {
+        return {
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+    { error: null },
+  );
   const [photos, setPhotos] = React.useState<PhotoItem[]>(() =>
-    initialPhotos.map((file) => ({ file, preview: URL.createObjectURL(file) })),
+    initialPhotos.map((file, index) => ({
+      id: `initial-${index}-${file.name}`,
+      file,
+    })),
   );
   const [photoErrors, setPhotoErrors] = React.useState<string[]>([]);
   const [dragActive, setDragActive] = React.useState(false);
-  const [submittingPhotos, setSubmittingPhotos] =
-    React.useState(initialSubmitting);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
-  // Always-current photos for the unmount cleanup (the effect must not
-  // close over a stale render's list).
-  const photosRef = React.useRef<PhotoItem[]>([]);
-  photosRef.current = photos;
-
+  const [photoState, photoAction, photoPending] = React.useActionState(
+    async (
+      _previous: CaptureActionState,
+      _formData: FormData,
+    ): Promise<CaptureActionState> => {
+      void _previous;
+      void _formData;
+      if (photos.length === 0) return { error: null };
+      setPhotoErrors([]);
+      try {
+        await onQueuePhotos(photos.map((photo) => photo.file));
+        setPhotos([]);
+        return { error: null };
+      } catch (err) {
+        return {
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+    { error: null },
+  );
   const visionAvailable = capabilities?.hasVision ?? false;
   const language = capabilities?.primaryLanguage ?? "en";
   // The toggle explanation needs the language name in the right grammatical
@@ -104,26 +145,8 @@ export function CaptureScreen({
     defaultValue: language,
   });
 
-  const submitUrl = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const errorKey = checkCaptureUrl(url);
-    if (errorKey !== null) {
-      setUrlError(t(`capture:lanes.url.errors.${errorKey}`));
-      return;
-    }
-    setUrlError(null);
-    setSubmittingUrl(true);
-    try {
-      await onQueueUrl(url.trim());
-      setUrl("");
-    } catch (err) {
-      setUrlError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSubmittingUrl(false);
-    }
-  };
-
   const addFiles = (incoming: FileList | File[]) => {
+    if (photoPending) return;
     const files = Array.from(incoming);
     const errors: string[] = [];
     const accepted: File[] = [];
@@ -143,8 +166,8 @@ export function CaptureScreen({
       setPhotos((prev) => [
         ...prev,
         ...accepted.map((file) => ({
+          id: crypto.randomUUID(),
           file,
-          preview: URL.createObjectURL(file),
         })),
       ]);
       // Only a fully clean selection clears previous errors — otherwise the
@@ -156,34 +179,14 @@ export function CaptureScreen({
   };
 
   const removePhoto = (index: number) => {
-    setPhotos((prev) => {
-      const target = prev[index];
-      if (target) URL.revokeObjectURL(target.preview);
-      return prev.filter((_, i) => i !== index);
-    });
+    if (photoPending) return;
+    setPhotos((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // Revoke preview URLs on unmount so object URLs never leak.
-  React.useEffect(
-    () => () =>
-      photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview)),
-    [],
-  );
-
-  const submitPhotos = async () => {
-    if (photos.length === 0 || submittingPhotos) return;
-    setPhotoErrors([]);
-    setSubmittingPhotos(true);
-    try {
-      await onQueuePhotos(photos.map((p) => p.file));
-      photos.forEach((p) => URL.revokeObjectURL(p.preview));
-      setPhotos([]);
-    } catch (err) {
-      setPhotoErrors([err instanceof Error ? err.message : String(err)]);
-    } finally {
-      setSubmittingPhotos(false);
-    }
-  };
+  const visiblePhotoErrors = [
+    ...photoErrors,
+    ...(photoState.error === null ? [] : [photoState.error]),
+  ];
 
   const dropzoneProps = {
     onDragOver: (e: React.DragEvent) => {
@@ -232,7 +235,8 @@ export function CaptureScreen({
             </CardHeader>
             <CardContent>
               <form
-                onSubmit={submitUrl}
+                ref={urlFormRef}
+                action={urlAction}
                 noValidate
                 className="flex flex-col gap-3"
               >
@@ -242,36 +246,31 @@ export function CaptureScreen({
                     className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
                   />
                   <input
+                    name="url"
                     type="url"
-                    value={url}
-                    onChange={(e) => {
-                      setUrl(e.target.value);
-                      if (urlError !== null) setUrlError(null);
-                    }}
                     placeholder={t("capture:lanes.url.placeholder")}
                     aria-label={t("capture:lanes.url.title")}
-                    aria-invalid={urlError !== null}
+                    aria-invalid={urlState.error !== null}
                     className={cn(
                       "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent py-1 pr-2.5 pl-8 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30",
-                      urlError !== null &&
+                      urlState.error !== null &&
                         "border-destructive ring-3 ring-destructive/20",
                     )}
                   />
                 </div>
-                {urlError !== null ? (
+                {urlState.error !== null ? (
                   <p
                     role="alert"
                     className="text-xs font-medium text-destructive"
                   >
-                    {urlError}
+                    {urlState.error}
                   </p>
                 ) : null}
-                <Button type="submit" disabled={submittingUrl}>
-                  <Upload data-icon="inline-start" />
-                  {submittingUrl
-                    ? t("capture:lanes.url.queueing")
-                    : t("capture:lanes.url.queue")}
-                </Button>
+                <CaptureSubmitButton
+                  pendingLabel={t("capture:lanes.url.queueing")}
+                >
+                  {t("capture:lanes.url.queue")}
+                </CaptureSubmitButton>
               </form>
             </CardContent>
           </Card>
@@ -288,7 +287,7 @@ export function CaptureScreen({
               <CardDescription>{t("capture:lanes.photo.hint")}</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="flex flex-col gap-3">
+              <form action={photoAction} className="flex flex-col gap-3">
                 <Tooltip open={!visionAvailable}>
                   <TooltipTrigger
                     render={
@@ -334,20 +333,22 @@ export function CaptureScreen({
 
                 <input
                   ref={fileInputRef}
+                  name="files"
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   multiple
                   className="sr-only"
-                  disabled={!visionAvailable}
+                  disabled={!visionAvailable || photoPending}
                   onChange={(e) => {
                     if (e.target.files) addFiles(e.target.files);
                     e.target.value = ""; // allow re-selecting the same file
                   }}
                 />
                 <Button
+                  type="button"
                   variant="outline"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={!visionAvailable}
+                  disabled={!visionAvailable || photoPending}
                 >
                   <ImagePlus data-icon="inline-start" />
                   {photos.length > 0
@@ -359,17 +360,14 @@ export function CaptureScreen({
                   <ul className="grid grid-cols-3 gap-2">
                     {photos.map((photo, i) => (
                       <li
-                        key={photo.preview}
+                        key={photo.id}
                         className="group relative aspect-square"
                       >
-                        <img
-                          src={photo.preview}
-                          alt=""
-                          className="size-full rounded-md object-cover"
-                        />
+                        <PhotoPreview file={photo.file} />
                         <button
                           type="button"
                           onClick={() => removePhoto(i)}
+                          disabled={photoPending}
                           aria-label={t("capture:lanes.photo.remove", {
                             name: photo.file.name,
                           })}
@@ -382,28 +380,23 @@ export function CaptureScreen({
                   </ul>
                 ) : null}
 
-                {photoErrors.length > 0 ? (
+                {visiblePhotoErrors.length > 0 ? (
                   <Alert variant="destructive">
                     <AlertDescription className="flex flex-col gap-1">
-                      {photoErrors.map((err, i) => (
+                      {visiblePhotoErrors.map((err, i) => (
                         <span key={i}>{err}</span>
                       ))}
                     </AlertDescription>
                   </Alert>
                 ) : null}
 
-                <Button
-                  onClick={submitPhotos}
-                  disabled={
-                    photos.length === 0 || submittingPhotos || !visionAvailable
-                  }
+                <CaptureSubmitButton
+                  disabled={photos.length === 0 || !visionAvailable}
+                  pendingLabel={t("capture:lanes.photo.queueing")}
                 >
-                  <Upload data-icon="inline-start" />
-                  {submittingPhotos
-                    ? t("capture:lanes.photo.queueing")
-                    : t("capture:lanes.photo.queue", { count: photos.length })}
-                </Button>
-              </div>
+                  {t("capture:lanes.photo.queue", { count: photos.length })}
+                </CaptureSubmitButton>
+              </form>
             </CardContent>
           </Card>
 
@@ -448,5 +441,62 @@ export function CaptureScreen({
         </div>
       </div>
     </div>
+  );
+}
+
+function CaptureSubmitButton({
+  children,
+  disabled = false,
+  pendingLabel,
+}: {
+  children: React.ReactNode;
+  disabled?: boolean;
+  pendingLabel: string;
+}) {
+  const { pending } = useFormStatus();
+  return (
+    <Button type="submit" disabled={disabled || pending}>
+      <Upload data-icon="inline-start" />
+      {pending ? pendingLabel : children}
+    </Button>
+  );
+}
+
+class PhotoPreviewStore {
+  private readonly listeners = new Set<() => void>();
+  private preview: string | null = null;
+
+  constructor(private readonly file: File) {}
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    if (this.listeners.size === 1) {
+      this.preview = URL.createObjectURL(this.file);
+      listener();
+    }
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0 && this.preview !== null) {
+        URL.revokeObjectURL(this.preview);
+        this.preview = null;
+      }
+    };
+  };
+
+  readonly getSnapshot = (): string | null => this.preview;
+}
+
+function PhotoPreview({ file }: { file: File }) {
+  const [store] = React.useState(() => new PhotoPreviewStore(file));
+  const preview = React.useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    () => null,
+  );
+
+  return preview === null ? (
+    <div className="size-full rounded-md bg-muted" aria-hidden="true" />
+  ) : (
+    <img src={preview} alt="" className="size-full rounded-md object-cover" />
   );
 }

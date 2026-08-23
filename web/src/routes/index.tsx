@@ -1,7 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { api } from "@/trpc/client";
-import { queryClient } from "@/shared/lib/query-client";
+import { probeMe } from "@/features/auth/probe-me";
 
 export const Route = createFileRoute("/")({
   beforeLoad: async () => {
@@ -20,12 +19,3 @@ export const Route = createFileRoute("/")({
   },
   component: () => null,
 });
-
-/** Same revalidating auth.me probe as routes/_app.tsx (keep the two
- * entry-point guards on one contract). */
-async function probeMe() {
-  return queryClient.ensureQueryData({
-    ...api.auth.me.queryOptions(),
-    revalidateIfStale: true,
-  });
-}
