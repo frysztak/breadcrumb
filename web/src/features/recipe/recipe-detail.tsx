@@ -30,6 +30,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/shared/components/ui/dialog";
 import { PageActions } from "@/shared/components/page-actions";
 import { useRelativeDate } from "@/shared/lib/relative-time";
 import { Switch } from "@/shared/components/ui/switch";
@@ -68,6 +74,10 @@ export function RecipeDetail({
   const [selectedImageId, setSelectedImageId] = React.useState<string | null>(
     recipe.mainImageId,
   );
+  const [galleryImageId, setGalleryImageId] = React.useState<string | null>(
+    recipe.mainImageId,
+  );
+  const [galleryOpen, setGalleryOpen] = React.useState(false);
   const [isArchiving, setIsArchiving] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [isDeleting, setIsDeleting] = React.useState(false);
@@ -75,6 +85,8 @@ export function RecipeDetail({
     recipe.images.find((image) => image.id === selectedImageId) ??
     recipe.images.find((image) => image.id === recipe.mainImageId) ??
     recipe.images[0];
+  const galleryImage =
+    recipe.images.find((image) => image.id === galleryImageId) ?? primaryImage;
   const unitNames = new Map(units.map((unit) => [unit.code, unit.displayName]));
   const bylineUserId = recipe.importedByUserId ?? recipe.authorUserId;
   const rawByline = recipe.importedByDisplayName ?? recipe.authorDisplayName;
@@ -86,6 +98,12 @@ export function RecipeDetail({
       ? t("recipe:detail.you")
       : rawByline;
   const createdTime = useRelativeDate(recipe.createdAt, i18n.language);
+
+  const openGallery = () => {
+    if (primaryImage === undefined) return;
+    setGalleryImageId(primaryImage.id);
+    setGalleryOpen(true);
+  };
 
   const archive = async () => {
     if (isArchiving) return;
@@ -181,7 +199,11 @@ export function RecipeDetail({
           column height on any recipe with more than one photo — height the
           hero was already paying for. */}
       <div className="relative flex-none">
-        <Hero image={primaryImage} title={recipe.title} />
+        <Hero
+          image={primaryImage}
+          title={recipe.title}
+          onOpenGallery={openGallery}
+        />
         {recipe.images.length > 1 ? (
           <div
             data-print-chrome
@@ -193,7 +215,7 @@ export function RecipeDetail({
                 type="button"
                 variant="ghost"
                 size="icon-lg"
-                className={`h-12 w-16 shrink-0 overflow-hidden rounded-md border p-0 shadow-[var(--shadow-md)] ${
+                className={`h-12 w-16 shrink-0 cursor-pointer overflow-hidden rounded-md border p-0 shadow-[var(--shadow-md)] ${
                   image.id === primaryImage?.id
                     ? "border-primary"
                     : "border-(--border-strong)"
@@ -214,6 +236,15 @@ export function RecipeDetail({
           </div>
         ) : null}
       </div>
+
+      <RecipeGalleryDialog
+        images={recipe.images}
+        title={recipe.title}
+        image={galleryImage}
+        open={galleryOpen}
+        onOpenChange={setGalleryOpen}
+        onSelect={setGalleryImageId}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 pt-6 pb-10 md:px-8 md:pb-6">
         <header className="flex flex-none flex-col gap-4 md:flex-row md:items-end md:justify-between md:gap-6">
@@ -386,9 +417,11 @@ export function RecipeDetail({
 function Hero({
   image,
   title,
+  onOpenGallery,
 }: {
   image: RecipeRecord["images"][number] | undefined;
   title: string;
+  onOpenGallery: () => void;
 }) {
   const { t } = useTranslation();
   /* Full-bleed band under the top bar — square corners, no side gutter, a
@@ -407,7 +440,89 @@ function Hero({
     );
   }
   return (
-    <img className={`${frame} object-cover`} src={image.url} alt={title} />
+    <button
+      type="button"
+      className={`${frame} group block cursor-zoom-in appearance-none border-0 bg-transparent p-0 text-left`}
+      aria-label={t("recipe:detail.openGallery")}
+      onClick={onOpenGallery}
+    >
+      <img
+        className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+        src={image.url}
+        alt={title}
+      />
+    </button>
+  );
+}
+
+function RecipeGalleryDialog({
+  images,
+  title,
+  image,
+  open,
+  onOpenChange,
+  onSelect,
+}: {
+  images: RecipeRecord["images"];
+  title: string;
+  image: RecipeRecord["images"][number] | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSelect: (imageId: string) => void;
+}) {
+  const { t } = useTranslation();
+  if (image === undefined) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="max-w-5xl border-(--border-strong) bg-(--background-sunken) p-3 sm:p-5"
+        closeLabel={t("recipe:detail.closeGallery")}
+      >
+        <DialogTitle className="sr-only">
+          {t("recipe:detail.galleryTitle")}
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          {t("recipe:detail.galleryDescription", { title })}
+        </DialogDescription>
+        <div className="flex flex-col gap-4">
+          <div className="flex min-h-0 items-center justify-center rounded-lg bg-black/20 p-2">
+            <img
+              src={image.url}
+              alt={title}
+              className="max-h-[65dvh] w-full object-contain"
+            />
+          </div>
+          {images.length > 1 ? (
+            <div className="flex justify-center gap-2 overflow-x-auto pb-1">
+              {images.map((galleryImage, index) => (
+                <Button
+                  key={galleryImage.id}
+                  type="button"
+                  variant="ghost"
+                  className={`h-16 w-24 shrink-0 cursor-pointer overflow-hidden rounded-lg border-2 p-0 ${
+                    galleryImage.id === image.id
+                      ? "border-primary"
+                      : "border-(--border-strong)"
+                  }`}
+                  aria-label={t("recipe:detail.galleryImage", {
+                    count: index + 1,
+                  })}
+                  aria-pressed={galleryImage.id === image.id}
+                  onClick={() => onSelect(galleryImage.id)}
+                >
+                  <img
+                    src={galleryImage.thumbUrl ?? galleryImage.url}
+                    alt=""
+                    className="size-full object-cover"
+                  />
+                </Button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import i18n from "@/i18n";
@@ -138,9 +139,64 @@ describe("recipe detail", () => {
       />,
     );
 
-    expect(screen.getByRole("img", { name: "Weeknight soup" })).toHaveClass(
-      "md:h-[220px]",
+    expect(
+      screen.getByRole("button", { name: "Open recipe image gallery" }),
+    ).toHaveClass("md:h-[220px]");
+  });
+
+  it("opens the gallery and switches the large image from thumbnails", async () => {
+    const user = userEvent.setup();
+    render(
+      <RecipeDetail
+        recipe={recipe({
+          mainImageId: "recipe-image",
+          images: [
+            {
+              id: "recipe-image",
+              blobId: "blob",
+              position: 0,
+              url: "/api/blobs/blob",
+              thumbUrl: null,
+            },
+            {
+              id: "recipe-image-2",
+              blobId: "blob-2",
+              position: 1,
+              url: "/api/blobs/blob-2",
+              thumbUrl: "/api/blobs/blob-2/thumb",
+            },
+          ],
+        })}
+        units={[]}
+        canDelete={false}
+        onEdit={() => {}}
+        onArchive={async () => {}}
+        onDelete={async () => {}}
+      />,
     );
+
+    const hero = screen.getByRole("button", {
+      name: "Open recipe image gallery",
+    });
+    await user.click(hero);
+    const dialog = screen.getByRole("dialog", { name: "Recipe image gallery" });
+
+    expect(
+      within(dialog).getByRole("img", { name: "Weeknight soup" }),
+    ).toHaveAttribute("src", "/api/blobs/blob");
+    const galleryImage2 = within(dialog).getByRole("button", {
+      name: "Gallery image 2",
+    });
+    expect(galleryImage2).toHaveClass("cursor-pointer");
+    await user.click(galleryImage2);
+
+    expect(
+      within(dialog).getByRole("img", { name: "Weeknight soup" }),
+    ).toHaveAttribute("src", "/api/blobs/blob-2");
+    expect(hero.querySelector("img")).toHaveAttribute("src", "/api/blobs/blob");
+    expect(
+      within(dialog).getByRole("button", { name: "Gallery image 2" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 });
 
