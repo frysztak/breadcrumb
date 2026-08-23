@@ -293,6 +293,146 @@ describe("imports.structure", () => {
     ]);
   });
 
+  it("extracts a messy chat paste with the text-capture prompt", async () => {
+    const { row: importJob } = await job({
+      inputKind: "text",
+      inputRef: null,
+      readerText:
+        "Marta 10:12 — does anyone have dinner ideas?\nQuoted reply: try soup!\n\nSam: Lentil soup\nIngredients: 250 g lentils; 1 onion; 2 tbsp oil\nMethod: Fry the onion, add lentils and simmer.\n\nSent from my phone — unrelated sign-off",
+    });
+    const recording = new RecordingClient(
+      new ReplayClient([
+        chat(
+          JSON.stringify({
+            title: "Lentil soup",
+            language: "en",
+            servings: null,
+            notes: null,
+            ingredients: [
+              { rawText: "250 g lentils", section: "Ingredients" },
+              { rawText: "1 onion", section: "Ingredients" },
+              { rawText: "2 tbsp oil", section: "Ingredients" },
+            ],
+            steps: [
+              {
+                text: "Fry the onion, add lentils and simmer.",
+                section: "Method",
+              },
+            ],
+          }),
+        ),
+      ]),
+    );
+
+    await structureImport(importJob.id, { provider: recording });
+
+    const first = recording.entries[0];
+    expect(first?.kind).toBe("chat");
+    if (first?.kind !== "chat") throw new Error("expected a chat request");
+    expect(first.request.messages[0]?.content).toContain(
+      "unstructured human text",
+    );
+    expect(first.request.messages[0]?.content).toContain(
+      "first complete recipe",
+    );
+    expect(first.request.messages[1]?.content).toContain(
+      "Pasted text (unstructured input):",
+    );
+
+    const [savedJob] = await db
+      .select({ recipeId: schema.importJobs.recipeId })
+      .from(schema.importJobs)
+      .where(eq(schema.importJobs.id, importJob.id));
+    const ingredients = await db
+      .select({ rawText: schema.ingredientLines.rawText })
+      .from(schema.ingredientLines)
+      .where(eq(schema.ingredientLines.recipeId, savedJob!.recipeId!))
+      .orderBy(schema.ingredientLines.position);
+    expect(ingredients.map((line) => line.rawText)).toEqual([
+      "250 g lentils",
+      "1 onion",
+      "2 tbsp oil",
+    ]);
+  });
+
+  it("handles prose-only pasted recipes by splitting inline ingredients", async () => {
+    const { row: importJob } = await job({
+      inputKind: "text",
+      inputRef: null,
+      readerText:
+        "Tomato pasta. Ingredients are 250 g spaghetti, 2 tbsp olive oil and 1 clove garlic. Boil the spaghetti, then toss everything with the oil and garlic.",
+    });
+    const recording = new RecordingClient(
+      new ReplayClient([
+        chat(
+          JSON.stringify({
+            title: "Tomato pasta",
+            language: "en",
+            servings: null,
+            notes: null,
+            ingredients: [
+              { rawText: "250 g spaghetti", section: null },
+              { rawText: "2 tbsp olive oil", section: null },
+              { rawText: "1 clove garlic", section: null },
+            ],
+            steps: [
+              {
+                text: "Boil the spaghetti, then toss everything with the oil and garlic.",
+                section: null,
+              },
+            ],
+          }),
+        ),
+      ]),
+    );
+
+    await structureImport(importJob.id, { provider: recording });
+
+    const first = recording.entries[0];
+    expect(first?.kind).toBe("chat");
+    if (first?.kind !== "chat") throw new Error("expected a chat request");
+    expect(first.request.messages[0]?.content).toContain("no line structure");
+    const [savedJob] = await db
+      .select({ recipeId: schema.importJobs.recipeId })
+      .from(schema.importJobs)
+      .where(eq(schema.importJobs.id, importJob.id));
+    const steps = await db
+      .select({ text: schema.steps.text })
+      .from(schema.steps)
+      .where(eq(schema.steps.recipeId, savedJob!.recipeId!));
+    expect(steps.map((step) => step.text)).toEqual([
+      "Boil the spaghetti, then toss everything with the oil and garlic.",
+    ]);
+  });
+
+  it("fails a pasted non-recipe with the noRecipe error", async () => {
+    const { row: importJob } = await job({
+      inputKind: "text",
+      inputRef: null,
+      readerText: "A conversation about the weather and weekend plans.",
+    });
+    const replay = new ReplayClient([
+      chat(
+        JSON.stringify({
+          title: "",
+          language: "en",
+          servings: null,
+          notes: null,
+          ingredients: [],
+          steps: [],
+        }),
+      ),
+    ]);
+
+    const error = await structureImport(importJob.id, {
+      provider: replay,
+    }).catch((err: unknown) => err);
+    expect(error).toMatchObject({
+      message: "the page did not contain a recognisable recipe",
+      userMessage: { key: "inbox:error.pageNoRecipe" },
+    });
+  });
+
   it("makes exactly one repair retry, then fails with the recognisable-recipe message", async () => {
     const { row: importJob } = await job();
     await source(importJob.id, { readerText: "not structured enough" });
@@ -320,5 +460,12 @@ describe("imports.structure", () => {
     expect(result.length).toBeLessThanOrEqual(32_000);
     expect(result).toContain("- later ingredient");
     expect(result).toContain("1. Later step");
+  });
+
+  it("retains the end of a long unstructured paste", () => {
+    const body = `${"chat chatter ".repeat(3_000)}${"earlier notes ".repeat(2_000)}\nRecipe at the end: 1 onion, 2 tbsp oil.`;
+    const result = truncateReaderText(body, { preserveTail: true });
+    expect(result.length).toBeLessThanOrEqual(32_000);
+    expect(result).toContain("Recipe at the end: 1 onion, 2 tbsp oil.");
   });
 });

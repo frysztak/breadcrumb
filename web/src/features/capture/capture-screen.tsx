@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from "@/shared/components/ui/card";
 import { Alert, AlertDescription } from "@/shared/components/ui/alert";
+import { Textarea } from "@/shared/components/ui/textarea";
 import {
   Tooltip,
   TooltipContent,
@@ -38,6 +39,8 @@ interface CaptureScreenProps {
   onQueueUrl: (url: string) => Promise<void>;
   /** Queue a photo capture. Rejects with an already-translated message. */
   onQueuePhotos: (files: File[]) => Promise<void>;
+  /** Queue a pasted-text capture. Rejects with an already-translated message. */
+  onQueueText: (text: string) => Promise<void>;
   /** Start a manually authored recipe in the full editor. */
   onOpenEditor: () => void;
   /** Story/test seam: seed the photo previews (object URLs created here). */
@@ -49,15 +52,18 @@ interface PhotoItem {
   file: File;
 }
 
+/** Mirrors capture.fromText's zod perimeter. */
+export const MAX_TEXT_CHARS = 200_000;
+
 interface CaptureActionState {
   error: string | null;
 }
 
 /**
  * The Add recipe screen (breadcrumb-2dn.10, mockup §1.3 screens 1b/1c):
- * three lanes — paste a URL (primary), photo(s)
- * (drop zone + picker + previews), start blank — and ONE translate toggle
- * beneath them applying to the two queued lanes.
+ * four lanes — paste a URL (primary), photo(s), unstructured text, start
+ * blank — and ONE translate toggle beneath them applying to the three queued
+ * lanes.
  *
  * Presentational: the page (index.tsx) wires tRPC/query state in; stories
  * render this component with props.
@@ -68,6 +74,7 @@ export function CaptureScreen({
   onTranslateChange,
   onQueueUrl,
   onQueuePhotos,
+  onQueueText,
   onOpenEditor,
   initialPhotos = [],
 }: CaptureScreenProps) {
@@ -103,6 +110,51 @@ export function CaptureScreen({
     },
     { error: null },
   );
+  const textFormRef = React.useRef<HTMLFormElement>(null);
+  const textAreaRef = React.useRef<HTMLTextAreaElement>(null);
+  const [textValue, setTextValue] = React.useState("");
+  const [textState, textAction, textPending] = React.useActionState(
+    async (
+      _previous: CaptureActionState,
+      formData: FormData,
+    ): Promise<CaptureActionState> => {
+      const rawText = formData.get("text");
+      const text = typeof rawText === "string" ? rawText : "";
+      if (text.trim() === "") {
+        return { error: t("capture:lanes.text.errors.empty") };
+      }
+      if (text.length > MAX_TEXT_CHARS) {
+        return {
+          error: t("capture:lanes.text.errors.tooLong", {
+            max: MAX_TEXT_CHARS,
+          }),
+        };
+      }
+
+      try {
+        await onQueueText(text.trim());
+        setTextValue("");
+        textFormRef.current?.reset();
+        return { error: null };
+      } catch (err) {
+        return {
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+    { error: null },
+  );
+  React.useLayoutEffect(() => {
+    const textarea = textAreaRef.current;
+    if (textarea === null) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.max(textarea.scrollHeight, 128)}px`;
+  }, [textValue]);
+  const textLengthError =
+    textValue.length > MAX_TEXT_CHARS
+      ? t("capture:lanes.text.errors.tooLong", { max: MAX_TEXT_CHARS })
+      : null;
+  const visibleTextError = textState.error ?? textLengthError;
   const [photos, setPhotos] = React.useState<PhotoItem[]>(() =>
     initialPhotos.map((file, index) => ({
       id: `initial-${index}-${file.name}`,
@@ -400,7 +452,66 @@ export function CaptureScreen({
             </CardContent>
           </Card>
 
-          {/* ---- Lane 3: start blank ---- */}
+          {/* ---- Lane 3: paste unstructured text ---- */}
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("capture:lanes.text.title")}</CardTitle>
+              <CardDescription>{t("capture:lanes.text.hint")}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                ref={textFormRef}
+                action={textAction}
+                noValidate
+                className="flex flex-col gap-3"
+              >
+                <Textarea
+                  ref={textAreaRef}
+                  name="text"
+                  rows={4}
+                  value={textValue}
+                  placeholder={t("capture:lanes.text.placeholder")}
+                  aria-label={t("capture:lanes.text.title")}
+                  aria-invalid={visibleTextError !== null}
+                  onChange={(event) => setTextValue(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (
+                      (event.ctrlKey || event.metaKey) &&
+                      event.key === "Enter"
+                    ) {
+                      event.preventDefault();
+                      if (!textPending) textFormRef.current?.requestSubmit();
+                    }
+                  }}
+                  className="min-h-32 resize-none overflow-hidden"
+                />
+                <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span>
+                    {t("capture:lanes.text.characters", {
+                      count: textValue.length,
+                      max: MAX_TEXT_CHARS,
+                    })}
+                  </span>
+                  <span>{t("capture:lanes.text.shortcut")}</span>
+                </div>
+                {visibleTextError !== null ? (
+                  <p
+                    role="alert"
+                    className="text-xs font-medium text-destructive"
+                  >
+                    {visibleTextError}
+                  </p>
+                ) : null}
+                <CaptureSubmitButton
+                  pendingLabel={t("capture:lanes.text.queueing")}
+                >
+                  {t("capture:lanes.text.queue")}
+                </CaptureSubmitButton>
+              </form>
+            </CardContent>
+          </Card>
+
+          {/* ---- Lane 4: start blank ---- */}
           <Card>
             <CardHeader>
               <CardTitle>{t("capture:lanes.blank.title")}</CardTitle>
@@ -420,7 +531,7 @@ export function CaptureScreen({
           </Card>
         </div>
 
-        {/* ---- Translate toggle: ONE for the screen, applies to the two
+        {/* ---- Translate toggle: ONE for the screen, applies to the three
           queued lanes; start-blank has nothing to translate (breadcrumb-ecf) ---- */}
         <div className="mt-6 flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
           <input

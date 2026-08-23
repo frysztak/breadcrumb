@@ -23,8 +23,12 @@ function oversizedPhoto(name: string): File {
   return file;
 }
 
-function renderScreen(onQueueUrl: () => Promise<void> = async () => {}) {
+function renderScreen(
+  onQueueUrl: () => Promise<void> = async () => {},
+  onTranslateChange: (value: boolean) => void = () => {},
+) {
   const onQueuePhotos = vi.fn();
+  const onQueueText = vi.fn();
   const utils = render(
     <CaptureScreen
       capabilities={{
@@ -33,16 +37,24 @@ function renderScreen(onQueueUrl: () => Promise<void> = async () => {}) {
         primaryLanguage: "en",
       }}
       translate={false}
-      onTranslateChange={() => {}}
+      onTranslateChange={onTranslateChange}
       onQueueUrl={onQueueUrl}
       onQueuePhotos={onQueuePhotos}
+      onQueueText={onQueueText}
       onOpenEditor={() => {}}
     />,
   );
   const input = utils.container.querySelector('input[type="file"]')!;
   const select = (files: File[]) =>
     fireEvent.change(input, { target: { files } });
-  return { ...utils, input, select, onQueuePhotos, onQueueUrl };
+  return {
+    ...utils,
+    input,
+    select,
+    onQueuePhotos,
+    onQueueText,
+    onQueueUrl,
+  };
 }
 
 beforeEach(async () => {
@@ -131,6 +143,54 @@ describe("CaptureScreen photo lane — cap errors", () => {
       await screen.findByText("That doesn't look like a valid URL."),
     ).toBeInTheDocument();
     expect(onQueueUrl).not.toHaveBeenCalled();
+  });
+
+  it("queues pasted text and resets the textarea on success", async () => {
+    const { onQueueText } = renderScreen();
+    const textarea = screen.getByRole("textbox", { name: "Paste text" });
+    fireEvent.change(textarea, {
+      target: { value: "  Soup from a chat message\n1 onion  Fry it.  " },
+    });
+    fireEvent.submit(textarea.closest("form")!);
+
+    await waitFor(() =>
+      expect(onQueueText).toHaveBeenCalledWith(
+        "Soup from a chat message\n1 onion  Fry it.",
+      ),
+    );
+    expect(textarea).toHaveValue("");
+  });
+
+  it("queues pasted text with Ctrl+Enter", async () => {
+    const { onQueueText } = renderScreen();
+    const textarea = screen.getByRole("textbox", { name: "Paste text" });
+    fireEvent.change(textarea, { target: { value: "Soup\n1 onion\nFry." } });
+    fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
+
+    await waitFor(() =>
+      expect(onQueueText).toHaveBeenCalledWith("Soup\n1 onion\nFry."),
+    );
+  });
+
+  it("guards pasted text at the server's 200,000-character limit", async () => {
+    const { onQueueText } = renderScreen();
+    const textarea = screen.getByRole("textbox", { name: "Paste text" });
+    fireEvent.change(textarea, { target: { value: "x".repeat(200_001) } });
+    fireEvent.submit(textarea.closest("form")!);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Text is too long",
+    );
+    expect(onQueueText).not.toHaveBeenCalled();
+  });
+
+  it("passes the translate toggle changes to the page", () => {
+    const onTranslateChange = vi.fn();
+    renderScreen(async () => {}, onTranslateChange);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Translate to English/ }),
+    );
+    expect(onTranslateChange).toHaveBeenCalledWith(true);
   });
 
   it("submits the photo lane through its form action", async () => {

@@ -167,6 +167,35 @@ beforeEach(async () => {
   );
 });
 
+describe("review source provenance", () => {
+  it("falls back to the import job reader text when no source row exists", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReviewEditor
+          initialRecipe={recipe({ sources: [] })}
+          sourceReaderText="A pasted chat message with the original recipe."
+          units={[]}
+          disableNavigationGuard
+          onDiscard={async () => {}}
+          onSave={async () => ({ recipe: recipe(), stale: false })}
+        />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Peek at source" }));
+
+    expect(
+      await screen.findByText(
+        "A pasted chat message with the original recipe.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("No source content is available for this import."),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("reviewed save", () => {
   it("keeps the stale notice mounted before the completed-review navigation", async () => {
     const onReviewed = vi.fn();

@@ -195,6 +195,7 @@ export const jobsRouter = t.router({
         id: job.id,
         inputKind: job.inputKind,
         inputRef: job.inputRef,
+        readerText: job.readerText,
         blobId: job.blobId,
         status: job.status,
         step: job.step,

@@ -216,10 +216,19 @@ describe("jobs.list (import inbox)", () => {
 });
 
 describe("jobs.byId", () => {
-  it("returns the caller's own job", async () => {
-    const job = await insertJob(user.id, { step: "translate" });
+  it("returns the caller's own job and pasted reader text", async () => {
+    const job = await insertJob(user.id, {
+      inputKind: "text",
+      inputRef: null,
+      readerText: "Original pasted recipe text",
+      step: "translate",
+    });
     const result = await caller.jobs.byId({ id: job.id });
-    expect(result).toMatchObject({ id: job.id, step: "translate" });
+    expect(result).toMatchObject({
+      id: job.id,
+      step: "translate",
+      readerText: "Original pasted recipe text",
+    });
   });
 
   it("a user cannot read another user's job by id (NOT_FOUND, not a leak)", async () => {

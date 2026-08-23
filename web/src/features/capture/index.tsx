@@ -114,6 +114,14 @@ export function CapturePage() {
       },
     }),
   );
+  const queueText = useMutation(
+    api.capture.fromText.mutationOptions({
+      onSuccess: () => {
+        queryClient.invalidateQueries(api.jobs.pathFilter());
+        queuedToast(t("capture:queued.title"));
+      },
+    }),
+  );
 
   if (capabilitiesQuery.isError) {
     return (
@@ -148,6 +156,14 @@ export function CapturePage() {
           } catch (err) {
             console.warn("photo upload failed", err);
             throw new Error(t("capture:lanes.photo.errors.uploadFailed"));
+          }
+        }}
+        onQueueText={async (text) => {
+          try {
+            await queueText.mutateAsync({ text, translate });
+          } catch (err) {
+            console.warn("capture.fromText failed", err);
+            throw new Error(inlineSubmitError(err));
           }
         }}
         onOpenEditor={() => void router.navigate({ to: "/recipes/new" })}

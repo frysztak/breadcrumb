@@ -249,6 +249,7 @@ export function ReviewPage({ jobId }: { jobId: string }) {
         key={recipe.id}
         initialRecipe={recipe}
         units={unitsQuery.data ?? []}
+        sourceReaderText={job?.readerText ?? null}
         reviewComplete={reviewComplete}
         onSave={save}
         onDiscard={discard}
@@ -270,6 +271,7 @@ export function ReviewPage({ jobId }: { jobId: string }) {
 export function ReviewEditor({
   initialRecipe,
   units,
+  sourceReaderText = null,
   onSave,
   onDiscard,
   onImagesChanged,
@@ -279,6 +281,8 @@ export function ReviewEditor({
 }: {
   initialRecipe: ReviewRecipe;
   units: UnitOption[];
+  /** Fallback provenance for text captures, which intentionally have no source row. */
+  sourceReaderText?: string | null;
   onSave: (
     draft: ReviewDraft,
     action: SaveAction,
@@ -421,7 +425,10 @@ export function ReviewEditor({
               </div>
             </TabsContent>
             <TabsContent value="source" className="mt-4">
-              <SourceDocument source={initialRecipe.sources[0]} />
+              <SourceDocument
+                source={initialRecipe.sources[0]}
+                fallbackReaderText={sourceReaderText}
+              />
             </TabsContent>
           </Tabs>
         ) : (
@@ -466,7 +473,10 @@ export function ReviewEditor({
             <SheetDescription>{t("review:source.hint")}</SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-4">
-            <SourceDocument source={initialRecipe.sources[0]} />
+            <SourceDocument
+              source={initialRecipe.sources[0]}
+              fallbackReaderText={sourceReaderText}
+            />
           </div>
         </SheetContent>
       </Sheet>
@@ -637,7 +647,13 @@ function SaveActions({
   );
 }
 
-function SourceDocument({ source }: { source: ReviewSource | undefined }) {
+function SourceDocument({
+  source,
+  fallbackReaderText,
+}: {
+  source: ReviewSource | undefined;
+  fallbackReaderText: string | null;
+}) {
   const { t } = useTranslation();
   const [zoom, setZoom] = React.useState(1);
   if (source?.blobId !== null && source?.blobId !== undefined) {
@@ -679,6 +695,7 @@ function SourceDocument({ source }: { source: ReviewSource | undefined }) {
 
   const text =
     source?.readerText ??
+    fallbackReaderText ??
     (source?.structuredData === null || source?.structuredData === undefined
       ? source?.mappedData === null || source?.mappedData === undefined
         ? null

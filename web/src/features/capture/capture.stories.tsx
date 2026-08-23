@@ -40,6 +40,7 @@ export const EmptyForm: Story = {
     onTranslateChange: () => {},
     onQueueUrl: async () => {},
     onQueuePhotos: async () => {},
+    onQueueText: async () => {},
     onOpenEditor: () => {},
   },
 };

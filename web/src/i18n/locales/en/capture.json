@@ -34,6 +34,19 @@
         "uploadFailed": "Upload failed — the server rejected the photos. Try again with fewer or smaller files."
       }
     },
+    "text": {
+      "title": "Paste text",
+      "hint": "Messy notes, messages or captions — we'll find the recipe.",
+      "placeholder": "Paste anything that contains a recipe…",
+      "queue": "Queue import",
+      "queueing": "Queueing…",
+      "shortcut": "Ctrl/⌘ + Enter to queue",
+      "characters": "{count} / {max}",
+      "errors": {
+        "empty": "Paste some text first.",
+        "tooLong": "Text is too long. Keep it under {max} characters."
+      }
+    },
     "blank": {
       "title": "Start blank",
       "hint": "Type it out yourself",

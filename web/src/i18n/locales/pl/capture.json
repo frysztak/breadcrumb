@@ -34,6 +34,19 @@
         "uploadFailed": "Przesyłanie nie powiodło się — serwer odrzucił zdjęcia. Spróbuj ponownie z mniejszą liczbą lub mniejszymi plikami."
       }
     },
+    "text": {
+      "title": "Wklej tekst",
+      "hint": "Chaotyczne notatki, wiadomości lub podpisy — znajdziemy przepis.",
+      "placeholder": "Wklej cokolwiek, co zawiera przepis…",
+      "queue": "Kolejkuj import",
+      "queueing": "Kolejkuję…",
+      "shortcut": "Ctrl/⌘ + Enter, aby zakolejkować",
+      "characters": "{count} / {max}",
+      "errors": {
+        "empty": "Najpierw wklej tekst.",
+        "tooLong": "Tekst jest za długi. Użyj najwyżej {max} znaków."
+      }
+    },
     "blank": {
       "title": "Zacznij od zera",
       "hint": "Wpisz przepis samodzielnie",

@@ -27,34 +27,47 @@ import { persistDraft as persistDraftRow } from "./persist-draft.js";
 /**
  * Reader text may be a 200k-character pasted capture. This reserves about
  * 8,000 tokens for source material (using the conservative 4 chars/token
- * estimate), leaving room for the structured response. The head is always
- * retained and later list-shaped lines are appended in source order.
+ * estimate), leaving room for the structured response. Page captures retain
+ * the head and later list-shaped lines; text captures also retain the tail so
+ * a recipe at the end of a long chat remains available.
  */
 export const READER_TEXT_TOKEN_BUDGET = 8_000;
 export const MAX_READER_TEXT_CHARS = READER_TEXT_TOKEN_BUDGET * 4;
 const READER_TEXT_HEAD_CHARS = 12_000;
 const TRUNCATION_MARKER =
   "\n\n[...reader text truncated; list sections retained...]\n\n";
+const TEXT_TRUNCATION_MARKER =
+  "\n\n[...pasted text truncated; beginning and end retained...]\n\n";
 
 /**
  * Truncates prose while retaining the beginning and list items elsewhere in
  * the page. Recipe blogs commonly put a narrative first and bullet/numbered
  * ingredient/instruction lists much later, so a plain prefix would discard
- * the useful source material.
+ * the useful source material. Text captures use a head-and-tail variant so a
+ * recipe at the end of a long chat is not discarded.
  */
-export function truncateReaderText(text: string): string {
+export function truncateReaderText(
+  text: string,
+  options: { preserveTail?: boolean } = {},
+): string {
   if (text.length <= MAX_READER_TEXT_CHARS) return text;
 
+  const marker = options.preserveTail
+    ? TEXT_TRUNCATION_MARKER
+    : TRUNCATION_MARKER;
   const head = text.slice(0, READER_TEXT_HEAD_CHARS);
-  const remaining =
-    MAX_READER_TEXT_CHARS - head.length - TRUNCATION_MARKER.length;
+  const remaining = MAX_READER_TEXT_CHARS - head.length - marker.length;
   if (remaining <= 0) return head.slice(0, MAX_READER_TEXT_CHARS);
+
+  if (options.preserveTail) {
+    return `${head}${marker}${text.slice(-remaining)}`;
+  }
 
   const listLines = text
     .split(/\r?\n/)
     .filter((line) => /^\s*(?:[-*•]|\d+[.)])\s+\S/.test(line))
     .join("\n");
-  return `${head}${TRUNCATION_MARKER}${listLines.slice(0, remaining)}`;
+  return `${head}${marker}${listLines.slice(0, remaining)}`;
 }
 
 export const structureTask = defineTask({
@@ -106,6 +119,8 @@ async function draftFor(
   }
 
   const readerText = source?.readerText ?? job.readerText;
+  const textCapture = job.inputKind === "text";
+  const truncateOptions = textCapture ? { preserveTail: true } : undefined;
   let user: string;
   if (source?.structuredData !== null && source?.structuredData !== undefined) {
     const readerContext =
@@ -113,7 +128,7 @@ async function draftFor(
       readerText === undefined ||
       readerText.trim() === ""
         ? ""
-        : `\n\nPage text:\n${truncateReaderText(readerText)}`;
+        : `\n\nPage text:\n${truncateReaderText(readerText, truncateOptions)}`;
     user = `Structured recipe data (may be incomplete):\n${JSON.stringify(source.structuredData)}${readerContext}`;
   } else {
     if (
@@ -123,14 +138,16 @@ async function draftFor(
     ) {
       throw noRecipe();
     }
-    user = `Reader text:\n${truncateReaderText(readerText)}`;
+    user = textCapture
+      ? `Pasted text (unstructured input):\n${truncateReaderText(readerText, truncateOptions)}`
+      : `Reader text:\n${truncateReaderText(readerText, truncateOptions)}`;
   }
 
   try {
     const draft = await callStructured({
       task: "extraction",
       schema: recipeDraftSchema,
-      system: structureSystemPrompt(),
+      system: structureSystemPrompt(textCapture ? "text" : "page"),
       user,
       userId: job.createdByUserId,
       jobId: job.id,
