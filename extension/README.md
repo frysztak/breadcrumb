@@ -20,15 +20,25 @@ The unpackable directory is `extension/dist/`. Chromium produces
 Chromium archive in Firefox: it uses `background.service_worker`, while the
 Firefox build uses `background.scripts`.
 
+The popup and Options page bundle the app's Figtree/Newsreader fonts, warm
+night palette, and ribbon icon. The same icon is declared at the browser's
+16/32/48/128px extension icon sizes.
+
 On first save, the Options page requests host access for the configured
 `http(s)` origin only. The manifest does not grant `<all_urls>` or any host at
-install time. The token is stored in `chrome.storage.local`, is sent only as a
-Bearer header, and is never rendered in the popup or logged.
+install time. Firefox does not support ports in host permission patterns, so
+Firefox requests the configured host without its port; Chromium keeps the port
+when possible. The token is stored in browser extension storage, is sent only
+as a Bearer header, and is never rendered in the popup or logged.
 
 ## Firefox status
 
 Firefox has a separate MV3 build because Firefox currently rejects the
 Chromium `background.service_worker` entry and expects `background.scripts`.
-The Firefox package is built with the command above; browser-specific
-permission and service-worker differences should still be regression-tested
-before publishing.
+Install `extension/dist/` as a temporary add-on from
+`about:debugging#/runtime/this-firefox` (Load Temporary Add-on → choose
+`manifest.json`), or install the Firefox ZIP. Do not open `index.html` or
+`options.html` directly from the filesystem: extension APIs, including local
+storage, are unavailable outside an installed extension. The Options page
+reports that setup mistake directly instead of showing a generic storage
+error.

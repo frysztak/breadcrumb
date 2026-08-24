@@ -4,13 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Breadcrumb extension settings</title>
+    <link rel="icon" href="/icons/icon-128.png" type="image/png" />
   </head>
   <body>
     <main class="options" aria-labelledby="title">
-      <h1 id="title">Breadcrumb extension</h1>
-      <p class="intro">
-        Connect this extension to your self-hosted Breadcrumb instance.
-      </p>
+      <header class="options-header">
+        <div class="brand">
+          <img class="brand-mark" src="/icons/icon-128.png" alt="" />
+          <span class="brand-name"
+            >Breadcrumb<span class="brand-dot">.</span></span
+          >
+        </div>
+        <p class="eyebrow">Browser extension</p>
+        <h1 id="title">Connect Breadcrumb</h1>
+        <p class="intro">
+          Connect this extension to your self-hosted Breadcrumb instance.
+        </p>
+      </header>
 
       <form id="settings-form">
         <label for="base-url">Instance URL</label>
@@ -46,7 +56,9 @@
           <button class="secondary-button" id="test-connection" type="button">
             Test connection
           </button>
-          <button class="primary-button" type="submit">Save settings</button>
+          <button class="primary-button" id="save-settings" type="submit">
+            Save settings
+          </button>
         </div>
         <p class="status" id="status" role="status" aria-live="polite"></p>
       </form>

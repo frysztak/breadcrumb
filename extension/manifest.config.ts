@@ -11,14 +11,36 @@ const manifest = {
   name: "Breadcrumb",
   description: "Save the current page to your Breadcrumb recipe inbox.",
   version: "0.1.0",
+  icons: {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png",
+  },
   action: {
     default_title: "Save to Breadcrumb",
     default_popup: "index.html",
+    default_icon: {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png",
+    },
   },
   options_ui: {
     page: "options.html",
     open_in_tab: true,
   },
+  ...(isFirefox
+    ? {
+        browser_specific_settings: {
+          gecko: {
+            id: "extension@breadcrumb.app",
+            strict_min_version: "128.0",
+          },
+        },
+      }
+    : {}),
   // Firefox has MV3 background-service-worker support disabled. Its MV3
   // format uses a non-persistent background script instead; build the two
   // manifests separately so Chrome never receives the Firefox-only shape.

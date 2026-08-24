@@ -26,10 +26,19 @@ export function isCapturableUrl(value: string): boolean {
   }
 }
 
-/** Returns the exact host pattern requested by Options for this instance. */
+function isFirefoxExtension(): boolean {
+  return (globalThis as unknown as { browser?: unknown }).browser !== undefined;
+}
+
+/**
+ * Returns the host pattern requested by Options for this instance.
+ * Firefox match patterns cannot include port numbers, so Firefox receives
+ * host-wide access while Chromium keeps the configured port when possible.
+ */
 export function hostPermissionPattern(baseUrl: string): string {
   const parsed = new URL(baseUrl);
-  return `${parsed.protocol}//${parsed.host}/*`;
+  const host = isFirefoxExtension() ? parsed.hostname : parsed.host;
+  return `${parsed.protocol}//${host}/*`;
 }
 
 /** Resolves an API/web path underneath a configured reverse-proxy prefix. */

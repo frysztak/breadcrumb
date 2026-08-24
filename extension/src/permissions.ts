@@ -3,8 +3,13 @@ import { hostPermissionPattern } from "./url.js";
 function requestOrigin(origin: string): Promise<boolean> {
   return new Promise((resolve, reject) => {
     chrome.permissions.request({ origins: [origin] }, (granted) => {
-      if (chrome.runtime.lastError !== undefined) {
-        reject(new Error("host permission could not be requested"));
+      const lastError = chrome.runtime.lastError;
+      if (lastError != null) {
+        reject(
+          new Error(
+            lastError.message ?? "host permission could not be requested",
+          ),
+        );
         return;
       }
       resolve(granted);
@@ -19,7 +24,7 @@ function requestOrigin(origin: string): Promise<boolean> {
 export async function ensureHostPermission(baseUrl: string): Promise<void> {
   const origin = hostPermissionPattern(baseUrl);
   if (!(await requestOrigin(origin))) {
-    throw new Error("host permission was not granted");
+    throw new Error("The browser did not grant host access.");
   }
 }
 

@@ -2,7 +2,7 @@ import "./styles.css";
 
 import { createApiClient, testConnection } from "./api.js";
 import { ensureHostPermission, removeHostPermission } from "./permissions.js";
-import { loadSettings, saveSettings } from "./storage.js";
+import { loadSettings, saveSettings, storageErrorMessage } from "./storage.js";
 import { hostPermissionPattern, normalizeInstanceBaseUrl } from "./url.js";
 
 function requiredElement<T extends Element>(selector: string): T {
@@ -15,6 +15,7 @@ const form = requiredElement<HTMLFormElement>("#settings-form");
 const baseUrlElement = requiredElement<HTMLInputElement>("#base-url");
 const tokenElement = requiredElement<HTMLInputElement>("#api-token");
 const testElement = requiredElement<HTMLButtonElement>("#test-connection");
+const saveElement = requiredElement<HTMLButtonElement>("#save-settings");
 const statusElement = requiredElement<HTMLElement>("#status");
 
 function setStatus(
@@ -23,6 +24,11 @@ function setStatus(
 ) {
   statusElement.textContent = message;
   statusElement.className = `status${kind === "plain" ? "" : ` ${kind}`}`;
+}
+
+function setBusy(busy: boolean): void {
+  testElement.disabled = busy;
+  saveElement.disabled = busy;
 }
 
 function readForm(): { baseUrl: string; token: string } {
@@ -41,10 +47,14 @@ function readForm(): { baseUrl: string; token: string } {
 async function withConnectionPermission(baseUrl: string): Promise<void> {
   try {
     await ensureHostPermission(baseUrl);
-  } catch {
-    throw new Error(
-      "Allow host access for this Breadcrumb instance to continue.",
-    );
+  } catch (error) {
+    const reason =
+      error instanceof Error
+        ? error.message
+        : "the browser rejected the request";
+    throw new Error(`Host access request failed: ${reason}`, {
+      cause: error,
+    });
   }
 }
 
@@ -71,7 +81,7 @@ async function saveForm(): Promise<void> {
     return;
   }
 
-  testElement.disabled = true;
+  setBusy(true);
   setStatus("Requesting access and saving settings…");
   try {
     // Request before any storage await so Chromium still considers this a
@@ -94,7 +104,7 @@ async function saveForm(): Promise<void> {
       "error",
     );
   } finally {
-    testElement.disabled = false;
+    setBusy(false);
   }
 }
 
@@ -112,7 +122,7 @@ async function runConnectionTest(): Promise<void> {
     return;
   }
 
-  testElement.disabled = true;
+  setBusy(true);
   setStatus("Testing connection…");
   try {
     await withConnectionPermission(values.baseUrl);
@@ -133,7 +143,7 @@ async function runConnectionTest(): Promise<void> {
       "error",
     );
   } finally {
-    testElement.disabled = false;
+    setBusy(false);
   }
 }
 
@@ -142,8 +152,8 @@ async function init(): Promise<void> {
     const settings = await loadSettings();
     baseUrlElement.value = settings.baseUrl;
     tokenElement.value = settings.token;
-  } catch {
-    setStatus("Extension storage is unavailable.", "error");
+  } catch (error) {
+    setStatus(storageErrorMessage(error), "error");
   }
 }
 

@@ -1,7 +1,9 @@
+import { createIcons, Settings } from "lucide";
+
 import "./styles.css";
 
 import { captureErrorMessage, createApiClient } from "./api.js";
-import { loadSettings, saveSettings } from "./storage.js";
+import { loadSettings, saveSettings, storageErrorMessage } from "./storage.js";
 import { instancePath, isCapturableUrl } from "./url.js";
 
 function requiredElement<T extends Element>(selector: string): T {
@@ -19,6 +21,8 @@ const resultElement = requiredElement<HTMLElement>("#result");
 const inboxLinkElement = requiredElement<HTMLAnchorElement>("#inbox-link");
 const optionsElement = requiredElement<HTMLButtonElement>("#open-options");
 
+createIcons({ icons: { Settings } });
+
 let activeTabUrl: string | null = null;
 let configured = false;
 
@@ -33,7 +37,7 @@ function setStatus(
 function queryActiveTab(): Promise<chrome.tabs.Tab | undefined> {
   return new Promise((resolve, reject) => {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      if (chrome.runtime.lastError !== undefined) {
+      if (chrome.runtime.lastError != null) {
         reject(new Error("active tab could not be read"));
         return;
       }
@@ -99,7 +103,12 @@ async function saveCurrentPage(): Promise<void> {
 }
 
 optionsElement.addEventListener("click", () => {
-  void chrome.runtime.openOptionsPage();
+  void chrome.runtime.openOptionsPage().catch(() => {
+    setStatus(
+      "Could not open Settings. Open it from the extension menu.",
+      "error",
+    );
+  });
 });
 translateElement.addEventListener("change", () => {
   void saveSettings({ translate: translateElement.checked }).catch(() => {
@@ -141,10 +150,10 @@ async function init(): Promise<void> {
         // toggle sent below.
       }
     }
-  } catch {
+  } catch (error) {
     configured = false;
     saveElement.disabled = true;
-    setStatus("Extension storage is unavailable.", "error");
+    setStatus(storageErrorMessage(error), "error");
   }
 }
 

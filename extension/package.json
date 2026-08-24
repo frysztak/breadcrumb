@@ -12,7 +12,10 @@
   },
   "dependencies": {
     "@breadcrumb/api": "*",
-    "@trpc/client": "^11.18.0"
+    "@fontsource-variable/figtree": "^5.3.0",
+    "@fontsource-variable/newsreader": "^5.3.0",
+    "@trpc/client": "^11.18.0",
+    "lucide": "^1.33.0"
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.7.1",

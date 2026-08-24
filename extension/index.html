@@ -8,16 +8,20 @@
   <body>
     <main class="popup" aria-labelledby="title">
       <header class="header">
-        <h1 id="title">Breadcrumb</h1>
+        <div class="brand">
+          <img class="brand-mark" src="/icons/icon-48.png" alt="" />
+          <h1 id="title">Breadcrumb<span class="brand-dot">.</span></h1>
+        </div>
         <button
           class="icon-button"
           id="open-options"
           type="button"
           aria-label="Open extension settings"
         >
-          ⚙
+          <i data-lucide="settings" aria-hidden="true"></i>
         </button>
       </header>
+      <p class="subtitle">Save this page to your recipe inbox.</p>
 
       <section class="page-card" aria-label="Current page">
         <p class="eyebrow">Current page</p>
