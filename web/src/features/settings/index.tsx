@@ -28,6 +28,8 @@ import { useInstallPromptStore } from "@/features/pwa/install-prompt";
 import { toast } from "@/shared/components/ui/toast";
 import { Download } from "lucide-react";
 
+import { ApiTokenSettings } from "./api-token-settings";
+
 /** Each language in its own native name — never translated (convention,
  * DESIGN §7). Mirrors UI_LANGUAGES order. */
 const LANGUAGE_NAMES: Record<UiLanguage, string> = {
@@ -147,6 +149,8 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+          <Separator className="my-6" />
+          <ApiTokenSettings />
         </>
       ) : null}
 
