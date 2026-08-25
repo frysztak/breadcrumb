@@ -1,5 +1,11 @@
 export { callStructured, type CallStructuredOptions } from "./structured.js";
 export { embed, type EmbedOptions } from "./embeddings.js";
+export {
+  transcribeAudio,
+  OpenAITranscriptionProvider,
+  type TranscriptionProvider,
+  type TranscribeAudioOptions,
+} from "./transcription.js";
 export { modelFor, getProvider, type AiTask } from "./client.js";
 export type { AiProvider } from "./provider.js";
 export { assertBudget, type BudgetLimits } from "./budget.js";

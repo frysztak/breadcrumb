@@ -120,9 +120,23 @@ async function draftFor(
 
   const readerText = source?.readerText ?? job.readerText;
   const textCapture = job.inputKind === "text";
-  const truncateOptions = textCapture ? { preserveTail: true } : undefined;
+  const videoCapture = source?.kind === "video";
+  const truncateOptions =
+    textCapture || videoCapture ? { preserveTail: true } : undefined;
   let user: string;
-  if (source?.structuredData !== null && source?.structuredData !== undefined) {
+  if (videoCapture) {
+    if (
+      readerText === null ||
+      readerText === undefined ||
+      readerText.trim() === ""
+    ) {
+      throw noRecipe();
+    }
+    user = `Social-video source text (caption and transcript are labelled):\n${truncateReaderText(readerText, truncateOptions)}`;
+  } else if (
+    source?.structuredData !== null &&
+    source?.structuredData !== undefined
+  ) {
     const readerContext =
       readerText === null ||
       readerText === undefined ||
@@ -147,7 +161,9 @@ async function draftFor(
     const draft = await callStructured({
       task: "extraction",
       schema: recipeDraftSchema,
-      system: structureSystemPrompt(textCapture ? "text" : "page"),
+      system: structureSystemPrompt(
+        videoCapture ? "video" : textCapture ? "text" : "page",
+      ),
       user,
       userId: job.createdByUserId,
       jobId: job.id,

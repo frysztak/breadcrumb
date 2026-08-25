@@ -9,7 +9,7 @@ import { useRollback, useTestDb } from "../harness/db.js";
  *
  * The harness boots config from the worker's env with no model variables,
  * so the assertions here pin the DEFAULT (degraded) shape: no vision, no
- * embeddings, primary language "en". The hasVision=true path is exercised
+ * transcription, no embeddings, primary language "en". The hasVision=true path is exercised
  * by the UI stories; the mapping is a one-liner over config.
  */
 
@@ -36,6 +36,7 @@ describe("settings.capabilities", () => {
     expect(caps).toEqual({
       hasVision: false,
       hasEmbeddings: false,
+      hasTranscription: false,
       primaryLanguage: "en",
     });
   });

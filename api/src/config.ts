@@ -1,13 +1,19 @@
 import { z } from "zod";
 
-// EMBEDDING_BASE_URL defaults to BREADCRUMB_LLM_BASE_URL when unset, so apply
-// the fallback before validation rather than inside the schema.
+// Optional OpenAI-compatible services default to the main LLM endpoint when
+// unset, so apply fallbacks before validation rather than inside the schema.
 const env = { ...process.env };
 if (
   env.EMBEDDING_BASE_URL === undefined &&
   env.BREADCRUMB_LLM_BASE_URL !== undefined
 ) {
   env.EMBEDDING_BASE_URL = env.BREADCRUMB_LLM_BASE_URL;
+}
+if (
+  env.TRANSCRIPTION_BASE_URL === undefined &&
+  env.BREADCRUMB_LLM_BASE_URL !== undefined
+) {
+  env.TRANSCRIPTION_BASE_URL = env.BREADCRUMB_LLM_BASE_URL;
 }
 
 const configSchema = z
@@ -35,6 +41,19 @@ const configSchema = z
     MODEL_CHEAP: z.string().optional(),
     EMBEDDING_BASE_URL: z.url().optional(),
     EMBEDDING_MODEL: z.string().optional(),
+    // Social-video speech-to-text. The endpoint speaks the OpenAI-compatible
+    // /v1/audio/transcriptions contract and may be the main provider or a
+    // local faster-whisper sidecar.
+    TRANSCRIPTION_BASE_URL: z.url().optional(),
+    TRANSCRIPTION_API_KEY: z.string().optional(),
+    MODEL_TRANSCRIPTION: z.string().optional(),
+    // A Netscape-format Instagram cookie jar exported by the operator. Store
+    // only its path in config; the worker copies the read-only secret per job
+    // because yt-dlp rewrites every --cookies file when it exits.
+    INSTAGRAM_COOKIES_FILE: z.string().min(1).optional(),
+    YT_DLP_PATH: z.string().min(1).default("yt-dlp"),
+    FFMPEG_PATH: z.string().min(1).default("ffmpeg"),
+    FFPROBE_PATH: z.string().min(1).default("ffprobe"),
     PRIMARY_LANGUAGE: z
       .string()
       .regex(
@@ -118,6 +137,9 @@ export const config = configSchema.parse(env);
 export const hasLlm = config.BREADCRUMB_LLM_BASE_URL !== undefined;
 export const hasVision = config.MODEL_VISION !== undefined;
 export const hasEmbeddings = config.EMBEDDING_MODEL !== undefined;
+export const hasTranscription =
+  config.MODEL_TRANSCRIPTION !== undefined &&
+  config.TRANSCRIPTION_BASE_URL !== undefined;
 
 /** Same shape as `config`, safe to log: secrets replaced with placeholders. */
 export const configForLog: Config = {
@@ -125,6 +147,8 @@ export const configForLog: Config = {
   DATABASE_URL: scrubPassword(config.DATABASE_URL),
   BREADCRUMB_LLM_API_KEY:
     config.BREADCRUMB_LLM_API_KEY === undefined ? undefined : "[redacted]",
+  TRANSCRIPTION_API_KEY:
+    config.TRANSCRIPTION_API_KEY === undefined ? undefined : "[redacted]",
   S3_ACCESS_KEY_ID:
     config.S3_ACCESS_KEY_ID === undefined ? undefined : "[redacted]",
   S3_SECRET_ACCESS_KEY:

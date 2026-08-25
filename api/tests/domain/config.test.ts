@@ -26,6 +26,24 @@ async function loadConfig() {
   return mod.config as { FETCH_ALLOW_PRIVATE_NETWORK: boolean };
 }
 
+describe("transcription configuration", () => {
+  it("defaults the transcription endpoint to the main LLM endpoint", async () => {
+    vi.stubEnv("BREADCRUMB_LLM_BASE_URL", "https://llm.example/v1");
+    vi.stubEnv("MODEL_TRANSCRIPTION", "whisper-fixture");
+    const mod = await import("../../src/config.js");
+    expect(mod.config.TRANSCRIPTION_BASE_URL).toBe("https://llm.example/v1");
+    expect(mod.hasTranscription).toBe(true);
+  });
+
+  it("keeps a dedicated transcription endpoint independent", async () => {
+    vi.stubEnv("BREADCRUMB_LLM_BASE_URL", "https://llm.example/v1");
+    vi.stubEnv("TRANSCRIPTION_BASE_URL", "https://speech.example/v1");
+    const mod = await import("../../src/config.js");
+    expect(mod.config.TRANSCRIPTION_BASE_URL).toBe("https://speech.example/v1");
+    expect(mod.hasTranscription).toBe(false);
+  });
+});
+
 describe("FETCH_ALLOW_PRIVATE_NETWORK parsing", () => {
   it("accepts the complete explicit true/false vocabulary", async () => {
     const cases = [

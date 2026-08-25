@@ -32,6 +32,7 @@ let users: (typeof import("../../src/db/schema/index.js"))["users"];
 let aiUsage: (typeof import("../../src/db/schema/index.js"))["aiUsage"];
 let callStructured: (typeof import("../../src/ai/structured.js"))["callStructured"];
 let embed: (typeof import("../../src/ai/embeddings.js"))["embed"];
+let transcribeAudio: (typeof import("../../src/ai/transcription.js"))["transcribeAudio"];
 let ReplayClient: (typeof import("../helpers/ai-fixtures.js"))["ReplayClient"];
 let FailClosedProvider: (typeof import("../helpers/ai-fixtures.js"))["FailClosedProvider"];
 let estimateCostMicros: (typeof import("../../src/ai/usage.js"))["estimateCostMicros"];
@@ -60,6 +61,8 @@ function fixture(path: string): unknown[] {
 beforeAll(async () => {
   process.env.MODEL_EXTRACTION = "fixture-extraction";
   process.env.MODEL_CHEAP = "fixture-cheap";
+  process.env.MODEL_TRANSCRIPTION = "fixture-transcription";
+  process.env.TRANSCRIPTION_BASE_URL = "http://transcription.example/v1";
   delete process.env.MODEL_VISION;
   delete process.env.EMBEDDING_MODEL;
 
@@ -80,6 +83,8 @@ beforeAll(async () => {
   aiUsage = schema.aiUsage;
   callStructured = (await import("../../src/ai/structured.js")).callStructured;
   embed = (await import("../../src/ai/embeddings.js")).embed;
+  transcribeAudio = (await import("../../src/ai/transcription.js"))
+    .transcribeAudio;
   const fixtures = await import("../helpers/ai-fixtures.js");
   ReplayClient = fixtures.ReplayClient;
   FailClosedProvider = fixtures.FailClosedProvider;
@@ -200,6 +205,57 @@ describe("callStructured", () => {
     ).catch((e: unknown) => e);
     expect(err).toMatchObject({ appCode: "MODEL_NOT_CONFIGURED" });
     expect((err as Error).message).toMatch(/MODEL_VISION/);
+  });
+});
+
+describe("transcribeAudio", () => {
+  it("returns trimmed text and records token usage", async () => {
+    const userId = await createUser();
+    const text = await transcribeAudio({
+      audio: Buffer.from("fixture audio"),
+      userId,
+      jobId: "fixture-video-job",
+      provider: {
+        transcribe: async (request) => {
+          expect(request).toMatchObject({
+            model: "fixture-transcription",
+            filename: "audio.mp3",
+            mime: "audio/mpeg",
+          });
+          return {
+            text: "  Add two eggs and whisk.  ",
+            model: request.model,
+            inputTokens: 12,
+            outputTokens: 6,
+          };
+        },
+      },
+    });
+
+    expect(text).toBe("Add two eggs and whisk.");
+    const row = await lastUsageRow();
+    expect(row).toMatchObject({
+      userId,
+      jobId: "fixture-video-job",
+      task: "transcription",
+      model: "fixture-transcription",
+      promptTokens: 12,
+      completionTokens: 6,
+      costMicros: null,
+    });
+  });
+
+  it("records an attempted call when the provider fails", async () => {
+    const before = await usageCount();
+    await expect(
+      transcribeAudio({
+        audio: Buffer.from("fixture audio"),
+        provider: {
+          transcribe: () => Promise.reject(new Error("provider offline")),
+        },
+      }),
+    ).rejects.toThrow("provider offline");
+    expect(await usageCount()).toBe(before + 1);
   });
 });
 

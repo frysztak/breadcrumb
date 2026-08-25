@@ -4,7 +4,7 @@
   "lanes": {
     "url": {
       "title": "Paste a URL",
-      "hint": "Recipe sites, blogs, JSON-LD",
+      "hint": "Recipe sites, blogs, Instagram Reels",
       "placeholder": "https://…",
       "queue": "Queue import",
       "queueing": "Queueing…",

@@ -4,6 +4,7 @@ import type { DbTx } from "../../db/client.js";
 import { importJobBlobs, importJobs, sources } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
 import { enqueue, importJobKey } from "../../jobs/index.js";
+import { isInstagramMediaUrl } from "../import/instagram.js";
 import { normaliseUrl } from "../import/normalise-url.js";
 import { advance, taskNameForStep, type PipelineStep } from "../jobs/state.js";
 import { notify } from "../notifications/index.js";
@@ -43,8 +44,8 @@ export interface CreateCaptureJobInput {
    * every downstream step reads it from one place. */
   translate: boolean;
   /** The first pipeline step's task to enqueue. null creates the row with
-   * NO enqueue — only the video fail-fast path uses it (the job is marked
-   * failed in the same transaction instead of scheduling work). */
+   * NO enqueue — used by terminal ingest-time outcomes such as a duplicate
+   * URL and legacy unsupported-video uploads. */
   step: PipelineStep | null;
 }
 
@@ -129,6 +130,9 @@ export async function createUrlCaptureJob(
   tx: DbTx,
   input: CreateUrlCaptureJobInput,
 ): Promise<UrlCaptureJobResult> {
+  const isInstagramVideo = isInstagramMediaUrl(input.url);
+  const inputKind = isInstagramVideo ? "video" : "url";
+  const firstStep: PipelineStep = isInstagramVideo ? "video_fetch" : "fetch";
   const normalised = normaliseUrl(input.url);
   const existing =
     normalised === null
@@ -148,12 +152,11 @@ export async function createUrlCaptureJob(
 
   if (existing !== undefined) {
     const duplicateRecipeId = existing.recipeId!;
-    // step null: no task is enqueued, exactly like the video fail-fast
-    // path — and a duplicate job has no retryable step, same rule as a
-    // cancelled one.
+    // step null: no task is enqueued, and a duplicate job has no retryable
+    // step, same rule as a cancelled or legacy fail-fast video upload.
     const importJobId = await createCaptureJob(tx, {
       userId: input.userId,
-      inputKind: "url",
+      inputKind,
       inputRef: input.url,
       translate: input.translate,
       step: null,
@@ -175,10 +178,10 @@ export async function createUrlCaptureJob(
 
   const importJobId = await createCaptureJob(tx, {
     userId: input.userId,
-    inputKind: "url",
+    inputKind,
     inputRef: input.url,
     translate: input.translate,
-    step: "fetch",
+    step: firstStep,
   });
   return { importJobId, duplicateRecipeId: null };
 }

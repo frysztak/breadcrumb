@@ -226,7 +226,17 @@ function InputCard({ job, source }: { job: AdminJobDetail; source: string }) {
             className="max-h-96 w-full rounded-lg border border-border object-contain"
           />
         ) : null}
-        {job.inputKind === "url" ? (
+        {job.inputKind === "video" && job.blobId !== null ? (
+          <video
+            controls
+            preload="metadata"
+            src={`/api/blobs/${job.blobId}`}
+            aria-label={t("admin:jobs.detail.inputVideo")}
+            className="max-h-96 w-full rounded-lg border border-border bg-card"
+          />
+        ) : null}
+        {job.inputKind === "url" ||
+        (job.inputKind === "video" && source.startsWith("http")) ? (
           <a
             href={source}
             target="_blank"
@@ -255,9 +265,9 @@ function InputCard({ job, source }: { job: AdminJobDetail; source: string }) {
             <Badge variant="outline">{job.extractionPath}</Badge>
           </div>
         ) : null}
-        {job.inputKind !== "url" &&
-        job.inputKind !== "image" &&
-        job.inputKind !== "text" ? (
+        {job.inputKind === "video" &&
+        job.blobId === null &&
+        !source.startsWith("http") ? (
           <p className="text-sm text-muted-foreground">
             {t("admin:jobs.detail.noInput")}
           </p>

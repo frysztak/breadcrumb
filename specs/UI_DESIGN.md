@@ -23,7 +23,6 @@ notification inbox). Phase 1 unusable without it. So this doc cover
 | Nutrition display, coverage indicator, food nutrition/measures editor | 3 | Ingredient rows show matched food, no macros; food database (§9.3) lists foods but cannot edit their nutrition |
 | Serving scaling | 3 | Recipe detail show servings as static number |
 | Shopping list | 3 | — |
-| Social video import | later | Capture accept URL + image only |
 | Planner | later | — |
 
 Phase 1 target: **capture something, see it land, fix what extractor got
@@ -62,13 +61,15 @@ banner only; no offline mode in Phase 1).
 
 Single action, several inputs. Modal or dedicated screen — either work.
 
-- **Paste URL** → queue web import.
+- **Paste URL** → queue web import, or the video branch for a recognised
+  Instagram Reel/post URL.
 - **Upload / drop image** (also camera capture on mobile) → queue OCR import.
 - **Start blank** → open recipe editor (§5) with empty recipe. Manual entry
   is Foundation CRUD, not capture, but belong behind same button — users don't distinguish.
 - **Translate to «instance primary language»** checkbox (default on, sticky
-  per user). Applies only to URL and image paths — when on, pipeline runs an
-  LLM translate step before ingredient matching (§3). Start-blank ignore it;
+  per user). Applies to URL (including Instagram video) and image paths — when
+  on, pipeline runs an LLM translate step before ingredient matching (§3).
+  Start-blank ignore it;
   user types in whatever language they like.
 
 On submit for two queued paths: **immediate acknowledgement, never blocking
@@ -101,7 +102,7 @@ Grid of recipe cards. Default landing screen after login (§1, decided).
 
 **Recipe card** show: thumbnail (derivative, not full media — §5 scale gap),
 title, **draft badge** if unreviewed, imported-by attribution, source-type icon
-(web / image). Nothing else — tags, macros, cook counts are later phases.
+(web / image / video). Nothing else — tags, macros, cook counts are later phases.
 
 Screen states:
 - **Populated.** Sorted by recently-added (only sort in Phase 1).
@@ -150,7 +151,8 @@ trust."
 Two panes:
 
 **Source pane (read-only).** Reader-view text for web imports; original image
-with zoom/pan for OCR imports. Ground truth user check against.
+with zoom/pan for photo imports; playable original plus caption/transcript for
+video imports. Ground truth user check against.
 Must stay visible while editing.
 
 **Extraction pane (editable).** Same form as recipe editor (§5), plus

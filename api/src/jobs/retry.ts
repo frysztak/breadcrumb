@@ -112,8 +112,16 @@ export const IMPORT_ERROR_KEYS = {
   unknown: "inbox:error.unknown",
   /** The user cancelled the capture before it ran (capture.cancel, 2dn.1). */
   cancelled: "inbox:error.cancelled",
-  /** Video uploads are stored but the pipeline cannot process them yet. */
+  /** Legacy video uploads created before social-video import shipped. */
   videoUnavailable: "inbox:error.videoUnavailable",
+  instagramLoginRequired: "inbox:error.instagramLoginRequired",
+  instagramCookieUnreadable: "inbox:error.instagramCookieUnreadable",
+  instagramNoVideo: "inbox:error.instagramNoVideo",
+  videoTooLarge: "inbox:error.videoTooLarge",
+  videoTooLong: "inbox:error.videoTooLong",
+  videoToolsUnavailable: "inbox:error.videoToolsUnavailable",
+  transcriptionModelNotConfigured:
+    "inbox:error.transcriptionModelNotConfigured",
   /** Image import without a configured vision model (2dn.9): no OCR fallback
    * ships, so the job fails up front — the capture screen disables the
    * photo lane for the same reason (settings.capabilities.hasVision). */
@@ -174,6 +182,20 @@ const IMPORT_ERROR_TEXT: Record<
     "We couldn't finish processing this import. You can retry it from the inbox.",
   [IMPORT_ERROR_KEYS.cancelled]: "This import was cancelled.",
   [IMPORT_ERROR_KEYS.videoUnavailable]: "Video import is not available yet.",
+  [IMPORT_ERROR_KEYS.instagramLoginRequired]:
+    "Instagram requires a valid login cookie for this video.",
+  [IMPORT_ERROR_KEYS.instagramCookieUnreadable]:
+    "The configured Instagram cookie file cannot be read.",
+  [IMPORT_ERROR_KEYS.instagramNoVideo]:
+    "This Instagram post does not contain a downloadable video.",
+  [IMPORT_ERROR_KEYS.videoTooLarge]:
+    "The video is too large to import (maximum {maxMb} MB).",
+  [IMPORT_ERROR_KEYS.videoTooLong]:
+    "The video is too long to import (maximum {maxMinutes} minutes).",
+  [IMPORT_ERROR_KEYS.videoToolsUnavailable]:
+    "Video import needs yt-dlp, ffmpeg, and ffprobe on the server.",
+  [IMPORT_ERROR_KEYS.transcriptionModelNotConfigured]:
+    "Video import needs a transcription model. Ask your instance admin to configure MODEL_TRANSCRIPTION.",
   [IMPORT_ERROR_KEYS.visionModelNotConfigured]:
     "Image import needs a vision model. Ask your instance admin to configure MODEL_VISION.",
   [IMPORT_ERROR_KEYS.tooManyPhotos]:

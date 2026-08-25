@@ -95,6 +95,39 @@ describe("recipe detail", () => {
     ).toHaveAttribute("href", "https://example.com/soup");
   });
 
+  it("plays a stored Instagram source and keeps its original link", () => {
+    render(
+      <RecipeDetail
+        recipe={recipe({
+          sources: [
+            {
+              id: "video-source",
+              kind: "video",
+              url: "https://www.instagram.com/reel/RECIPE/",
+              blobId: "video-blob",
+              readerText:
+                "Instagram caption:\n2 eggs\n\nSpoken audio transcript:\nWhisk.",
+              capturedAt: "2026-08-01T00:00:00.000Z",
+            },
+          ],
+        })}
+        units={[]}
+        canDelete={false}
+        onEdit={() => {}}
+        onArchive={async () => {}}
+        onDelete={async () => {}}
+      />,
+    );
+
+    expect(screen.getByLabelText("Original source video")).toHaveAttribute(
+      "src",
+      "/api/blobs/video-blob",
+    );
+    expect(
+      screen.getByRole("link", { name: "Open original page" }),
+    ).toHaveAttribute("href", "https://www.instagram.com/reel/RECIPE/");
+  });
+
   it("localizes the current-user attribution in Polish", async () => {
     await i18n.changeLanguage("pl");
     render(

@@ -227,7 +227,28 @@ function EditorSource({ source }: { source: RecipeSource | undefined }) {
       <h2 className="text-sm font-semibold text-foreground">
         {t("recipe:editor.source.title")}
       </h2>
-      {source.url !== null ? (
+      {source.kind === "video" && source.blobId !== null ? (
+        <div className="mt-3 flex flex-col gap-3">
+          <video
+            controls
+            preload="metadata"
+            src={`/api/blobs/${source.blobId}`}
+            aria-label={t("recipe:editor.source.video")}
+            className="max-h-80 w-full rounded-xl border bg-card"
+          />
+          {source.url !== null ? (
+            <a
+              href={source.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 text-sm text-primary hover:underline"
+            >
+              <ExternalLink className="size-4" />
+              {t("recipe:editor.source.open")}
+            </a>
+          ) : null}
+        </div>
+      ) : source.url !== null ? (
         <a
           href={source.url}
           target="_blank"

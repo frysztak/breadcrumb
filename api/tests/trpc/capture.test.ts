@@ -133,6 +133,25 @@ describe("capture.fromUrl", () => {
     expect(await enqueuedForJob(db, "imports.structure", importJobId)).toBe(0);
   });
 
+  it("routes an Instagram media URL to the video pipeline", async () => {
+    const { importJobId } = await caller.capture.fromUrl({
+      url: "https://www.instagram.com/chef/reels/ABC_123/?igsh=share",
+    });
+
+    expect(await readJob(importJobId)).toMatchObject({
+      createdByUserId: user.id,
+      inputKind: "video",
+      inputRef: "https://www.instagram.com/chef/reels/ABC_123/?igsh=share",
+      status: "queued",
+      step: "video_fetch",
+      attempts: 0,
+    });
+    expect(await enqueuedForJob(db, "imports.video_fetch", importJobId)).toBe(
+      1,
+    );
+    expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(0);
+  });
+
   it("carries an explicit translate=false on the job row", async () => {
     const { importJobId } = await caller.capture.fromUrl({
       url: "https://example.com/recipes/no-translate",
@@ -206,6 +225,28 @@ describe("capture.fromUrl ingest-time dedupe (2dn.18)", () => {
       kind: "import_duplicate",
       payload: { jobId: result.importJobId, recipeId: existing.id },
     });
+  });
+
+  it("dedupes equivalent Instagram URL variants before downloading", async () => {
+    const existing = await libraryCopy(
+      user.id,
+      "https://www.instagram.com/reel/ABC_123/",
+    );
+
+    const result = await caller.capture.fromUrl({
+      url: "https://instagram.com/chef/reels/ABC_123/?igsh=tracking",
+    });
+
+    expect(result.duplicateRecipeId).toBe(existing.id);
+    expect(await readJob(result.importJobId)).toMatchObject({
+      inputKind: "video",
+      status: "duplicate",
+      step: null,
+      recipeId: existing.id,
+    });
+    expect(
+      await enqueuedForJob(db, "imports.video_fetch", result.importJobId),
+    ).toBe(0);
   });
 
   it("a first-time URL still enqueues the fetch task and reports no duplicate", async () => {

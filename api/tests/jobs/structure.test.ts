@@ -355,6 +355,65 @@ describe("imports.structure", () => {
     ]);
   });
 
+  it("combines labelled Instagram caption and transcript with the video prompt", async () => {
+    const { row: importJob } = await job({
+      inputKind: "video",
+      inputRef: "https://www.instagram.com/reel/RECIPE/",
+    });
+    await source(importJob.id, {
+      kind: "video",
+      structuredData: {
+        platform: "instagram",
+        id: "RECIPE",
+        caption: "Ingredients: 200 g flour, 120 ml water, 1 tsp salt.",
+        hasAudio: true,
+      },
+      readerText:
+        "Instagram caption:\nIngredients: 200 g flour, 120 ml water, 1 tsp salt.\n\nSpoken audio transcript:\nMix everything and cook in a dry pan.",
+    });
+    const recording = new RecordingClient(
+      new ReplayClient([
+        chat(
+          JSON.stringify({
+            title: "Quick flatbread",
+            language: "en",
+            servings: null,
+            notes: null,
+            ingredients: [
+              { rawText: "200 g flour", section: null },
+              { rawText: "120 ml water", section: null },
+              { rawText: "1 tsp salt", section: null },
+            ],
+            steps: [
+              { text: "Mix everything and cook in a dry pan.", section: null },
+            ],
+          }),
+        ),
+      ]),
+    );
+
+    await structureImport(importJob.id, { provider: recording });
+
+    const first = recording.entries[0];
+    expect(first?.kind).toBe("chat");
+    if (first?.kind !== "chat") throw new Error("expected a chat request");
+    expect(first.request.messages[0]?.content).toContain(
+      "Instagram caption and a spoken-audio transcript",
+    );
+    expect(first.request.messages[0]?.content).toContain(
+      "do not invent or visually infer",
+    );
+    expect(first.request.messages[1]?.content).toContain(
+      "Social-video source text",
+    );
+    expect(first.request.messages[1]?.content).toContain(
+      "Spoken audio transcript:",
+    );
+    expect(first.request.messages[1]?.content).not.toContain(
+      "Structured recipe data",
+    );
+  });
+
   it("handles prose-only pasted recipes by splitting inline ingredients", async () => {
     const { row: importJob } = await job({
       inputKind: "text",

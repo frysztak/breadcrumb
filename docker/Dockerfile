@@ -1,11 +1,34 @@
 # syntax=docker/dockerfile:1
 
+# Multi-arch static FFmpeg/ffprobe binaries. The manifest digest pins both the
+# amd64 and arm64 variants while BuildKit selects the target architecture.
+FROM mwader/static-ffmpeg:9.0.1@sha256:54e55b0cb8f672870fc38ceb2e6c411855cb3b39c505f5f3b2505ee01ed5f2b7 AS static_ffmpeg
+
 # --- build ------------------------------------------------------------------
 # Bundle each entrypoint into a self-contained executable with `bun build
 # --compile` (bun's single-executable mode). The binaries embed the Bun
 # runtime, so the runtime stage needs no node_modules and no build step.
 FROM oven/bun:1.3.14 AS build
 WORKDIR /app
+
+# Instagram video extraction changes frequently, so ship a known yt-dlp
+# standalone release rather than Debian's often-stale package or
+# ytdlp-nodejs's unpinned postinstall downloader. Checksums are from the
+# release's SHA2-256SUMS file.
+ARG TARGETARCH=amd64
+ARG YT_DLP_VERSION=2026.08.19
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/* \
+  && mkdir -p /out \
+  && case "$TARGETARCH" in \
+       amd64) asset=yt-dlp_linux; checksum=58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a ;; \
+       arm64) asset=yt-dlp_linux_aarch64; checksum=b16e4dab368a816cd05d477d698a605a6ae87ccee1c8ffd38fa21d7254141fcc ;; \
+       *) echo "unsupported yt-dlp architecture: $TARGETARCH" >&2; exit 1 ;; \
+     esac \
+  && curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/${asset}" -o /out/yt-dlp \
+  && echo "${checksum}  /out/yt-dlp" | sha256sum -c - \
+  && chmod 0755 /out/yt-dlp
 
 # Workspace manifests: bun install fails if a declared workspace dir is
 # missing, so ship the web/extension stubs even though only api/ is built.
@@ -29,8 +52,17 @@ RUN NODE_ENV=production bun build --compile ./api/src/main.ts --outfile /out/bre
 # 13 / glibc 2.41) — plain debian:trixie-slim, no bun, no node_modules.
 FROM debian:trixie-slim
 ENV NODE_ENV=production
-RUN useradd --create-home app
+# ffmpeg/ffprobe extract a bounded transcription MP3 and inspect duration.
+# Copy only the static binaries from mwader/static-ffmpeg; the source image is
+# GPL-enabled, so retain its license information in the project documentation.
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  && useradd --create-home app
+COPY --from=static_ffmpeg /ffmpeg /usr/local/bin/ffmpeg
+COPY --from=static_ffmpeg /ffprobe /usr/local/bin/ffprobe
 COPY --from=build /out/breadcrumb-api /usr/local/bin/breadcrumb-api
+COPY --from=build /out/yt-dlp /usr/local/bin/yt-dlp
 # SQL migrations for boot-time migration: the compiled binary has no
 # module-relative path, so main.ts reads them via MIGRATIONS_DIR.
 COPY --from=build /app/api/src/db/migrations /usr/local/share/breadcrumb/migrations

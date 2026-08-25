@@ -709,6 +709,43 @@ function SourceAttribution({
       </p>
     );
   }
+  if (source.kind === "video" && source.blobId !== null) {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">
+          {t("recipe:detail.fromVideo")}
+        </p>
+        <video
+          controls
+          preload="metadata"
+          src={`/api/blobs/${source.blobId}`}
+          aria-label={t("recipe:detail.sourceVideo")}
+          className="max-h-96 w-full rounded-xl border bg-card"
+        />
+        {source.url !== null ? (
+          <a
+            href={source.url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex w-fit items-center gap-2 text-sm text-primary hover:underline"
+          >
+            <ExternalLink className="size-4" />
+            {t("recipe:detail.openSource")}
+          </a>
+        ) : null}
+        {source.readerText ? (
+          <details className="rounded-xl border bg-card p-3 text-sm">
+            <summary className="cursor-pointer font-medium text-foreground">
+              {t("recipe:detail.readerText")}
+            </summary>
+            <p className="mt-3 whitespace-pre-wrap leading-6 text-muted-foreground">
+              {source.readerText}
+            </p>
+          </details>
+        ) : null}
+      </div>
+    );
+  }
   if (source.url !== null) {
     return (
       <div className="flex flex-col gap-3">

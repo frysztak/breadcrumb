@@ -421,6 +421,7 @@ ingest → fetch/extract → structure → translate (optional) → parse ingred
 | **ingest** | Store input; images/videos hashed and written to blob store; create `import_jobs` row; return immediately (§3, decided) |
 | **fetch (web)** | **Structured data first.** Parse `<script type="application/ld+json">` and microdata for `schema.org/Recipe`; store raw in `sources.structured_data`. Well-formed → deterministic map, zero LLM calls. Ragged (ingredients as objects, `HowToStep` arrays, odd `recipeYield`, ISO-8601 durations) → hand the JSON-LD blob to the LLM, which is far smaller than reader text. No structured data → `@mozilla/readability` over `linkedom` for reader text → LLM. Reader text saved as the source (§3) |
 | **fetch (image)** | **Skip OCR: send the image to a vision model directly.** For a photographed handwritten card a VLM outperforms OCR→LLM by a wide margin, and it is one step instead of two. **No OCR fallback ships.** Previous draft kept `pytesseract` for instances with no vision model; that only existed because it was free in Python, and a bad transcription silently poisons the crux layer (T1.4). Image import now requires a configured vision model and says so plainly when one is absent |
+| **fetch + transcribe (Instagram video)** | Recognised Reel/post URLs branch before web fetch. A checksum-pinned `yt-dlp` downloads one bounded, non-live MP4 plus caption/poster; statically linked `ffmpeg`/`ffprobe` binaries are copied from the pinned multi-arch `mwader/static-ffmpeg:9.0.1@sha256:54e55b0cb8f672870fc38ceb2e6c411855cb3b39c505f5f3b2505ee01ed5f2b7` image to merge, probe and store a compact audio derivative. A separate retryable task calls an OpenAI-compatible `/v1/audio/transcriptions` endpoint, labels caption and transcript separately, then rejoins `structure`. The original MP4 is the `video` source. Optional Netscape cookies are copied from a read-only operator secret per job because yt-dlp rewrites cookie jars. |
 | **structure** | LLM with a strict JSON Schema from `z.toJSONSchema(RecipeDraft)` — response includes ISO 639-1 `language` (LLM language ID is free and accurate at recipe length), stored on the recipe; validation failure → one repair retry → step fails with a readable reason. Skipped entirely when the deterministic JSON-LD map succeeded |
 | **translate (optional)** | Only when the capture's translate toggle is on (§3, default on). LLM translates title, steps, notes, and the now-structured ingredient line raw text into the instance primary language. Downstream steps (parse, match, tags) run over the translated text. Original prose is not retained. Sets `recipes.language` to the target language |
 | **parse ingredients** | LLM returns structured lines for all languages — one path, not two. Deterministic layer is *validation*: units checked and converted against the closed `units` table (the picker is a closed set, `UI_DESIGN.md` §5.1; culinary units like `szklanka` are config rows, not code). Quantities must parse as numbers or ranges; anything else falls back to `quantity_raw` with NULL numerics. Unquantified lines ("to taste") persist with `quantity_min/max = NULL` and are excluded from nutrition (§4 open item) |
@@ -460,6 +461,9 @@ BREADCRUMB_LLM_BASE_URL / API_KEY
 MODEL_EXTRACTION=…        # mid-tier, structured output, the quality-critical one
 MODEL_VISION=…            # image → recipe; absent disables image import
 MODEL_CHEAP=…             # tag suggestion, food keys + display names, classification
+TRANSCRIPTION_BASE_URL=…  # optional; defaults to LLM_BASE_URL; OpenAI audio API
+TRANSCRIPTION_API_KEY=…   # optional; defaults to main key on the same endpoint
+MODEL_TRANSCRIPTION=…     # speech-to-text; absent makes social-video import unavailable
 EMBEDDING_BASE_URL=…      # optional; defaults to LLM_BASE_URL
 EMBEDDING_MODEL=…         # absent disables embeddings entirely (T7.2)
 ```
@@ -504,7 +508,7 @@ operation.
 
 1. **No database access.** Stateless. It receives inputs and returns outputs.
 2. **It implements the same interface as the thing it replaces** — OpenAI-
-   compatible `/v1/embeddings`, later `/v1/audio/transcriptions`. Anything it
+   compatible `/v1/embeddings` and `/v1/audio/transcriptions`. Anything it
    exposes that a hosted provider cannot also serve makes it mandatory by
    stealth.
 3. **It owns no pipeline step.** Orchestration, retries, job state, and every
@@ -832,8 +836,9 @@ piece/package weights; nutrition computation + coverage; nutrition facets;
 serving scaling; shopping list with package snapping.
 
 **Later.** Planner (deterministic macro arithmetic in TS, LLM proposes
-candidates only — never does the maths); video import via sidecar
-`faster-whisper` or a provider transcription endpoint.
+candidates only — never does the maths); optional local `faster-whisper`
+sidecar for the transcription endpoint; video-frame vision for quantities or
+instructions shown on screen but never spoken.
 
 ---
 

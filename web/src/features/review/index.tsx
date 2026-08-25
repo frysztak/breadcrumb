@@ -656,6 +656,21 @@ function SourceDocument({
 }) {
   const { t } = useTranslation();
   const [zoom, setZoom] = React.useState(1);
+  if (
+    source?.kind === "video" &&
+    source.blobId !== null &&
+    source.blobId !== undefined
+  ) {
+    return (
+      <video
+        controls
+        preload="metadata"
+        src={`/api/blobs/${source.blobId}`}
+        aria-label={t("review:source.video")}
+        className="max-h-[70dvh] w-full rounded-xl border bg-card"
+      />
+    );
+  }
   if (source?.blobId !== null && source?.blobId !== undefined) {
     return (
       <div className="flex flex-col gap-3">

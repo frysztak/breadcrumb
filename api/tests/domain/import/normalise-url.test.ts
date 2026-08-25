@@ -19,6 +19,17 @@ describe("normaliseUrl", () => {
     ).toBe("https://example.com/a?servings=4");
   });
 
+  it("canonicalises equivalent Instagram media links", () => {
+    expect(
+      normaliseUrl(
+        "https://www.instagram.com/a_chef/reels/ABC_123/?igsh=share-token",
+      ),
+    ).toBe("https://www.instagram.com/reel/ABC_123/");
+    expect(normaliseUrl("https://instagram.com/reel/ABC_123/")).toBe(
+      "https://www.instagram.com/reel/ABC_123/",
+    );
+  });
+
   it("keeps path case, protocol, port, and root slash significant", () => {
     expect(normaliseUrl("https://example.com/Recipe")).toBe(
       "https://example.com/Recipe",

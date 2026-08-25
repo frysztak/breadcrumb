@@ -102,7 +102,9 @@
     "openSource": "Open original page",
     "readerText": "Reader text",
     "fromPhoto": "From a photo",
+    "fromVideo": "From an Instagram video",
     "sourcePhoto": "Original source photo",
+    "sourceVideo": "Original source video",
     "keepAwake": "Keep screen awake",
     "deleteDialog": {
       "title": "Delete this recipe?",
@@ -133,6 +135,7 @@
       "title": "Original source",
       "open": "Open original page",
       "photo": "Original source photo",
+      "video": "Original source video",
       "none": "No source is available for this recipe."
     },
     "images": {

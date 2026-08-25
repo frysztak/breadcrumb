@@ -4,7 +4,7 @@
   "lanes": {
     "url": {
       "title": "Wklej adres URL",
-      "hint": "Serwisy z przepisami, blogi, JSON-LD",
+      "hint": "Serwisy z przepisami, blogi, rolki na Instagramie",
       "placeholder": "https://…",
       "queue": "Kolejkuj import",
       "queueing": "Kolejkuję…",

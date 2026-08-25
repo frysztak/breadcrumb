@@ -1,5 +1,14 @@
+import { instagramMediaUrl } from "./instagram.js";
+
 /** Tracking keys that do not identify a source recipe. Lowercase before use. */
-const TRACKING_PARAMS = new Set(["fbclid", "gclid", "ref", "mc_cid"]);
+const TRACKING_PARAMS = new Set([
+  "fbclid",
+  "gclid",
+  "ref",
+  "mc_cid",
+  "igsh",
+  "igshid",
+]);
 
 /**
  * Stable URL key for source-only import dedupe:
@@ -12,6 +21,12 @@ const TRACKING_PARAMS = new Set(["fbclid", "gclid", "ref", "mc_cid"]);
  * they can select different resources on a valid web origin.
  */
 export function normaliseUrl(raw: string): string | null {
+  // Instagram permits the same media URL with a username prefix, singular or
+  // plural `reel(s)`, and share-tracking query values. Canonicalise that shape
+  // before the generic URL rules so ingest-time dedupe catches all variants.
+  const instagram = instagramMediaUrl(raw);
+  if (instagram !== null) return instagram.canonicalUrl;
+
   let url: URL;
   try {
     url = new URL(raw);

@@ -42,6 +42,10 @@ import { publish } from "../../notifications/bus.js";
 export const PIPELINE_STEPS = [
   "ingest",
   "fetch",
+  // Social-video branch: yt-dlp persists the original + audio derivative,
+  // then speech-to-text merges with the caption before rejoining structure.
+  "video_fetch",
+  "transcribe",
   "structure",
   // Image-only alternative to fetch+structure (breadcrumb-2dn.9): a vision
   // model transcribes the photo(s) in ONE call and persists the draft the

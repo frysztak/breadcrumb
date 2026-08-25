@@ -1,8 +1,8 @@
 # Breadcrumb
 
 Recipe capture and cooking, for a small group of people sharing one kitchen
-instance. Capture from a URL, photos or pasted text; the import pipeline
-transcribes, structures and reviews it into the shared library.
+instance. Capture from a URL, Instagram video, photos or pasted text; the
+import pipeline transcribes, structures and reviews it into the shared library.
 
 Design and technical decisions live in [`specs/`](specs/):
 
@@ -55,6 +55,62 @@ launch without a connection renders the shell and shows an offline notice.
 Registration is prompt-mode: a new deploy shows an update toast ("New
 version available") and reloads when you click — it never silently swaps the
 app mid-cook.
+
+## Instagram video import
+
+Instagram Reel/post URLs use `yt-dlp` to retain the original MP4 and poster,
+`ffmpeg` to extract bounded audio, and an OpenAI-compatible speech-to-text
+endpoint. The caption and transcript are labelled separately and then join the
+normal recipe pipeline at its structure step.
+
+Configure:
+
+```dotenv
+TRANSCRIPTION_BASE_URL=https://api.openai.com/v1 # defaults to BREADCRUMB_LLM_BASE_URL
+TRANSCRIPTION_API_KEY=...                        # defaults to the main LLM key on the same endpoint
+MODEL_TRANSCRIPTION=whisper-1
+# Optional for login-gated/rate-limited posts:
+INSTAGRAM_COOKIES_FILE=/run/secrets/instagram-cookies.txt
+```
+
+Public posts are attempted without authentication when no cookie file is set.
+For authenticated access, use a **dedicated browser profile containing only a
+dedicated Instagram account**, export a Netscape-format jar on that machine,
+then mount it read-only. `--cookies-from-browser` may export every cookie in the
+selected profile, not only Instagram's; do not point it at your everyday
+profile.
+
+```bash
+yt-dlp --cookies-from-browser 'chrome:PROFILE' \
+  --cookies instagram-cookies.txt \
+  --skip-download 'https://www.instagram.com/reel/SHORTCODE/'
+chmod 600 instagram-cookies.txt
+```
+
+```yaml
+services:
+  api:
+    environment:
+      INSTAGRAM_COOKIES_FILE: /run/secrets/instagram-cookies.txt
+    volumes:
+      - ./secrets/instagram-cookies.txt:/run/secrets/instagram-cookies.txt:ro
+```
+
+Treat that file like a password and replace it when Instagram invalidates the
+session. The worker copies it per job because `yt-dlp --cookies` rewrites its
+cookie jar; the mounted secret itself remains read-only. The Docker image ships
+a checksum-pinned `yt-dlp` plus
+`mwader/static-ffmpeg:9.0.1@sha256:54e55b0cb8f672870fc38ceb2e6c411855cb3b39c505f5f3b2505ee01ed5f2b7`,
+pinned by its multi-arch manifest digest; local development needs `yt-dlp`,
+`ffmpeg`, and
+`ffprobe` on `PATH` (or `YT_DLP_PATH`, `FFMPEG_PATH`, and `FFPROBE_PATH`). The
+static-ffmpeg build enables GPL codecs; redistribution must follow FFmpeg's
+[licensing terms](https://ffmpeg.org/legal.html) and the upstream
+[static-ffmpeg license/build documentation](https://github.com/wader/static-ffmpeg).
+
+Audio transcription alone cannot recover text or quantities shown only on
+screen. Such omissions stay visible for correction on the review screen rather
+than being invented by the recipe model.
 
 ## Development
 

@@ -13,6 +13,7 @@
     "readerText": "Reader text",
     "structuredData": "Structured source",
     "photo": "Source photo",
+    "video": "Original source video",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "unavailable": "No source content is available for this import."

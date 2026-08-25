@@ -5,6 +5,8 @@ import "./noop.js";
 import "./thumbnail.js";
 import "./food-canonicalise.js";
 import "./fetch.js";
+import "./video-fetch.js";
+import "./transcribe.js";
 import "./structure.js";
 import "./vision-extract.js";
 import "./translate.js";

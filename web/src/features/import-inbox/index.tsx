@@ -652,6 +652,8 @@ function stepLabel(
   const keys: Record<string, string> = {
     ingest: "inbox:step.ingest",
     fetch: "inbox:step.fetch",
+    video_fetch: "inbox:step.videoFetch",
+    transcribe: "inbox:step.transcribe",
     structure: "inbox:step.structure",
     vision_extract: "inbox:step.visionExtract",
     translate: "inbox:step.translate",
@@ -674,7 +676,11 @@ export function sourceLabel(
   job: Pick<InboxJob, "inputKind" | "inputRef">,
   t: (key: string) => string,
 ): string {
-  if (job.inputKind === "url" && job.inputRef !== null) {
+  if (
+    (job.inputKind === "url" || job.inputKind === "video") &&
+    job.inputRef !== null &&
+    /^https?:\/\//i.test(job.inputRef)
+  ) {
     try {
       const url = new URL(job.inputRef);
       const path = url.pathname === "/" ? "" : url.pathname.replace(/\/$/, "");

@@ -64,6 +64,10 @@ export async function loadImportJob(jobId: string) {
 const NEXT_STEP: Record<PipelineStep, PipelineStep | null> = {
   ingest: "fetch",
   fetch: "structure",
+  // Never consulted: the real social-video tasks branch explicitly and rejoin
+  // at structure. Entries keep the PipelineStep Record exhaustive.
+  video_fetch: "transcribe",
+  transcribe: "structure",
   structure: "translate",
   // Never consulted: the REAL vision step (vision-extract.ts) chains itself
   // to translate/parse_ingredients exactly like structure does. The entry
@@ -82,6 +86,8 @@ for (const step of PIPELINE_STEPS) {
   // unfinished pipeline stages in this foundation stub loop.
   if (
     step === "fetch" ||
+    step === "video_fetch" ||
+    step === "transcribe" ||
     step === "structure" ||
     step === "vision_extract" ||
     step === "translate" ||

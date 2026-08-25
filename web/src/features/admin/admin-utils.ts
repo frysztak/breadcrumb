@@ -26,6 +26,8 @@ const STATUS_LABEL_KEYS: Record<AdminJobStatus, string> = {
 const STEP_LABEL_KEYS: Record<string, string> = {
   ingest: "admin:jobs.step.ingest",
   fetch: "admin:jobs.step.fetch",
+  video_fetch: "admin:jobs.step.videoFetch",
+  transcribe: "admin:jobs.step.transcribe",
   structure: "admin:jobs.step.structure",
   vision_extract: "admin:jobs.step.visionExtract",
   translate: "admin:jobs.step.translate",

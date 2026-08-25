@@ -715,8 +715,9 @@ Not timeline — dependency order.
 - Source storage (as-is media) + thumbnails.
 - Drafts + import inbox.
 - Default surface: recipe library grid.
-- (Social video import later — highest complexity: STT + caption merge +
-  low-confidence quantities.)
+- Social video import MVP: Instagram caption + speech-to-text merge, original
+  video retained, and low-confidence/missing quantities surfaced in review.
+  Visual recovery of on-screen-only details remains later.
 
 **Phase 2 — Organisation (the point of the archive):**
 - Keyword search across recipe text; sorting.
@@ -739,7 +740,8 @@ Not timeline — dependency order.
 - Planner Mode A (generate when nothing in library fits).
 - Planner Mode B (constrained daily plans) — deterministic macro maths +
   package snapping + scaling classes + adapt/invent + temporary recipes.
-- Social video import with visual quantity recovery.
+- Social-video visual quantity/on-screen-text recovery (caption + audio MVP
+  ships earlier).
 - Hard-vs-soft target semantics; per-user unit preferences.
 
 ---

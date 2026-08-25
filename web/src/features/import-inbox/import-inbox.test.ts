@@ -41,6 +41,18 @@ describe("import inbox view helpers", () => {
     ).toBe("example.com");
   });
 
+  it("labels URL-backed video imports with their Instagram path", () => {
+    expect(
+      sourceLabel(
+        job({
+          inputKind: "video",
+          inputRef: "https://www.instagram.com/reel/RECIPE/",
+        }),
+        translate,
+      ),
+    ).toBe("www.instagram.com/reel/RECIPE");
+  });
+
   it("uses translated source labels for non-URL imports", () => {
     expect(
       sourceLabel(job({ inputKind: "text", inputRef: null }), translate),

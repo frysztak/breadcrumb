@@ -168,6 +168,39 @@ beforeEach(async () => {
 });
 
 describe("review source provenance", () => {
+  it("renders a stored video as playable provenance", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReviewEditor
+          initialRecipe={recipe({
+            sources: [
+              {
+                kind: "video",
+                blobId: "00000000-0000-0000-0000-000000000099",
+                readerText:
+                  "Instagram caption:\n2 eggs\n\nSpoken audio transcript:\nWhisk.",
+                structuredData: null,
+                mappedData: null,
+              },
+            ],
+          })}
+          units={[]}
+          disableNavigationGuard
+          onDiscard={async () => {}}
+          onSave={async () => ({ recipe: recipe(), stale: false })}
+        />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Peek at source" }));
+
+    expect(
+      await screen.findByLabelText("Original source video"),
+    ).toHaveAttribute("src", "/api/blobs/00000000-0000-0000-0000-000000000099");
+    expect(screen.queryByAltText("Source photo")).not.toBeInTheDocument();
+  });
+
   it("falls back to the import job reader text when no source row exists", async () => {
     const user = userEvent.setup();
     render(

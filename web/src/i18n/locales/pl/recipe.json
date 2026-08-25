@@ -102,7 +102,9 @@
     "openSource": "Otwórz oryginalną stronę",
     "readerText": "Tekst czytnika",
     "fromPhoto": "Ze zdjęcia",
+    "fromVideo": "Z wideo na Instagramie",
     "sourcePhoto": "Oryginalne zdjęcie źródłowe",
+    "sourceVideo": "Oryginalne wideo źródłowe",
     "keepAwake": "Nie wygaszaj ekranu",
     "deleteDialog": {
       "title": "Usunąć ten przepis?",
@@ -133,6 +135,7 @@
       "title": "Oryginalne źródło",
       "open": "Otwórz oryginalną stronę",
       "photo": "Oryginalne zdjęcie źródłowe",
+      "video": "Oryginalne wideo źródłowe",
       "none": "Dla tego przepisu nie ma dostępnego źródła."
     },
     "images": {

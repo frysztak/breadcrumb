@@ -198,6 +198,33 @@ export function SettingsPage() {
               <div className="flex flex-col gap-0.5 py-1">
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-muted-foreground">
+                    {t("settings:transcription")}
+                  </span>
+                  <span
+                    className={
+                      capabilities?.hasTranscription
+                        ? "font-medium text-emerald-500"
+                        : "font-medium text-muted-foreground"
+                    }
+                  >
+                    {capabilities === undefined
+                      ? "…"
+                      : capabilities.hasTranscription
+                        ? t("settings:enabled")
+                        : t("settings:disabled")}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    capabilities?.hasTranscription
+                      ? "settings:transcriptionEnabledHint"
+                      : "settings:transcriptionDisabledHint",
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-col gap-0.5 py-1">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-muted-foreground">
                     {t("settings:embeddings")}
                   </span>
                   <span
