@@ -24,7 +24,7 @@
  */
 
 import { and, asc, eq, like } from "drizzle-orm";
-import sharp from "sharp";
+import sharp from "../../sharp.js";
 import { z } from "zod";
 
 import { visionSystemPrompt, visionUserText } from "../../ai/prompts/vision.js";

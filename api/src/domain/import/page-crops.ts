@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import sharp from "../../sharp.js";
 
 /** A VLM photo box in prepared-image coordinates, normalised to 0..1. */
 export interface PhotoRegion {

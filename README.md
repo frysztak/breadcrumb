@@ -107,6 +107,10 @@ pinned by its multi-arch manifest digest; local development needs `yt-dlp`,
 static-ffmpeg build enables GPL codecs; redistribution must follow FFmpeg's
 [licensing terms](https://ffmpeg.org/legal.html) and the upstream
 [static-ffmpeg license/build documentation](https://github.com/wader/static-ffmpeg).
+The compiled API image also embeds Sharp's architecture-specific native addon
+and libvips library, then extracts them to a private temporary directory at
+startup because Bun's single-file build does not resolve Sharp's dynamic
+optional assets automatically ([sharp#4283](https://github.com/lovell/sharp/issues/4283)).
 
 Audio transcription alone cannot recover text or quantities shown only on
 screen. Such omissions stay visible for correction on the review screen rather

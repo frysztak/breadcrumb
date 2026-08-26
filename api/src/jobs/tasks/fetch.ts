@@ -33,7 +33,7 @@
 
 import { parseHTML } from "linkedom";
 import { createHash } from "node:crypto";
-import sharp from "sharp";
+import sharp from "../../sharp.js";
 import { eq } from "drizzle-orm";
 
 import { db } from "../../db/client.js";

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import sharp from "sharp";
+import sharp from "../../sharp.js";
 import { z } from "zod";
 
 import { db, type Db } from "../../db/client.js";
