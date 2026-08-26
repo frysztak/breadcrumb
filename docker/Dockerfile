@@ -31,14 +31,21 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get update \
   && chmod 0755 /out/yt-dlp
 
 # Workspace manifests: bun install fails if a declared workspace dir is
-# missing, so ship the web/extension stubs even though only api/ is built.
-COPY package.json bun.lock ./
+# missing. The web source is copied below for the production build; extension
+# remains manifest-only because it is not part of this image.
+COPY package.json bun.lock tsconfig.base.json ./
 COPY api/package.json ./api/
 COPY web/package.json ./web/
 COPY extension/package.json ./extension/
 RUN bun install --frozen-lockfile
 
 COPY api/ ./api/
+# Build the Vite frontend so the production API can serve the complete app
+# from one origin instead of falling back to API-only mode. Invoke Vite
+# directly because the package build script also runs tsc; this image needs
+# the deployable static artifact here.
+COPY web/ ./web/
+RUN cd web && bun run vite build
 COPY scripts/prepare-sharp-standalone.mjs ./scripts/prepare-sharp-standalone.mjs
 # HEIC is a common iPhone capture format, but sharp's bundled libvips has no
 # HEVC decoder. Verify that limitation against a real fixture: upload.ts
@@ -58,6 +65,8 @@ RUN NODE_ENV=production bun build --compile ./api/src/main.ts --outfile /out/bre
 # 13 / glibc 2.41) — plain debian:trixie-slim, no bun, no node_modules.
 FROM debian:trixie-slim
 ENV NODE_ENV=production
+# main.ts serves the copied Vite build from this absolute path in production.
+ENV WEB_DIST=/usr/local/share/breadcrumb/web
 # ffmpeg/ffprobe extract a bounded transcription MP3 and inspect duration.
 # Copy only the static binaries from mwader/static-ffmpeg; the source image is
 # GPL-enabled, so retain its license information in the project documentation.
@@ -69,6 +78,7 @@ COPY --from=static_ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=static_ffmpeg /ffprobe /usr/local/bin/ffprobe
 COPY --from=build /out/breadcrumb-api /usr/local/bin/breadcrumb-api
 COPY --from=build /out/yt-dlp /usr/local/bin/yt-dlp
+COPY --from=build /app/web/dist /usr/local/share/breadcrumb/web
 # SQL migrations for boot-time migration: the compiled binary has no
 # module-relative path, so main.ts reads them via MIGRATIONS_DIR.
 COPY --from=build /app/api/src/db/migrations /usr/local/share/breadcrumb/migrations
