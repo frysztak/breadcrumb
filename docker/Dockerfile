@@ -8,7 +8,7 @@ FROM mwader/static-ffmpeg:9.0.1@sha256:54e55b0cb8f672870fc38ceb2e6c411855cb3b39c
 # Bundle each entrypoint into a self-contained executable with `bun build
 # --compile` (bun's single-executable mode). The binaries embed the Bun
 # runtime, so the runtime stage needs no node_modules and no build step.
-FROM oven/bun:1.3.14 AS build
+FROM oven/bun:1.4.0 AS build
 WORKDIR /app
 
 # Instagram video extraction changes frequently, so ship a known yt-dlp
@@ -57,11 +57,11 @@ RUN cd api && bun -e "import { access } from 'node:fs/promises'; import sharp fr
 # compiling; see https://github.com/lovell/sharp/issues/4283 for why the
 # normal compile misses them.
 RUN NODE_ENV=production bun scripts/prepare-sharp-standalone.mjs
-RUN NODE_ENV=production bun build --compile ./api/src/main.ts --outfile /out/breadcrumb-api
+RUN NODE_ENV=production bun build --compile --minify --sourcemap --bytecode --format=esm ./api/src/main.ts --outfile /out/breadcrumb-api
 
 # --- runtime ----------------------------------------------------------------
 # `bun build --compile` embeds the Bun runtime in the binaries, so the runtime
-# image only needs a glibc matching the build stage (oven/bun:1.3.14 is Debian
+# image only needs a glibc matching the build stage (oven/bun:1.4.0 is Debian
 # 13 / glibc 2.41) — plain debian:trixie-slim, no bun, no node_modules.
 FROM debian:trixie-slim
 ENV NODE_ENV=production
