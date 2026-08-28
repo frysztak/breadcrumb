@@ -1,8 +1,6 @@
 import { createReadStream } from "node:fs";
 
 import { asc, eq } from "drizzle-orm";
-import { fileTypeFromFile } from "file-type";
-
 import { db } from "../../db/client.js";
 import {
   blobDerivatives,
@@ -19,6 +17,7 @@ import {
 } from "../../domain/import/instagram-video.js";
 import { videoReaderText } from "../../domain/import/video-text.js";
 import { chain } from "../../domain/jobs/state.js";
+import { fileTypeFromPath } from "../../file-type.js";
 import { logger } from "../../logger.js";
 import type { BlobStore } from "../../storage/blob-store.js";
 import { blobStore as defaultBlobStore } from "../../storage/index.js";
@@ -94,7 +93,7 @@ async function persistDownloadedVideo(
   let thumbnail: Awaited<ReturnType<BlobStore["put"]>> | null = null;
   if (download.thumbnailPath !== null) {
     try {
-      const detected = await fileTypeFromFile(download.thumbnailPath);
+      const detected = await fileTypeFromPath(download.thumbnailPath);
       if (detected?.mime.startsWith("image/")) {
         thumbnail = await store.put(
           createReadStream(download.thumbnailPath),

@@ -13,11 +13,11 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { fileTypeFromFile } from "file-type";
 import { z } from "zod";
 import { YtDlp, type ArgsOptions } from "ytdlp-nodejs";
 
 import { config } from "../../config.js";
+import { fileTypeFromPath } from "../../file-type.js";
 import {
   IMPORT_ERROR_KEYS,
   PermanentError,
@@ -256,7 +256,7 @@ async function readInfoFile(
 async function validateVideoFile(videoPath: string): Promise<void> {
   const [metadata, detected] = await Promise.all([
     stat(videoPath),
-    fileTypeFromFile(videoPath),
+    fileTypeFromPath(videoPath),
   ]);
   if (metadata.size > MAX_INSTAGRAM_VIDEO_BYTES) {
     throw new PermanentError(
@@ -281,7 +281,7 @@ async function findThumbnail(
   for (const filename of files) {
     if (!/^source\.(?:jpe?g|png|webp)$/i.test(filename)) continue;
     const candidate = path.join(workDir, filename);
-    const detected = await fileTypeFromFile(candidate);
+    const detected = await fileTypeFromPath(candidate);
     if (detected?.mime.startsWith("image/")) return candidate;
   }
   return null;
