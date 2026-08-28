@@ -16,6 +16,7 @@ export const trpcClient = createTRPCClient<AppRouter>({
       true: httpSubscriptionLink({ url: "/trpc" }),
       false: httpBatchLink({
         url: "/trpc",
+        maxItems: 4,
         fetch: (url, opts) => fetch(url, { ...opts, credentials: "include" }),
       }),
     }),
