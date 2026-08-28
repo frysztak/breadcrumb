@@ -24,8 +24,9 @@ import {
 
 import { config, configForLog } from "./config.js";
 import { createContext } from "./context.js";
+import { db, pool } from "./db/client.js";
 import { runMigrations } from "./db/migrate.js";
-import { pool } from "./db/client.js";
+import { seedUnits } from "./db/seed/units.js";
 import { taskList } from "./jobs/index.js";
 import { releaseStaleJobLocks } from "./jobs/stale-locks.js";
 import { blobRoutes } from "./http/blobs.js";
@@ -81,6 +82,9 @@ function rootCauseDetails(error: unknown): Record<string, unknown> | undefined {
 }
 
 await runMigrations();
+// Reference data is required before imports can persist validated units. The
+// upsert is idempotent, so every API boot repairs a fresh or older database.
+await seedUnits(db);
 
 // Recover locks orphaned by a previous API process that died mid-task
 // (breadcrumb-6x0): graphile-worker only releases on graceful shutdown.
