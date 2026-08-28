@@ -290,9 +290,9 @@ export const foodsRouter = t.router({
 
   /** Create a food from the picker. Manual UI actions pass forceCreate=true:
    * the explicit user decision bypasses fuzzy deduplication and the async
-   * canonicalise/merge job. The default remains the older deduping path for
-   * non-manual callers until those callers migrate. language defaults to the
-   * caller's ui_language. */
+   * canonicalise/merge job. An exact same-language duplicate is returned as
+   * an existing food instead of being reported as an error. language defaults
+   * to the caller's ui_language. */
   create: protectedProcedure
     .input(
       z.object({
@@ -313,7 +313,6 @@ export const foodsRouter = t.router({
       if (input.forceCreate) {
         return createProvisional(ctx, input.displayName, language, norm, {
           canonicalise: false,
-          rejectDuplicate: true,
         });
       }
 
@@ -611,8 +610,8 @@ export const foodsRouter = t.router({
 
 /** Insert a provisional row + enqueue canonicalisation, in ONE transaction
  * (the job row commits with its work — raz.12). Returns the existing food
- * when a concurrent create won the unique-key race (never mint a duplicate,
- * T8). */
+ * for an exact same-language duplicate, including when a concurrent create
+ * wins the unique-key race (never mint a duplicate, T8). */
 /** The byId payload: one food + its aliases, usage count and data_state. */
 async function foodDetail(
   ctx: { db: { select: Db["select"] } }, // db or a transaction handle — both quack alike
@@ -650,21 +649,16 @@ async function createProvisional(
   displayName: string,
   language: string,
   norm: string,
-  options: { canonicalise?: boolean; rejectDuplicate?: boolean } = {},
+  options: { canonicalise?: boolean } = {},
 ) {
   const canonicalise = options.canonicalise ?? true;
-  if (options.rejectDuplicate) {
-    const [existing] = await ctx.db
-      .select({ id: foods.id })
-      .from(foods)
-      .where(and(eq(foods.canonicalKey, norm), eq(foods.language, language)))
-      .limit(1);
-    if (existing !== undefined) {
-      throw new AppError(
-        "CONFLICT",
-        `a food named "${displayName}" already exists in this language`,
-      );
-    }
+  const [existing] = await ctx.db
+    .select(foodColumns)
+    .from(foods)
+    .where(and(eq(foods.canonicalKey, norm), eq(foods.language, language)))
+    .limit(1);
+  if (existing !== undefined) {
+    return { food: existing, created: false };
   }
   try {
     return await ctx.db.transaction(async (tx) => {
@@ -693,15 +687,8 @@ async function createProvisional(
     });
   } catch (err) {
     if (isUniqueViolation(err)) {
-      if (options.rejectDuplicate) {
-        throw new AppError(
-          "CONFLICT",
-          `a food named "${displayName}" already exists in this language`,
-        );
-      }
-      // Race: another create inserted the same provisional key between our
-      // deterministic check and our insert. Return their row, ours never
-      // existed.
+      // Race: another create inserted the same provisional key after our
+      // pre-check. Return their row; ours never existed.
       const [existing] = await ctx.db
         .select(foodColumns)
         .from(foods)

@@ -154,13 +154,24 @@ describe("foods router contracts", () => {
         and j.key = ${`food_canonicalise:${result.food.id}`}
     `);
     expect(jobs.rows).toEqual([]);
-    await expect(
-      caller.foods.create({
+    const duplicate = await caller.foods.create({
+      displayName: "mąka",
+      language: "pl",
+      forceCreate: true,
+    });
+    expect(duplicate).toMatchObject({
+      created: false,
+      food: {
         displayName: "mąka",
         language: "pl",
-        forceCreate: true,
-      }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+      },
+    });
+    expect(
+      await db
+        .select({ id: schema.foods.id })
+        .from(schema.foods)
+        .where(eq(schema.foods.canonicalKey, "maka")),
+    ).toHaveLength(1);
   });
 
   it("create persists and queues one provisional food with caller defaults", async () => {
