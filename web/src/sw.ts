@@ -20,6 +20,7 @@
  *      update toast and calls updateServiceWorker(), which posts
  *      SKIP_WAITING — answered below.
  */
+import { navigationDenylist } from "./features/pwa/navigation-denylist";
 import {
   cleanupOutdatedCaches,
   createHandlerBoundToURL,
@@ -46,7 +47,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 // banner rather than silent failure").
 registerRoute(
   new NavigationRoute(createHandlerBoundToURL("/index.html"), {
-    denylist: [/^\/api\//, /^\/trpc\//],
+    denylist: navigationDenylist,
   }),
 );
 

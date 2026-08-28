@@ -32,7 +32,8 @@ describe("first-run bootstrap admin", () => {
     expect(admin).toMatchObject({ role: "admin", disabledAt: null });
     const { verifyPassword } =
       await import("../../../src/domain/auth/passwords.js");
-    expect(await verifyPassword(admin.passwordHash, PASSWORD)).toBe(true);
+    expect(admin.passwordHash).not.toBeNull();
+    expect(await verifyPassword(admin.passwordHash!, PASSWORD)).toBe(true);
 
     await db.delete(schema.users).where(eq(schema.users.id, admin.id));
     await db.insert(schema.users).values({

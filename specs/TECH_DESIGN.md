@@ -663,8 +663,11 @@ enumerates everything; expensive to retrofit later, as the product doc says.
 delivered as an `HttpOnly; SameSite=Lax; Secure` cookie — same model as
 pennywise. Argon2id via `@node-rs/argon2` for passwords. **Registration:
 admin-creates-users** (`UI_DESIGN.md` recommendation, adopted — smallest
-surface, matches "one trusted instance"). OIDC a later addition behind the same
-session issuance.
+surface, matches "one trusted instance"). OIDC uses Authorization Code + PKCE
+behind the same session issuance; stable issuer+subject identities are stored
+on the user record, and an existing local-password account is linked only when
+the IdP explicitly verifies its email claim. The first successful OIDC login on
+an empty instance is atomically assigned the admin role.
 
 **Browser extension auth** = a separate problem: extensions cannot rely on
 cookies to an arbitrary self-hosted origin. The extension holds a **user-issued

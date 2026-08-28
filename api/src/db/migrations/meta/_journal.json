@@ -169,6 +169,13 @@
       "when": 1787476455752,
       "tag": "0023_known_wendell_rand",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1787734294617,
+      "tag": "0024_short_zodiak",
+      "breakpoints": true
     }
   ]
 }

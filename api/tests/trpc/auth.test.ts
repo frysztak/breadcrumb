@@ -98,6 +98,26 @@ async function insertUser(email: string, password: string) {
   return user;
 }
 
+async function oidcOnlySession(email: string): Promise<string> {
+  const [user] = await db
+    .insert(schema.users)
+    .values({
+      email,
+      passwordHash: null,
+      displayName: email.split("@")[0],
+      oidcIssuer: "https://auth.example.test",
+      oidcSubject: `subject-${email}`,
+    })
+    .returning();
+  const token = randomBytes(32).toString("base64url");
+  await db.insert(schema.sessions).values({
+    userId: user!.id,
+    tokenHash: sha256Hex(token),
+    expiresAt: new Date(Date.now() + 86_400_000),
+  });
+  return `${COOKIE_NAME}=${token}`;
+}
+
 async function login(email: string, password: string) {
   const response = await trpc("auth.login", { email, password });
   return { response, cookie: sessionCookie(response) };
@@ -256,6 +276,21 @@ describe("auth over HTTP", () => {
       session!,
     );
     expect(errorOf(short).data.code).toBe("BAD_REQUEST");
+  });
+
+  it("explains that OIDC-only accounts cannot change a local password", async () => {
+    const session = await oidcOnlySession("oidc-only@example.com");
+
+    const response = await trpc(
+      "auth.changePassword",
+      { currentPassword: "not-applicable", newPassword: "new-password-123" },
+      session,
+    );
+
+    expect(errorOf(response)).toMatchObject({
+      message: "password changes are unavailable for OIDC-only accounts",
+      data: { code: "FORBIDDEN", appCode: "FORBIDDEN" },
+    });
   });
 
   it("persists a supported UI language and rejects unsupported catalogues", async () => {

@@ -56,6 +56,71 @@ Registration is prompt-mode: a new deploy shows an update toast ("New
 version available") and reloads when you click — it never silently swaps the
 app mid-cook.
 
+## OIDC setup
+
+Breadcrumb can sign users in through any OpenID Connect provider. Set all four
+connection values on the API container:
+
+```dotenv
+OIDC_ISSUER=https://auth.example.com
+OIDC_CLIENT_ID=breadcrumb
+OIDC_CLIENT_SECRET=<client secret>
+OIDC_REDIRECT_URL=https://breadcrumb.example.com/auth/oidc/callback
+OIDC_PROVIDER_NAME=authelia # optional login-button label
+```
+
+`OIDC_PROVIDER_NAME` affects only the login button. `authelia`, `authentik`,
+and `keycloak` are displayed with their conventional capitalization; any other
+value is used as given, and leaving it unset shows “OIDC”. Password sign-in
+remains available for existing local accounts.
+
+The provider must allow the `openid`, `profile`, and `email` scopes and return
+`sub` and `email` in its ID token or UserInfo response; `name` is used as the
+display name when a new account is created. An explicit `email_verified: true`
+(or the common string value `"true"`) is required only when linking an OIDC
+identity to an existing local password account. Breadcrumb scopes its temporary
+callback cookie to the configured callback URL path, so a public reverse-proxy
+path prefix is supported. It uses Authorization Code with PKCE and
+`client_secret_post`, matching Pennywise’s provider setup.
+The first successful OIDC login on an empty instance becomes its admin. Treat
+that first login as an administrator bootstrap: configure the provider’s access
+policy before exposing the instance. Later OIDC users are regular users.
+
+For example, an Authelia client can be configured as follows (replace the URLs
+and secret values):
+
+```yaml
+identity_providers:
+  oidc:
+    clients:
+      - client_id: "breadcrumb"
+        client_name: "Breadcrumb"
+        client_secret: "<client secret digest>"
+        public: false
+        authorization_policy: "one_factor"
+        require_pkce: true
+        pkce_challenge_method: "S256"
+        redirect_uris:
+          - "https://breadcrumb.example.com/auth/oidc/callback"
+        scopes:
+          - "openid"
+          - "profile"
+          - "email"
+        response_types:
+          - "code"
+        grant_types:
+          - "authorization_code"
+        access_token_signed_response_alg: "none"
+        userinfo_signed_response_alg: "none"
+        token_endpoint_auth_method: "client_secret_post"
+```
+
+Generate a suitable client secret and its Authelia digest with:
+
+```bash
+docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+```
+
 ## Instagram video import
 
 Instagram Reel/post URLs use `yt-dlp` to retain the original MP4 and poster,

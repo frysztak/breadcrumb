@@ -20,6 +20,8 @@ const context = (role?: "user" | "admin"): Context => ({
           id: "11111111-1111-4111-8111-111111111111",
           email: "u@example.com",
           passwordHash: "x",
+          oidcIssuer: null,
+          oidcSubject: null,
           displayName: "U",
           uiLanguage: "en",
           defaultTranslate: true,

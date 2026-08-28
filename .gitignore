@@ -49,3 +49,6 @@ specs/
 # sandbox scratch (agent test runs)
 .sbox/
 .sbox-mem/
+
+# Local-only deployment helper
+/scripts/transfer-image.sh

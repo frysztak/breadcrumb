@@ -151,7 +151,7 @@ describe("admin.users.create", () => {
       .select({ passwordHash: schema.users.passwordHash })
       .from(schema.users)
       .where(eq(schema.users.email, "newbie@example.com"));
-    expect(await verifyPassword(row!.passwordHash, "a-very-long-password")).toBe(true);
+    expect(await verifyPassword(row!.passwordHash!, "a-very-long-password")).toBe(true);
   });
 
   it("rejects an existing email with CONFLICT", async () => {
@@ -263,7 +263,7 @@ describe("admin.users.resetPassword", () => {
     expect(row!.passwordHash).not.toBe(oldHash);
 
     const { verifyPassword } = await import("../../src/domain/auth/passwords.js");
-    expect(await verifyPassword(row!.passwordHash, "brand-new-password")).toBe(true);
+    expect(await verifyPassword(row!.passwordHash!, "brand-new-password")).toBe(true);
 
     const [session] = await db
       .select()

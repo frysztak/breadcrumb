@@ -44,6 +44,35 @@ describe("transcription configuration", () => {
   });
 });
 
+describe("OIDC configuration", () => {
+  it("enables only a complete Pennywise-compatible OIDC setup", async () => {
+    vi.stubEnv("OIDC_ISSUER", "https://auth.example.test");
+    vi.stubEnv("OIDC_CLIENT_ID", "breadcrumb");
+    vi.stubEnv("OIDC_CLIENT_SECRET", "client-secret");
+    vi.stubEnv(
+      "OIDC_REDIRECT_URL",
+      "https://breadcrumb.example.test/auth/oidc/callback",
+    );
+    vi.stubEnv("OIDC_PROVIDER_NAME", "authelia");
+
+    const mod = await import("../../src/config.js");
+    expect(mod.hasOidc).toBe(true);
+    expect(mod.config.OIDC_PROVIDER_NAME).toBe("authelia");
+    expect(mod.configForLog.OIDC_CLIENT_SECRET).toBe("[redacted]");
+  });
+
+  it("rejects a partial OIDC setup", async () => {
+    vi.stubEnv("OIDC_ISSUER", "https://auth.example.test");
+    vi.stubEnv("OIDC_CLIENT_ID", undefined);
+    vi.stubEnv("OIDC_CLIENT_SECRET", undefined);
+    vi.stubEnv("OIDC_REDIRECT_URL", undefined);
+
+    await expect(import("../../src/config.js")).rejects.toThrow(
+      /required when any OIDC_\* connection value is set/,
+    );
+  });
+});
+
 describe("FETCH_ALLOW_PRIVATE_NETWORK parsing", () => {
   it("accepts the complete explicit true/false vocabulary", async () => {
     const cases = [

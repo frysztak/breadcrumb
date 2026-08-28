@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { config, hasOidc } from "../../config.js";
 import { db } from "../../db/client.js";
 import { users } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
@@ -72,7 +73,14 @@ export const authRouter = t.router({
       throw invalidCredentials();
     }
 
-    const passwordOk = await verifyPassword(user.passwordHash, input.password);
+    let passwordOk = false;
+    if (user.passwordHash === null) {
+      // OIDC-only accounts still incur one Argon2 verify, so this generic
+      // failure cannot be timed to discover their authentication method.
+      await runDummyVerify(input.password);
+    } else {
+      passwordOk = await verifyPassword(user.passwordHash, input.password);
+    }
     if (!passwordOk || user.disabledAt !== null) {
       loginRateLimiter.recordFailure(input.email, ctx.req.ip);
       throw invalidCredentials();
@@ -83,6 +91,12 @@ export const authRouter = t.router({
     setSessionCookie(ctx.res, token);
     return toPublicUser(user);
   }),
+
+  /** Public login-screen capability; no secret or provider endpoint leaks. */
+  oidcConfig: publicProcedure.query(() => ({
+    enabled: hasOidc,
+    providerName: hasOidc ? (config.OIDC_PROVIDER_NAME ?? null) : null,
+  })),
 
   /** Revokes the session and clears the cookie. Safe when signed out. */
   logout: publicProcedure.mutation(async ({ ctx }) => {
@@ -116,6 +130,12 @@ export const authRouter = t.router({
   changePassword: protectedProcedure
     .input(changePasswordSchema)
     .mutation(async ({ ctx, input }) => {
+      if (ctx.user.passwordHash === null) {
+        throw new AppError(
+          "FORBIDDEN",
+          "password changes are unavailable for OIDC-only accounts",
+        );
+      }
       const currentOk = await verifyPassword(
         ctx.user.passwordHash,
         input.currentPassword,

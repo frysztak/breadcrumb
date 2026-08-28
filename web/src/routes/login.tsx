@@ -1,10 +1,13 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 
 import { LoginPage } from "@/features/auth/login";
 import { api } from "@/trpc/client";
 import { queryClient } from "@/shared/lib/query-client";
 
 export const Route = createFileRoute("/login")({
+  validateSearch: (search: Record<string, unknown>): { oidc?: "error" } =>
+    search.oidc === "error" ? { oidc: "error" } : {},
   beforeLoad: async () => {
     const me = await queryClient.ensureQueryData({
       ...api.auth.me.queryOptions(),
@@ -15,5 +18,20 @@ export const Route = createFileRoute("/login")({
     });
     if (me) throw redirect({ to: "/library" });
   },
-  component: LoginPage,
+  component: LoginRoute,
 });
+
+export function LoginRoute() {
+  const { oidc } = Route.useSearch();
+  const router = useRouter();
+
+  // Show the callback failure once, then remove it so a reload or later visit
+  // does not repeat a stale OIDC error.
+  useEffect(() => {
+    if (oidc === "error") {
+      void router.navigate({ to: "/login", search: {}, replace: true });
+    }
+  }, [oidc, router]);
+
+  return <LoginPage oidcFailed={oidc === "error"} />;
+}

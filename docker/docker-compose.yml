@@ -41,6 +41,13 @@ services:
       DATABASE_URL: postgres://breadcrumb:breadcrumb@postgres:5432/breadcrumb
       MIGRATIONS_DIR: /usr/local/share/breadcrumb/migrations
       PORT: "3000"
+      # Forward optional OIDC settings from the shell or project .env without
+      # defining empty values when they are absent.
+      OIDC_ISSUER:
+      OIDC_CLIENT_ID:
+      OIDC_CLIENT_SECRET:
+      OIDC_REDIRECT_URL:
+      OIDC_PROVIDER_NAME:
     ports:
       - "3000:3000"
     depends_on:

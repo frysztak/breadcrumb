@@ -27,6 +27,13 @@ const configSchema = z
     DATABASE_POOL_MAX: z.coerce.number().default(10),
     SESSION_COOKIE_NAME: z.string().default("breadcrumb_session"),
     SESSION_TTL_DAYS: z.coerce.number().default(30),
+    // OIDC follows Pennywise's deployment contract. The four connection
+    // values are validated as an all-or-nothing group below.
+    OIDC_ISSUER: z.url().optional(),
+    OIDC_CLIENT_ID: z.string().trim().min(1).optional(),
+    OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+    OIDC_REDIRECT_URL: z.url().optional(),
+    OIDC_PROVIDER_NAME: z.string().trim().min(1).optional(),
     BLOB_BACKEND: z.enum(["fs", "s3"]).default("fs"),
     BLOB_FS_ROOT: z.string().default("./data/blobs"),
     S3_ENDPOINT: z.url().optional(),
@@ -125,6 +132,37 @@ const configSchema = z
           "BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be set together",
       });
     }
+  })
+  .superRefine((val, ctx) => {
+    const oidcKeys = [
+      "OIDC_ISSUER",
+      "OIDC_CLIENT_ID",
+      "OIDC_CLIENT_SECRET",
+      "OIDC_REDIRECT_URL",
+    ] as const;
+    const configured = oidcKeys.filter((key) => val[key] !== undefined);
+
+    if (configured.length > 0 && configured.length < oidcKeys.length) {
+      for (const key of oidcKeys) {
+        if (val[key] === undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: "required when any OIDC_* connection value is set",
+          });
+        }
+      }
+    }
+    if (
+      val.OIDC_PROVIDER_NAME !== undefined &&
+      configured.length !== oidcKeys.length
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["OIDC_PROVIDER_NAME"],
+        message: "requires a complete OIDC configuration",
+      });
+    }
   });
 
 export type Config = z.infer<typeof configSchema>;
@@ -135,6 +173,7 @@ export const config = configSchema.parse(env);
 
 // Derived capability flags: model vars absent => that feature is disabled.
 export const hasLlm = config.BREADCRUMB_LLM_BASE_URL !== undefined;
+export const hasOidc = config.OIDC_ISSUER !== undefined;
 export const hasVision = config.MODEL_VISION !== undefined;
 export const hasEmbeddings = config.EMBEDDING_MODEL !== undefined;
 export const hasTranscription =
@@ -147,6 +186,8 @@ export const configForLog: Config = {
   DATABASE_URL: scrubPassword(config.DATABASE_URL),
   BREADCRUMB_LLM_API_KEY:
     config.BREADCRUMB_LLM_API_KEY === undefined ? undefined : "[redacted]",
+  OIDC_CLIENT_SECRET:
+    config.OIDC_CLIENT_SECRET === undefined ? undefined : "[redacted]",
   TRANSCRIPTION_API_KEY:
     config.TRANSCRIPTION_API_KEY === undefined ? undefined : "[redacted]",
   S3_ACCESS_KEY_ID:

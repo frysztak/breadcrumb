@@ -1,6 +1,6 @@
 import { count, eq } from "drizzle-orm";
 
-import { config } from "../../config.js";
+import { config, hasOidc } from "../../config.js";
 import { db } from "../../db/client.js";
 import { users, type User } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
@@ -14,8 +14,8 @@ import { hashPassword } from "./passwords.js";
  * empty and BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD are set, it
  * creates the instance's first admin. When the table is empty and the vars
  * are NOT set, it logs a LOUD warning telling the operator to run
- * `just create-admin` — an instance with no admin has no way to create one
- * from the UI (registration is admin-creates-users, T10).
+ * `just create-admin` — unless OIDC is configured, in which case the first
+ * successful OIDC login bootstraps the admin instead.
  *
  * Both env vars are required together (config.ts superRefine rejects a
  * half-set pair). Once ANY user exists the bootstrap is a no-op — the env
@@ -86,9 +86,15 @@ export async function ensureBootstrapAdmin(): Promise<void> {
     config.BOOTSTRAP_ADMIN_EMAIL === undefined ||
     config.BOOTSTRAP_ADMIN_PASSWORD === undefined
   ) {
-    logger.warn(
-      "the users table is empty and no BOOTSTRAP_ADMIN_EMAIL/BOOTSTRAP_ADMIN_PASSWORD are set — the instance has no admin. Create one with: just create-admin EMAIL PASSWORD",
-    );
+    if (hasOidc) {
+      logger.info(
+        "the users table is empty — the first successful OIDC login will become the instance admin",
+      );
+    } else {
+      logger.warn(
+        "the users table is empty and no BOOTSTRAP_ADMIN_EMAIL/BOOTSTRAP_ADMIN_PASSWORD are set — the instance has no admin. Create one with: just create-admin EMAIL PASSWORD",
+      );
+    }
     return;
   }
 

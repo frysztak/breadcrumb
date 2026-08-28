@@ -30,6 +30,7 @@ import { taskList } from "./jobs/index.js";
 import { releaseStaleJobLocks } from "./jobs/stale-locks.js";
 import { blobRoutes } from "./http/blobs.js";
 import { shareRoutes } from "./http/share.js";
+import { oidcRoutes } from "./http/oidc.js";
 import { startListenBridge } from "./notifications/bus.js";
 import { cleanupExpiredSessions } from "./domain/auth/sessions.js";
 import { logger } from "./logger.js";
@@ -155,6 +156,10 @@ if (isDev) {
 }
 
 await app.register(cookie);
+
+// OIDC's browser redirects are regular Fastify routes rather than tRPC:
+// the callback sets the same opaque session cookie used by password login.
+await app.register(oidcRoutes);
 
 const trpcOptions = {
   router: appRouter,
