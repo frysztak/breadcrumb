@@ -3,6 +3,7 @@ import OpenAI, { toFile } from "openai";
 import { config } from "../config.js";
 import { AppError } from "../errors.js";
 import { assertBudget, type BudgetLimits } from "./budget.js";
+import { costMicrosFromUsage } from "./provider.js";
 import { recordUsage } from "./usage.js";
 
 export interface TranscriptionRequest {
@@ -18,6 +19,8 @@ export interface TranscriptionResponse {
   model: string;
   inputTokens: number | null;
   outputTokens: number | null;
+  /** Provider-reported charge in micro-USD, when available. */
+  costMicros?: number;
 }
 
 export interface TranscriptionProvider {
@@ -41,11 +44,13 @@ export class OpenAITranscriptionProvider implements TranscriptionProvider {
     }
     const usage = response.usage;
     const tokenUsage = usage?.type === "tokens" ? usage : undefined;
+    const costMicros = costMicrosFromUsage(usage);
     return {
       text: response.text,
       model: req.model,
       inputTokens: tokenUsage?.input_tokens ?? null,
       outputTokens: tokenUsage?.output_tokens ?? null,
+      ...(costMicros === undefined ? {} : { costMicros }),
     };
   }
 }
@@ -137,9 +142,9 @@ export async function transcribeAudio(
     model: response.model,
     promptTokens: response.inputTokens,
     completionTokens: response.outputTokens,
-    // Transcription pricing can be duration-based. The current ledger has no
-    // duration column, so avoid a false token-price estimate.
-    costMicros: null,
+    // Transcription pricing can be duration-based. Use a provider-reported
+    // amount when available; otherwise avoid a false token-price estimate.
+    costMicros: response.costMicros ?? null,
   });
   return response.text.trim();
 }

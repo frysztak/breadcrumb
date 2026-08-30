@@ -333,31 +333,61 @@ describe("jobs.retry", () => {
   });
 });
 
+describe("admin.jobs queue timestamps", () => {
+  it("normalizes raw SQL lock timestamps for list and detail", async () => {
+    const job = await insertJob(user.id, { status: "running", step: "fetch" });
+    const key = `import:${job.id}`;
+    await db.execute(sql`
+      select graphile_worker.add_job(
+        'imports.fetch',
+        ${JSON.stringify({ importJobId: job.id })}::json,
+        NULL::text,
+        NULL::timestamptz,
+        5::int,
+        ${key}::text,
+        NULL::int
+      )
+    `);
+    await db.execute(sql`
+      update graphile_worker._private_jobs
+      set locked_at = ${new Date("2020-01-01T00:00:00.000Z")}
+      where key = ${key}
+    `);
+
+    const listed = await adminCaller.admin.jobs.list({ status: "running" });
+    expect(listed.items.find((item) => item.id === job.id)).toMatchObject({
+      id: job.id,
+      wedged: true,
+    });
+
+    const detail = await adminCaller.admin.jobs.byId({ id: job.id });
+    expect(detail).toMatchObject({ id: job.id, wedged: true });
+    expect(detail.queueState?.lockedAt).toBeInstanceOf(Date);
+  });
+});
+
 describe("jobs.dismiss", () => {
-  it(
-    "hides a failed, done, or duplicate job from the inbox, keeping the row",
-    async () => {
-      for (const status of ["failed", "done", "duplicate"] as const) {
-        const job = await insertJob(user.id, { status, step: "dedupe" });
-        await expect(caller.jobs.dismiss({ id: job.id })).resolves.toEqual({
-          ok: true,
-        });
+  it("hides a failed, done, or duplicate job from the inbox, keeping the row", async () => {
+    for (const status of ["failed", "done", "duplicate"] as const) {
+      const job = await insertJob(user.id, { status, step: "dedupe" });
+      await expect(caller.jobs.dismiss({ id: job.id })).resolves.toEqual({
+        ok: true,
+      });
 
-        const [row] = await db
-          .select()
-          .from(schema.importJobs)
-          .where(eq(schema.importJobs.id, job.id));
-        expect(row!.dismissedAt).not.toBeNull();
+      const [row] = await db
+        .select()
+        .from(schema.importJobs)
+        .where(eq(schema.importJobs.id, job.id));
+      expect(row!.dismissedAt).not.toBeNull();
 
-        const { items } = await caller.jobs.list({});
-        expect(items.map((i) => i.id)).not.toContain(job.id);
-        // Still readable by id — dismissed is hidden from the inbox, not gone.
-        await expect(caller.jobs.byId({ id: job.id })).resolves.toMatchObject({
-          id: job.id,
-        });
-      }
-    },
-  );
+      const { items } = await caller.jobs.list({});
+      expect(items.map((i) => i.id)).not.toContain(job.id);
+      // Still readable by id — dismissed is hidden from the inbox, not gone.
+      await expect(caller.jobs.byId({ id: job.id })).resolves.toMatchObject({
+        id: job.id,
+      });
+    }
+  });
 
   it("refuses to dismiss a job that is still moving or awaiting review", async () => {
     for (const status of ["queued", "running", "needs_review"] as const) {

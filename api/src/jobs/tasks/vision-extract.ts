@@ -20,7 +20,8 @@
  * source blob) reuses the same prepared blob across jobs.
  *
  * Cost visibility: the call goes through callStructured(), which records
- * tokens + estimated cost in ai_usage for every wire call (task "vision").
+ * tokens + provider-reported cost when available in ai_usage for every wire
+ * call (task "vision").
  */
 
 import { and, asc, eq, like } from "drizzle-orm";

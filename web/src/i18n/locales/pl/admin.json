@@ -89,6 +89,7 @@
       "staleLocksFound": "wymaga uwagi",
       "staleLocksHint": "{count, plural, one {# uruchomione zadanie ma} few {# uruchomione zadania mają} many {# uruchomionych zadań ma} other {# uruchomione zadania mają}} osieroconą blokadę kolejki.",
       "aiSpend": "Koszt AI (24 h)",
+      "costUnavailable": "część kosztów niedostępna",
       "last24h": "ostatnie 24 godziny",
       "none": "brak",
       "release": "Zwolnij stare blokady",

@@ -433,10 +433,10 @@ function FailureCard({
 
 function TraceCard({ job, locale }: { job: AdminJobDetail; locale: string }) {
   const { t } = useTranslation();
-  const total = job.trace.reduce(
-    (sum, item) => sum + (item.costMicros ?? 0),
-    0,
-  );
+  const hasUnknownCost = job.trace.some((item) => item.costMicros === null);
+  const total = hasUnknownCost
+    ? null
+    : job.trace.reduce((sum, item) => sum + (item.costMicros ?? 0), 0);
   return (
     <Card>
       <CardHeader>
@@ -487,7 +487,9 @@ function TraceCard({ job, locale }: { job: AdminJobDetail; locale: string }) {
                       {item.completionTokens}
                     </td>
                     <td className="px-2 py-2 text-right font-mono">
-                      {formatMicros(item.costMicros ?? 0, locale)}
+                      {item.costMicros === null
+                        ? "—"
+                        : formatMicros(item.costMicros, locale)}
                     </td>
                   </tr>
                 ))}
@@ -498,7 +500,7 @@ function TraceCard({ job, locale }: { job: AdminJobDetail; locale: string }) {
                     {t("admin:jobs.detail.total")}
                   </td>
                   <td className="px-2 pt-3 text-right font-mono font-medium">
-                    {formatMicros(total, locale)}
+                    {total === null ? "—" : formatMicros(total, locale)}
                   </td>
                 </tr>
               </tfoot>

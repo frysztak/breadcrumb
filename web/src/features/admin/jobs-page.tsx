@@ -59,6 +59,11 @@ export function JobsPage() {
     setSelectedIds(new Set());
   };
 
+  const refresh = async () => {
+    if (jobs.isRefetching || health.isRefetching) return;
+    await Promise.all([jobs.refetch(), health.refetch()]);
+  };
+
   const retryIds = async (ids: string[]) => {
     if (ids.length === 0 || retry.isPending) return;
     try {
@@ -117,8 +122,8 @@ export function JobsPage() {
             type="button"
             size="sm"
             variant="ghost"
-            disabled={jobs.isRefetching}
-            onClick={() => void jobs.refetch()}
+            disabled={jobs.isRefetching || health.isRefetching}
+            onClick={() => void refresh()}
           >
             <RefreshCw
               data-icon="inline-start"

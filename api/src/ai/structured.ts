@@ -9,7 +9,7 @@ import type {
   ChatResponse,
   ContentPart,
 } from "./provider.js";
-import { estimateCostMicros, recordUsage } from "./usage.js";
+import { recordUsage } from "./usage.js";
 
 export interface CallStructuredOptions<T> {
   task: AiTask;
@@ -116,11 +116,7 @@ async function callAndRecord(
     model: resp.model,
     promptTokens: resp.promptTokens,
     completionTokens: resp.completionTokens,
-    costMicros: estimateCostMicros(
-      resp.model,
-      resp.promptTokens,
-      resp.completionTokens,
-    ),
+    costMicros: resp.costMicros ?? null,
   });
   return resp;
 }

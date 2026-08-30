@@ -96,9 +96,17 @@ export function JobsHealthStrip({
         />
         <HealthMetric
           label={t("admin:jobs.health.aiSpend")}
-          value={formatMicros(health.aiSpendMicros24h, i18n.language)}
+          value={
+            health.aiSpendMicros24h === null
+              ? "—"
+              : formatMicros(health.aiSpendMicros24h, i18n.language)
+          }
           valueIsText
-          detail={t("admin:jobs.health.last24h")}
+          detail={
+            health.aiSpendMicros24h === null
+              ? t("admin:jobs.health.costUnavailable")
+              : t("admin:jobs.health.last24h")
+          }
         />
       </div>
       {health.staleLocks > 0 ? (

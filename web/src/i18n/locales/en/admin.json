@@ -89,6 +89,7 @@
       "staleLocksFound": "needs attention",
       "staleLocksHint": "{count, plural, one {# running job has} other {# running jobs have}} an orphaned queue lock.",
       "aiSpend": "AI spend (24h)",
+      "costUnavailable": "some costs unavailable",
       "last24h": "last 24 hours",
       "none": "none",
       "release": "Release stale locks",

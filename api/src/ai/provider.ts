@@ -19,6 +19,8 @@ export interface ChatResponse {
   model: string;
   promptTokens: number | null;
   completionTokens: number | null;
+  /** Provider-reported charge in micro-USD, when available. */
+  costMicros?: number;
 }
 
 export interface EmbedRequest {
@@ -31,6 +33,8 @@ export interface EmbedResponse {
   embeddings: number[][];
   model: string;
   promptTokens: number | null;
+  /** Provider-reported charge in micro-USD, when available. */
+  costMicros?: number;
 }
 
 export type ChatMessage =
@@ -105,11 +109,15 @@ export class OpenAIProvider implements AiProvider {
         "LLM provider returned a completion without message content",
       );
     }
+    const reportedCostMicros = costMicrosFromUsage(completion.usage);
+    const costMicros =
+      reportedCostMicros ?? (await this.openRouterCostMicros(completion.id));
     return {
       content,
       model: completion.model,
       promptTokens: completion.usage?.prompt_tokens ?? null,
       completionTokens: completion.usage?.completion_tokens ?? null,
+      ...(costMicros === undefined ? {} : { costMicros }),
     };
   }
 
@@ -119,10 +127,71 @@ export class OpenAIProvider implements AiProvider {
       input: req.inputs,
       dimensions: EMBEDDING_DIMENSIONS,
     });
+    const costMicros = costMicrosFromUsage(res.usage);
     return {
       embeddings: res.data.map((d) => d.embedding),
       model: res.model,
       promptTokens: res.usage?.prompt_tokens ?? null,
+      ...(costMicros === undefined ? {} : { costMicros }),
     };
   }
+
+  /** OpenRouter keeps the billed amount on its generation record. The lookup
+   * is best-effort: a billing metadata outage must not turn a successful model
+   * call into a failed import. */
+  private async openRouterCostMicros(
+    generationId: string | undefined,
+  ): Promise<number | undefined> {
+    if (
+      !isOpenRouter(this.client) ||
+      typeof generationId !== "string" ||
+      generationId.length === 0
+    ) {
+      return undefined;
+    }
+    try {
+      const response = await this.client.get<OpenRouterGenerationResponse>(
+        "/generation",
+        {
+          query: { id: generationId },
+          maxRetries: 0,
+          timeout: 5_000,
+        },
+      );
+      return costMicrosFromUsd(response.data?.total_cost);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+interface OpenRouterGenerationResponse {
+  data?: {
+    total_cost?: unknown;
+  };
+}
+
+function isOpenRouter(client: OpenAI): boolean {
+  try {
+    return new URL(client.baseURL).hostname === "openrouter.ai";
+  } catch {
+    return false;
+  }
+}
+
+export function costMicrosFromUsage(usage: unknown): number | undefined {
+  if (usage === null || typeof usage !== "object") return undefined;
+  return costMicrosFromUsd((usage as Record<string, unknown>).cost);
+}
+
+/** Convert a provider's USD amount to the ledger's integer micro-USD unit. */
+export function costMicrosFromUsd(value: unknown): number | undefined {
+  const dollars =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(dollars) || dollars < 0) return undefined;
+  return Math.round(dollars * 1_000_000);
 }

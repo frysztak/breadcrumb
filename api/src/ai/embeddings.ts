@@ -2,7 +2,7 @@ import { config } from "../config.js";
 import { assertBudget, type BudgetLimits } from "./budget.js";
 import { getProvider } from "./client.js";
 import type { AiProvider } from "./provider.js";
-import { estimateCostMicros, recordUsage } from "./usage.js";
+import { recordUsage } from "./usage.js";
 
 export interface EmbedOptions {
   userId?: string;
@@ -43,7 +43,7 @@ export async function embed(
       model: resp.model,
       promptTokens: resp.promptTokens,
       completionTokens: null,
-      costMicros: estimateCostMicros(resp.model, resp.promptTokens, null),
+      costMicros: resp.costMicros ?? null,
     });
     result.push(...resp.embeddings);
     if (i + BATCH_SIZE < texts.length) {

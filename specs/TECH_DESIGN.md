@@ -533,7 +533,8 @@ building a RAG framework for a search box is classic overbuild here.
 
 ### T7.5 Cost control
 
-Every call writes an `ai_usage` row (task, model, tokens, estimated cost). Per-
+Every call writes an `ai_usage` row (task, model, tokens, and provider-reported
+cost when available; otherwise NULL). Per-
 user daily token budget and per-instance ceiling enforced in the gateway;
 exceeding fails the job with a clear inbox message rather than silently queueing
 forever. (Specific limits deferred — `DESIGN.md` §11 open Q2, "ignored for

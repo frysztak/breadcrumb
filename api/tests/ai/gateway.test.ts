@@ -11,7 +11,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import * as schema from "../../src/db/schema/index.js";
 
-
 // breadcrumb-raz.19 acceptance, gateway side: structured calls (valid, one
 // repair retry, permanent failure), ai_usage recording incl. failures,
 // ModelNotConfigured for unconfigured tasks, budget enforcement BEFORE the
@@ -35,7 +34,6 @@ let embed: (typeof import("../../src/ai/embeddings.js"))["embed"];
 let transcribeAudio: (typeof import("../../src/ai/transcription.js"))["transcribeAudio"];
 let ReplayClient: (typeof import("../helpers/ai-fixtures.js"))["ReplayClient"];
 let FailClosedProvider: (typeof import("../helpers/ai-fixtures.js"))["FailClosedProvider"];
-let estimateCostMicros: (typeof import("../../src/ai/usage.js"))["estimateCostMicros"];
 
 const RecipeSchema = z.object({
   title: z.string(),
@@ -88,8 +86,6 @@ beforeAll(async () => {
   const fixtures = await import("../helpers/ai-fixtures.js");
   ReplayClient = fixtures.ReplayClient;
   FailClosedProvider = fixtures.FailClosedProvider;
-  estimateCostMicros = (await import("../../src/ai/usage.js"))
-    .estimateCostMicros;
 }, 180_000);
 
 afterAll(async () => {
@@ -167,7 +163,40 @@ describe("callStructured", () => {
     expect(await usageCount()).toBe(before + 2);
   });
 
-  it("records ai_usage rows with tokens and estimated cost", async () => {
+  it("records ai_usage rows with tokens and provider-reported cost", async () => {
+    const replay = new ReplayClient([
+      {
+        kind: "chat",
+        request: {
+          model: "gpt-4o-mini",
+          messages: [{ role: "system", content: "" }],
+        },
+        response: {
+          content: JSON.stringify(VALID_RECIPE),
+          model: "gpt-4o-mini",
+          promptTokens: 1000,
+          completionTokens: 200,
+          costMicros: 270,
+        },
+      },
+    ] as never);
+    const userId = await createUser();
+    await callStructured(
+      callOptions(replay, { task: "cheap", userId }) as never,
+    );
+    const row = await lastUsageRow();
+    expect(row).toMatchObject({
+      task: "cheap",
+      model: "gpt-4o-mini",
+      promptTokens: 1000,
+      completionTokens: 200,
+      // The fixture reports the provider's exact charge.
+      costMicros: 270,
+      userId,
+    });
+  });
+
+  it("leaves cost null when the provider omits it", async () => {
     const replay = new ReplayClient([
       {
         kind: "chat",
@@ -187,16 +216,7 @@ describe("callStructured", () => {
     await callStructured(
       callOptions(replay, { task: "cheap", userId }) as never,
     );
-    const row = await lastUsageRow();
-    expect(row).toMatchObject({
-      task: "cheap",
-      model: "gpt-4o-mini",
-      promptTokens: 1000,
-      completionTokens: 200,
-      // 1000 * $0.15 + 200 * $0.60 = 270 micro-USD
-      costMicros: 270,
-      userId,
-    });
+    expect((await lastUsageRow()).costMicros).toBeNull();
   });
 
   it("throws ModelNotConfigured for an unconfigured task with a readable message", async () => {
@@ -307,18 +327,6 @@ describe("budget enforcement (T7.5)", () => {
       }) as never,
     ).catch((e: unknown) => e);
     expect(err).toMatchObject({ appCode: "RATE_LIMITED" });
-  });
-});
-
-describe("estimateCostMicros", () => {
-  it("estimates from list prices for known models", () => {
-    expect(estimateCostMicros("gpt-4o-mini", 1000, 200)).toBe(270);
-    expect(estimateCostMicros("bge-m3", 500, null)).toBe(0);
-  });
-
-  it("returns null for unknown models or unknown tokens", () => {
-    expect(estimateCostMicros("fixture-unknown", 100, 10)).toBeNull();
-    expect(estimateCostMicros("gpt-4o-mini", null, null)).toBeNull();
   });
 });
 

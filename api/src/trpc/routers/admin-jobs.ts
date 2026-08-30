@@ -5,7 +5,10 @@ import { pool } from "../../db/client.js";
 import { aiUsage, importJobs, users } from "../../db/schema/index.js";
 import { JOB_STATUSES, retryFailedJob } from "../../domain/jobs/state.js";
 import { AppError } from "../../errors.js";
-import { STALE_LOCK_AGE_MS, releaseStaleJobLocks } from "../../jobs/stale-locks.js";
+import {
+  STALE_LOCK_AGE_MS,
+  releaseStaleJobLocks,
+} from "../../jobs/stale-locks.js";
 import { adminProcedure, t } from "../init.js";
 
 /**
@@ -30,11 +33,15 @@ const jobKeySql = (idColumn: typeof importJobs.id) =>
 
 /** Per-row lock state, correlated by the job's queue key. Cheap enough for
  * an admin console page (≤100 rows) — not a hot path. */
-const lockedAtSql = sql<Date | null>`(
+const lockedAtSql = sql<Date | string | null>`(
   select locked_at from graphile_worker._private_jobs
   where key = ${jobKeySql(importJobs.id)}
   limit 1
 )`;
+
+function normalizeTimestamp(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
 
 function encodeCursor(createdAtText: string, id: string): string {
   return `${createdAtText}_${id}`;
@@ -94,7 +101,10 @@ export const adminJobsRouter = t.router({
             and gw.locked_at < ${cutoff}
         `),
         ctx.db
-          .select({ total: sql<string | null>`sum(${aiUsage.costMicros})` })
+          .select({
+            total: sql<string | null>`sum(${aiUsage.costMicros})`,
+            unknown: sql<number>`count(*) filter (where ${aiUsage.costMicros} is null)::int`,
+          })
           .from(aiUsage)
           .where(gte(aiUsage.createdAt, since24h)),
       ]);
@@ -102,6 +112,8 @@ export const adminJobsRouter = t.router({
     const byStatus = Object.fromEntries(
       statusCounts.map((row) => [row.status, row.count]),
     ) as Partial<Record<(typeof JOB_STATUSES)[number], number>>;
+
+    const unknownSpend24h = Number(spend24h[0]?.unknown ?? 0);
 
     return {
       running: byStatus.running ?? 0,
@@ -112,7 +124,8 @@ export const adminJobsRouter = t.router({
       staleLocks: Number(
         (staleLocks.rows[0] as { count?: number } | undefined)?.count ?? 0,
       ),
-      aiSpendMicros24h: Number(spend24h[0]?.total ?? 0),
+      aiSpendMicros24h:
+        unknownSpend24h > 0 ? null : Number(spend24h[0]?.total ?? 0),
     };
   }),
 
@@ -186,7 +199,7 @@ export const adminJobsRouter = t.router({
           wedged:
             row.status === "running" &&
             row.lockedAt !== null &&
-            row.lockedAt.getTime() < cutoff,
+            normalizeTimestamp(row.lockedAt).getTime() < cutoff,
         })),
         nextCursor:
           hasMore && last !== undefined
@@ -206,7 +219,8 @@ export const adminJobsRouter = t.router({
         .from(importJobs)
         .where(eq(importJobs.id, input.id))
         .limit(1);
-      if (job === undefined) throw new AppError("NOT_FOUND", "import job not found");
+      if (job === undefined)
+        throw new AppError("NOT_FOUND", "import job not found");
 
       const [trace, queueRows] = await Promise.all([
         ctx.db
@@ -232,8 +246,8 @@ export const adminJobsRouter = t.router({
 
       const queueRow = queueRows.rows[0] as
         | {
-            run_at: Date;
-            locked_at: Date | null;
+            run_at: Date | string;
+            locked_at: Date | string | null;
             locked_by: string | null;
             attempts: number;
             max_attempts: number;
@@ -262,14 +276,17 @@ export const adminJobsRouter = t.router({
           job.status === "running" &&
           queueRow?.locked_at !== null &&
           queueRow?.locked_at !== undefined &&
-          queueRow.locked_at.getTime() < cutoff,
+          normalizeTimestamp(queueRow.locked_at).getTime() < cutoff,
         trace,
         queueState:
           queueRow === undefined
             ? null
             : {
-                runAt: queueRow.run_at,
-                lockedAt: queueRow.locked_at,
+                runAt: normalizeTimestamp(queueRow.run_at),
+                lockedAt:
+                  queueRow.locked_at === null
+                    ? null
+                    : normalizeTimestamp(queueRow.locked_at),
                 lockedBy: queueRow.locked_by,
                 attempts: queueRow.attempts,
                 maxAttempts: queueRow.max_attempts,
