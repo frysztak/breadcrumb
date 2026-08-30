@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 // Docker build compiles to a single executable with no package.json on disk,
 // so fall back to the manifest value baked in at build time — the deploy
 // pipeline can stamp VERSION when that matters.
-let resolved = "0.0.0";
+let resolved = "0.1.0";
 try {
   const require = createRequire(import.meta.url);
   const pkg = require("../package.json") as { version?: string };

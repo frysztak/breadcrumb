@@ -22,7 +22,7 @@
     },
     "api": {
       "name": "@breadcrumb/api",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@aws-sdk/client-s3": "^3.1106.0",
         "@fastify/cookie": "^11.1.2",
