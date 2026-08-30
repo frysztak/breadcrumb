@@ -323,9 +323,6 @@ export function RecipeDetail({
           <section className="flex min-h-0 flex-col gap-3 overflow-y-auto">
             <SectionHeading>{t("recipe:detail.ingredients")}</SectionHeading>
             {ingredients}
-            <p className="text-xs leading-4 text-(--text-subtle)">
-              {t("recipe:detail.quantitiesAsWritten")}
-            </p>
           </section>
           {/* Notes and Source ride at the bottom of the method column: 5a has
               no room for them below the fold that no longer exists, and

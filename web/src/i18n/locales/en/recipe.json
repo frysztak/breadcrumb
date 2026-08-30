@@ -95,7 +95,6 @@
     "steps": "Method",
     "notes": "Notes",
     "source": "Original",
-    "quantitiesAsWritten": "Quantities are stored as written. No scaling in Phase 1.",
     "none": "None yet.",
     "unmatched": "Unmatched",
     "noSource": "No source is available for this recipe.",
