@@ -49,6 +49,16 @@ const invalidCredentials = () =>
 export const authRouter = t.router({
   /** Signs in, sets the session cookie, returns the current user. */
   login: publicProcedure.input(loginSchema).mutation(async ({ ctx, input }) => {
+    // OIDC-only instances have no password path at all: refuse before any
+    // lookup or hashing, so the disabled form cannot be bypassed by posting
+    // to the procedure directly.
+    if (!config.PASSWORD_LOGIN_ENABLED) {
+      throw new AppError(
+        "FORBIDDEN",
+        "password login is disabled on this instance",
+      );
+    }
+
     // Sliding per-email + per-IP window; blocked attempts are recorded too,
     // so a sustained attack keeps the window extended instead of re-arming.
     if (loginRateLimiter.isBlocked(input.email, ctx.req.ip)) {
@@ -92,10 +102,13 @@ export const authRouter = t.router({
     return toPublicUser(user);
   }),
 
-  /** Public login-screen capability; no secret or provider endpoint leaks. */
+  /** Public login-screen capability; no secret or provider endpoint leaks.
+   * `passwordLoginEnabled: false` is the OIDC-only instance: the login screen
+   * drops the credential form and offers the provider alone. */
   oidcConfig: publicProcedure.query(() => ({
     enabled: hasOidc,
     providerName: hasOidc ? (config.OIDC_PROVIDER_NAME ?? null) : null,
+    passwordLoginEnabled: config.PASSWORD_LOGIN_ENABLED,
   })),
 
   /** Revokes the session and clears the cookie. Safe when signed out. */
@@ -130,6 +143,13 @@ export const authRouter = t.router({
   changePassword: protectedProcedure
     .input(changePasswordSchema)
     .mutation(async ({ ctx, input }) => {
+      // A password that can never be used to sign in is not worth rotating.
+      if (!config.PASSWORD_LOGIN_ENABLED) {
+        throw new AppError(
+          "FORBIDDEN",
+          "password login is disabled on this instance",
+        );
+      }
       if (ctx.user.passwordHash === null) {
         throw new AppError(
           "FORBIDDEN",

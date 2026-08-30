@@ -8,8 +8,15 @@ import {
   KeyRound,
   LoaderCircle,
   Mail,
-  Shield,
+  ShieldCheck,
 } from "lucide-react";
+import {
+  SiAuthelia,
+  SiAuthentik,
+  SiKeycloak,
+  SiOpenid,
+  type IconType,
+} from "@icons-pack/react-simple-icons";
 
 import { api } from "@/trpc/client";
 import {
@@ -29,7 +36,12 @@ import {
 
 /** Sign-in screen (raz.9 backend is live; no registration — admins create
  * users, T10). On success we seed the auth.me cache and land on the
- * library route. */
+ * library route.
+ *
+ * Two states, picked by the instance's own config (auth.oidcConfig, which
+ * the route prefetches so neither form ever flashes): the credential form
+ * with the provider as a second option, or — when the operator set
+ * PASSWORD_LOGIN_ENABLED=false — the provider alone. */
 export function LoginPage({ oidcFailed = false }: { oidcFailed?: boolean }) {
   const { t } = useTranslation();
   const router = useRouter();
@@ -49,7 +61,10 @@ export function LoginPage({ oidcFailed = false }: { oidcFailed?: boolean }) {
       ? t("auth:invalidCredentials")
       : login.error?.message;
   const oidcError = loginError ?? (oidcFailed ? t("auth:oidcError") : null);
-  const oidcProvider = oidcProviderLabel(oidcConfig.data?.providerName);
+  const oidcProvider = resolveOidcProvider(oidcConfig.data?.providerName);
+  // The API refuses to boot with passwords off and no provider configured,
+  // so this state always has a way in.
+  const oidcOnly = oidcConfig.data?.passwordLoginEnabled === false;
 
   const submit = async (formData: FormData) => {
     const email = formData.get("email");
@@ -63,6 +78,14 @@ export function LoginPage({ oidcFailed = false }: { oidcFailed?: boolean }) {
       // recorded instead of surfacing an unhandled action rejection.
     }
   };
+
+  const errorAlert = oidcError ? (
+    <Alert variant="destructive">
+      <AlertCircle data-icon="inline-start" />
+      <AlertTitle>{t("auth:errorTitle")}</AlertTitle>
+      <AlertDescription>{oidcError}</AlertDescription>
+    </Alert>
+  ) : null;
 
   return (
     <div className="relative flex min-h-dvh items-center justify-center bg-background px-5 py-10">
@@ -92,84 +115,99 @@ export function LoginPage({ oidcFailed = false }: { oidcFailed?: boolean }) {
 
         <Card className="[--card-spacing:--spacing(6)]">
           <CardContent>
-            <form action={submit} className="flex flex-col gap-5">
-              <div className="flex flex-col gap-1">
-                <h1 className="font-display text-2xl leading-tight font-medium tracking-tight text-(--text-strong)">
-                  {t("auth:welcome")}
-                </h1>
-                <p className="text-sm leading-sm text-(--text-muted)">
-                  {t("auth:welcomeDescription")}
-                </p>
-              </div>
-
-              <FieldGroup className="gap-4">
-                <Field>
-                  <FieldLabel htmlFor="email">{t("auth:email")}</FieldLabel>
-                  <InputGroup className="h-[42px]">
-                    <InputGroupAddon>
-                      <Mail />
-                    </InputGroupAddon>
-                    <InputGroupInput
-                      id="email"
-                      name="email"
-                      type="email"
-                      autoComplete="email"
-                      placeholder="you@example.com"
-                      required
-                    />
-                  </InputGroup>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="password">
-                    {t("auth:password")}
-                  </FieldLabel>
-                  <InputGroup className="h-[42px]">
-                    <InputGroupAddon>
-                      <KeyRound />
-                    </InputGroupAddon>
-                    <InputGroupInput
-                      id="password"
-                      name="password"
-                      type="password"
-                      autoComplete="current-password"
-                      placeholder="••••••••••"
-                      required
-                    />
-                  </InputGroup>
-                </Field>
-              </FieldGroup>
-
-              {oidcError ? (
-                <Alert variant="destructive">
-                  <AlertCircle data-icon="inline-start" />
-                  <AlertTitle>{t("auth:errorTitle")}</AlertTitle>
-                  <AlertDescription>{oidcError}</AlertDescription>
-                </Alert>
-              ) : null}
-
-              <LoginSubmitButton label={t("auth:signIn")} />
-
-              {oidcConfig.data?.enabled ? (
-                <>
-                  <div className="flex items-center gap-3">
-                    <div className="h-px flex-1 bg-border" />
-                    <span className="type-eyebrow">{t("auth:or")}</span>
-                    <div className="h-px flex-1 bg-border" />
-                  </div>
-                  <a
-                    href="/auth/oidc/login"
-                    className={buttonVariants({
-                      variant: "secondary",
-                      size: "lg",
-                      className: "w-full",
+            {oidcOnly ? (
+              <div className="flex flex-col gap-5">
+                <div className="flex flex-col gap-1">
+                  <h1 className="font-display text-2xl leading-tight font-medium tracking-tight text-(--text-strong)">
+                    {t("auth:oidcOnlyTitle")}
+                  </h1>
+                  <p className="text-sm leading-sm text-(--text-muted)">
+                    {t("auth:oidcOnlyDescription", {
+                      provider: oidcProvider.label,
                     })}
-                  >
-                    <Shield data-icon="inline-start" />
-                    {t("auth:continueWith", { provider: oidcProvider })}
-                  </a>
-                </>
-              ) : null}
-            </form>
+                  </p>
+                </div>
+
+                {errorAlert}
+
+                <OidcButton provider={oidcProvider} variant="default" />
+
+                <div className="flex items-start gap-3 rounded-lg bg-primary/10 px-3.5 py-3">
+                  <ShieldCheck className="mt-px size-4 shrink-0 text-primary" />
+                  <p className="text-sm leading-sm text-(--text-muted)">
+                    <span className="font-medium text-(--text-strong)">
+                      {t("auth:passwordLoginDisabled")}
+                    </span>{" "}
+                    {t("auth:passwordLoginDisabledDetail", {
+                      provider: oidcProvider.label,
+                    })}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <form action={submit} className="flex flex-col gap-5">
+                <div className="flex flex-col gap-1">
+                  <h1 className="font-display text-2xl leading-tight font-medium tracking-tight text-(--text-strong)">
+                    {t("auth:welcome")}
+                  </h1>
+                  <p className="text-sm leading-sm text-(--text-muted)">
+                    {t("auth:welcomeDescription")}
+                  </p>
+                </div>
+
+                <FieldGroup className="gap-4">
+                  <Field>
+                    <FieldLabel htmlFor="email">{t("auth:email")}</FieldLabel>
+                    <InputGroup className="h-[42px]">
+                      <InputGroupAddon>
+                        <Mail />
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        id="email"
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="you@example.com"
+                        required
+                      />
+                    </InputGroup>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="password">
+                      {t("auth:password")}
+                    </FieldLabel>
+                    <InputGroup className="h-[42px]">
+                      <InputGroupAddon>
+                        <KeyRound />
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        id="password"
+                        name="password"
+                        type="password"
+                        autoComplete="current-password"
+                        placeholder="••••••••••"
+                        required
+                      />
+                    </InputGroup>
+                  </Field>
+                </FieldGroup>
+
+                {errorAlert}
+
+                <LoginSubmitButton label={t("auth:signIn")} />
+
+                {oidcConfig.data?.enabled ? (
+                  <>
+                    <div className="flex items-center gap-3">
+                      <div className="h-px flex-1 bg-border" />
+                      <span className="type-eyebrow">{t("auth:or")}</span>
+                      <div className="h-px flex-1 bg-border" />
+                    </div>
+                    <OidcButton provider={oidcProvider} variant="secondary" />
+                  </>
+                ) : null}
+              </form>
+            )}
           </CardContent>
         </Card>
 
@@ -181,22 +219,69 @@ export function LoginPage({ oidcFailed = false }: { oidcFailed?: boolean }) {
   );
 }
 
+/** Hand-off to the provider. Secondary next to a password form, primary when
+ * it is the only way in. */
+function OidcButton({
+  provider,
+  variant,
+}: {
+  provider: OidcProvider;
+  variant: "default" | "secondary";
+}) {
+  const { t } = useTranslation();
+  const { Icon } = provider;
+  return (
+    <a
+      href="/auth/oidc/login"
+      className={buttonVariants({
+        variant,
+        size: "lg",
+        className: "w-full",
+      })}
+    >
+      {/* currentColor, not the brand hex: the mark sits on the mint primary
+          button in the OIDC-only state, where its own colour would not
+          carry enough contrast. aria-hidden drops the icon's built-in
+          <title> from the accessible name, which would otherwise read
+          "AutheliaContinue with Authelia". */}
+      <Icon data-icon="inline-start" aria-hidden />
+      {t("auth:continueWith", { provider: provider.label })}
+    </a>
+  );
+}
+
 /** The host this app is served from — a self-hosted instance marker, so a
  * user with tabs on two deployments can tell which one is asking. */
 function instanceHost(): string {
   return typeof window === "undefined" ? "" : window.location.host;
 }
 
-function oidcProviderLabel(providerName: string | null | undefined): string {
-  const name = providerName?.trim();
-  if (!name) return "OIDC";
+interface OidcProvider {
+  label: string;
+  Icon: IconType;
+}
 
-  const knownNames: Record<string, string> = {
-    authelia: "Authelia",
-    authentik: "Authentik",
-    keycloak: "Keycloak",
-  };
-  return knownNames[name.toLowerCase()] ?? name;
+/** Providers we can name and badge from OIDC_PROVIDER_NAME. Pocket ID and
+ * Zitadel have no Simple Icons mark, so they get their proper name and the
+ * generic OpenID badge. */
+const KNOWN_PROVIDERS: Record<string, OidcProvider> = {
+  authelia: { label: "Authelia", Icon: SiAuthelia },
+  authentik: { label: "Authentik", Icon: SiAuthentik },
+  keycloak: { label: "Keycloak", Icon: SiKeycloak },
+  pocketid: { label: "Pocket ID", Icon: SiOpenid },
+  zitadel: { label: "Zitadel", Icon: SiOpenid },
+};
+
+function resolveOidcProvider(
+  providerName: string | null | undefined,
+): OidcProvider {
+  const name = providerName?.trim();
+  if (!name) return { label: "OIDC", Icon: SiOpenid };
+
+  // Operators write the name freely — "Pocket ID", "pocket-id" and
+  // "pocketid" are the same provider.
+  const key = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return KNOWN_PROVIDERS[key] ?? { label: name, Icon: SiOpenid };
 }
 
 function LoginSubmitButton({ label }: { label: string }) {

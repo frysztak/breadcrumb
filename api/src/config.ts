@@ -16,6 +16,25 @@ if (
   env.TRANSCRIPTION_BASE_URL = env.BREADCRUMB_LLM_BASE_URL;
 }
 
+/**
+ * Env booleans are parsed EXPLICITLY, never with z.coerce.boolean(): JS
+ * Boolean("false") is true, so an operator writing =false would silently get
+ * the opposite of what they asked for. An empty value counts as unset (the
+ * fallback wins); anything other than a recognized truthy/falsy token fails
+ * config validation loudly instead.
+ */
+const booleanFlag = (fallback: boolean) =>
+  z
+    .string()
+    .optional()
+    .transform((raw) => {
+      const v = raw?.trim().toLowerCase() ?? "";
+      if (v === "") return fallback;
+      if (["true", "1", "yes", "on"].includes(v)) return true;
+      if (["false", "0", "no", "off"].includes(v)) return false;
+      throw new Error('must be "true" or "false"');
+    });
+
 const configSchema = z
   .object({
     NODE_ENV: z
@@ -34,6 +53,10 @@ const configSchema = z
     OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     OIDC_REDIRECT_URL: z.url().optional(),
     OIDC_PROVIDER_NAME: z.string().trim().min(1).optional(),
+    // OIDC-only mode: turns off the email/password form and the login
+    // procedure behind it, leaving the provider as the sole way in. Refused
+    // without a complete OIDC config below — nobody could sign in.
+    PASSWORD_LOGIN_ENABLED: booleanFlag(true),
     BLOB_BACKEND: z.enum(["fs", "s3"]).default("fs"),
     BLOB_FS_ROOT: z.string().default("./data/blobs"),
     S3_ENDPOINT: z.url().optional(),
@@ -85,20 +108,7 @@ const configSchema = z
     // (localhost test servers). The SSRF guard (private-IP rejection at both
     // DNS-lookup and connect time) is bypassed entirely when true — never
     // set this in production.
-    //
-    // Parsed EXPLICITLY, not z.coerce.boolean(): JS Boolean("false") is
-    // true, so an operator writing =false would silently disable the SSRF
-    // guard. Anything other than a recognized truthy/falsy token fails
-    // config validation loudly instead.
-    FETCH_ALLOW_PRIVATE_NETWORK: z
-      .string()
-      .default("false")
-      .transform((raw) => {
-        const v = raw.trim().toLowerCase();
-        if (["true", "1", "yes", "on"].includes(v)) return true;
-        if (["false", "0", "no", "off", ""].includes(v)) return false;
-        throw new Error('must be "true" or "false"');
-      }),
+    FETCH_ALLOW_PRIVATE_NETWORK: booleanFlag(false),
   })
   .superRefine((val, ctx) => {
     if (val.BLOB_BACKEND !== "s3") return;
@@ -163,6 +173,17 @@ const configSchema = z
         message: "requires a complete OIDC configuration",
       });
     }
+  })
+  .superRefine((val, ctx) => {
+    // Disabling passwords without a provider would lock every user out, so
+    // the instance refuses to boot rather than starting unreachable.
+    if (val.PASSWORD_LOGIN_ENABLED || val.OIDC_ISSUER !== undefined) return;
+    ctx.addIssue({
+      code: "custom",
+      path: ["PASSWORD_LOGIN_ENABLED"],
+      message:
+        "cannot be false without a complete OIDC configuration — no sign-in method would remain",
+    });
   });
 
 export type Config = z.infer<typeof configSchema>;

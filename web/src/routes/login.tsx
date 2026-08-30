@@ -9,13 +9,19 @@ export const Route = createFileRoute("/login")({
   validateSearch: (search: Record<string, unknown>): { oidc?: "error" } =>
     search.oidc === "error" ? { oidc: "error" } : {},
   beforeLoad: async () => {
-    const me = await queryClient.ensureQueryData({
-      ...api.auth.me.queryOptions(),
-      // ensureQueryData returns cached data without refetching regardless of
-      // staleTime — without this a server-side revocation leaves the guard
-      // passing from cache forever.
-      revalidateIfStale: true,
-    });
+    const [me] = await Promise.all([
+      queryClient.ensureQueryData({
+        ...api.auth.me.queryOptions(),
+        // ensureQueryData returns cached data without refetching regardless of
+        // staleTime — without this a server-side revocation leaves the guard
+        // passing from cache forever.
+        revalidateIfStale: true,
+      }),
+      // Which sign-in methods this instance offers decides the whole card, so
+      // resolve it here rather than letting the password form flash on an
+      // OIDC-only deployment.
+      queryClient.ensureQueryData(api.auth.oidcConfig.queryOptions()),
+    ]);
     if (me) throw redirect({ to: "/library" });
   },
   component: LoginRoute,
