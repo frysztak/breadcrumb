@@ -63,9 +63,12 @@ export interface RecipeRecord extends RecipeDocumentSource {
   sources: RecipeSource[];
 }
 
-export function blankRecipeDraft(language: string): RecipeDocumentDraft {
+export function blankRecipeDraft(
+  language: string,
+  title = "",
+): RecipeDocumentDraft {
   return {
-    title: "",
+    title,
     servings: "",
     language: language.slice(0, 2).toLowerCase() || "en",
     notes: "",
@@ -77,6 +80,7 @@ export function blankRecipeDraft(language: string): RecipeDocumentDraft {
 
 export function RecipeEditor({
   initialRecipe,
+  initialTitle,
   initialLanguage,
   units,
   onSave,
@@ -85,6 +89,8 @@ export function RecipeEditor({
   disableNavigationGuard = false,
 }: {
   initialRecipe: RecipeRecord | null;
+  /** Blank editor only: the name Capture's "Start blank" lane collected. */
+  initialTitle?: string;
   initialLanguage: string;
   units: UnitOption[];
   onSave: (
@@ -97,7 +103,7 @@ export function RecipeEditor({
   const { t } = useTranslation();
   const [initialDraft] = React.useState<RecipeDocumentDraft>(() =>
     initialRecipe === null
-      ? blankRecipeDraft(initialLanguage)
+      ? blankRecipeDraft(initialLanguage, initialTitle)
       : draftFromRecipe(initialRecipe),
   );
   const validate = (

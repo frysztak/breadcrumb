@@ -9,6 +9,9 @@ import { CaptureScreen } from "./capture-screen";
  * photos" cap error must survive a partially accepted selection — the
  * previous code wiped the error whenever at least one file was accepted,
  * silently dropping the rejected page.
+ *
+ * Since the redesign (variant 1b) the four lanes share one card behind a tab
+ * switcher, so each test opens the lane it exercises via `lane`.
  */
 
 function photo(name: string, type = "image/jpeg"): File {
@@ -23,10 +26,17 @@ function oversizedPhoto(name: string): File {
   return file;
 }
 
-function renderScreen(
-  onQueueUrl: () => Promise<void> = async () => {},
-  onTranslateChange: (value: boolean) => void = () => {},
-) {
+function renderScreen({
+  lane = "url",
+  onQueueUrl = async () => {},
+  onTranslateChange = () => {},
+  onOpenEditor = vi.fn(),
+}: {
+  lane?: "url" | "text" | "photo" | "blank";
+  onQueueUrl?: () => Promise<void>;
+  onTranslateChange?: (value: boolean) => void;
+  onOpenEditor?: (title: string) => void;
+} = {}) {
   const onQueuePhotos = vi.fn();
   const onQueueText = vi.fn();
   const utils = render(
@@ -37,38 +47,32 @@ function renderScreen(
         primaryLanguage: "en",
       }}
       translate={false}
+      initialLane={lane}
       onTranslateChange={onTranslateChange}
       onQueueUrl={onQueueUrl}
       onQueuePhotos={onQueuePhotos}
       onQueueText={onQueueText}
-      onOpenEditor={() => {}}
+      onOpenEditor={onOpenEditor}
     />,
   );
-  const input = utils.container.querySelector('input[type="file"]')!;
+  const fileInput = () => utils.container.querySelector('input[type="file"]')!;
   const select = (files: File[]) =>
-    fireEvent.change(input, { target: { files } });
+    fireEvent.change(fileInput(), { target: { files } });
   return {
     ...utils,
-    input,
+    fileInput,
     select,
     onQueuePhotos,
     onQueueText,
     onQueueUrl,
+    onOpenEditor,
   };
 }
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   // jsdom does not implement createObjectURL; the screen calls it for
-  // previews. Also stub matchMedia for useIsMobile (desktop layout).
-  vi.stubGlobal(
-    "matchMedia",
-    vi.fn().mockReturnValue({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }),
-  );
+  // previews.
   let seq = 0;
   URL.createObjectURL = vi.fn(() => `blob:test-${seq++}`);
   URL.revokeObjectURL = vi.fn();
@@ -78,7 +82,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("CaptureScreen photo lane — cap errors", () => {
   it("keeps the 'too many photos' error visible when a 5-photo selection is partially accepted", async () => {
-    const { select } = renderScreen();
+    const { select } = renderScreen({ lane: "photo" });
     select([
       photo("1.jpg"),
       photo("2.jpg"),
@@ -94,8 +98,11 @@ describe("CaptureScreen photo lane — cap errors", () => {
   });
 
   it("rejects HEIC locally and does not offer it in the file picker", () => {
-    const { input, select } = renderScreen();
-    expect(input).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
+    const { fileInput, select } = renderScreen({ lane: "photo" });
+    expect(fileInput()).toHaveAttribute(
+      "accept",
+      "image/jpeg,image/png,image/webp",
+    );
 
     select([photo("iphone.heic", "image/heic")]);
 
@@ -108,7 +115,7 @@ describe("CaptureScreen photo lane — cap errors", () => {
   });
 
   it("clears a previous error when a later selection is fully accepted", async () => {
-    const { select } = renderScreen();
+    const { select } = renderScreen({ lane: "photo" });
     select([oversizedPhoto("big.jpg")]);
     expect(screen.getByText(/over 25 MB/)).toBeInTheDocument();
 
@@ -117,9 +124,42 @@ describe("CaptureScreen photo lane — cap errors", () => {
     expect(screen.queryByText(/over 25 MB/)).not.toBeInTheDocument();
   });
 
+  it("submits the photo lane through its form action", async () => {
+    const { select, onQueuePhotos } = renderScreen({ lane: "photo" });
+    const file = photo("page.jpg");
+    select([file]);
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Queue 1 photo" }).closest("form")!,
+    );
+
+    await waitFor(() => expect(onQueuePhotos).toHaveBeenCalledWith([file]));
+    await waitFor(() => expect(screen.queryAllByAltText("")).toHaveLength(0));
+  });
+});
+
+describe("CaptureScreen lanes", () => {
+  it("shows one lane at a time and switches on the tab strip", async () => {
+    renderScreen();
+    expect(
+      screen.getByRole("textbox", { name: "Paste a URL" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Paste text" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Paste text" }));
+
+    expect(
+      await screen.findByRole("textbox", { name: "Paste text" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Paste a URL" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("submits the URL action with a named uncontrolled input and resets on success", async () => {
     const onQueueUrl = vi.fn().mockResolvedValue(undefined);
-    renderScreen(onQueueUrl);
+    renderScreen({ onQueueUrl });
     const input = screen.getByRole("textbox", { name: "Paste a URL" });
     fireEvent.change(input, {
       target: { value: " https://example.com/recipe " },
@@ -134,7 +174,7 @@ describe("CaptureScreen photo lane — cap errors", () => {
 
   it("renders URL validation errors from the form action", async () => {
     const onQueueUrl = vi.fn().mockResolvedValue(undefined);
-    renderScreen(onQueueUrl);
+    renderScreen({ onQueueUrl });
     const input = screen.getByRole("textbox", { name: "Paste a URL" });
     fireEvent.change(input, { target: { value: "not-a-url" } });
     fireEvent.submit(input.closest("form")!);
@@ -146,7 +186,7 @@ describe("CaptureScreen photo lane — cap errors", () => {
   });
 
   it("queues pasted text and resets the textarea on success", async () => {
-    const { onQueueText } = renderScreen();
+    const { onQueueText } = renderScreen({ lane: "text" });
     const textarea = screen.getByRole("textbox", { name: "Paste text" });
     fireEvent.change(textarea, {
       target: { value: "  Soup from a chat message\n1 onion  Fry it.  " },
@@ -162,7 +202,7 @@ describe("CaptureScreen photo lane — cap errors", () => {
   });
 
   it("queues pasted text with Ctrl+Enter", async () => {
-    const { onQueueText } = renderScreen();
+    const { onQueueText } = renderScreen({ lane: "text" });
     const textarea = screen.getByRole("textbox", { name: "Paste text" });
     fireEvent.change(textarea, { target: { value: "Soup\n1 onion\nFry." } });
     fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
@@ -173,7 +213,7 @@ describe("CaptureScreen photo lane — cap errors", () => {
   });
 
   it("guards pasted text at the server's 200,000-character limit", async () => {
-    const { onQueueText } = renderScreen();
+    const { onQueueText } = renderScreen({ lane: "text" });
     const textarea = screen.getByRole("textbox", { name: "Paste text" });
     fireEvent.change(textarea, { target: { value: "x".repeat(200_001) } });
     fireEvent.submit(textarea.closest("form")!);
@@ -186,22 +226,31 @@ describe("CaptureScreen photo lane — cap errors", () => {
 
   it("passes the translate toggle changes to the page", () => {
     const onTranslateChange = vi.fn();
-    renderScreen(async () => {}, onTranslateChange);
+    renderScreen({ onTranslateChange });
     fireEvent.click(
       screen.getByRole("checkbox", { name: /Translate to English/ }),
     );
     expect(onTranslateChange).toHaveBeenCalledWith(true);
   });
 
-  it("submits the photo lane through its form action", async () => {
-    const { select, onQueuePhotos } = renderScreen();
-    const file = photo("page.jpg");
-    select([file]);
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Queue 1 photo" }).closest("form")!,
-    );
+  it("carries the optional name from the blank lane into the editor", async () => {
+    const { onOpenEditor } = renderScreen({ lane: "blank" });
+    const input = screen.getByRole("textbox", {
+      name: "Recipe name (optional)",
+    });
+    fireEvent.change(input, { target: { value: "  Sunday stew  " } });
+    fireEvent.submit(input.closest("form")!);
 
-    await waitFor(() => expect(onQueuePhotos).toHaveBeenCalledWith([file]));
-    await waitFor(() => expect(screen.queryAllByAltText("")).toHaveLength(0));
+    await waitFor(() =>
+      expect(onOpenEditor).toHaveBeenCalledWith("Sunday stew"),
+    );
+  });
+
+  it("keeps the blank lane out of the translate toggle", () => {
+    renderScreen({ lane: "blank" });
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("You'll save it whenever you're ready"),
+    ).toBeInTheDocument();
   });
 });

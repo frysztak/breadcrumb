@@ -15,13 +15,10 @@ export const Route = createFileRoute("/_app/capture")({
 
 function CapturePending() {
   return (
-    <div className="mx-auto flex w-full max-w-(--content-max) flex-col gap-4 px-6 pt-8">
+    <div className="mx-auto flex w-full max-w-[680px] flex-col gap-4 px-4 pt-6 sm:px-6 sm:pt-8">
       <Skeleton className="h-10 w-56" />
-      <div className="grid gap-5 sm:grid-cols-3">
-        <Skeleton className="h-64 rounded-xl" />
-        <Skeleton className="h-64 rounded-xl" />
-        <Skeleton className="h-64 rounded-xl" />
-      </div>
+      <Skeleton className="h-5 w-full max-w-[520px]" />
+      <Skeleton className="h-[430px] rounded-xl" />
     </div>
   );
 }

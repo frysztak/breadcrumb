@@ -1,6 +1,12 @@
 {
   "title": "Dodaj przepis",
   "intro": "Cokolwiek wskażesz, Breadcrumb spróbuje. Wynik trafi jako szkic do poprawienia — nic nie jest zapisywane jako pewnik.",
+  "tabs": {
+    "url": "Adres URL",
+    "text": "Wklej tekst",
+    "photo": "Zdjęcie",
+    "blank": "Od zera"
+  },
   "lanes": {
     "url": {
       "title": "Wklej adres URL",
@@ -32,7 +38,8 @@
         "unsupported": "{name} to nieobsługiwany format. Użyj JPEG, PNG lub WebP.",
         "heic": "{name} ma format HEIC. Przed przesłaniem przekonwertuj go do JPEG lub PNG.",
         "uploadFailed": "Przesyłanie nie powiodło się — serwer odrzucił zdjęcia. Spróbuj ponownie z mniejszą liczbą lub mniejszymi plikami."
-      }
+      },
+      "count": "{count, plural, =0 {Brak zdjęć} one {# zdjęcie} few {# zdjęcia} other {# zdjęć}}"
     },
     "text": {
       "title": "Wklej tekst",
@@ -52,7 +59,9 @@
       "hint": "Wpisz przepis samodzielnie",
       "text": "Otwiera edytor z pustym przepisem.",
       "open": "Otwórz edytor",
-      "comingSoon": "Edytor przepisów pojawi się w następnym etapie."
+      "comingSoon": "Edytor przepisów pojawi się w następnym etapie.",
+      "namePlaceholder": "Nazwa przepisu (opcjonalnie)",
+      "footnote": "Zapiszesz go, kiedy zechcesz"
     }
   },
   "translate": {

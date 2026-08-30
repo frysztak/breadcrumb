@@ -6,13 +6,26 @@ import i18n from "@/i18n";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 
 export const Route = createFileRoute("/_app/recipes/new")({
+  // Capture's "Start blank" lane carries the optional recipe name it asked
+  // for straight into the editor's title field.
+  validateSearch: (search: Record<string, unknown>): { title?: string } => ({
+    title:
+      typeof search.title === "string" && search.title !== ""
+        ? search.title
+        : undefined,
+  }),
   loader: ({ context }) =>
     context.queryClient.ensureQueryData(
       api.units.list.queryOptions({ language: i18n.language }),
     ),
   pendingComponent: RecipeCreatePending,
-  component: RecipeCreatePage,
+  component: RecipeCreateRoute,
 });
+
+function RecipeCreateRoute() {
+  const { title } = Route.useSearch();
+  return <RecipeCreatePage initialTitle={title} />;
+}
 
 function RecipeCreatePending() {
   return (

@@ -1,6 +1,12 @@
 {
   "title": "Add recipe",
   "intro": "Anything you can point at, Breadcrumb will try. Whatever it makes of it lands as a draft for you to correct — nothing is saved as gospel.",
+  "tabs": {
+    "url": "URL",
+    "text": "Paste text",
+    "photo": "Photo",
+    "blank": "Start blank"
+  },
   "lanes": {
     "url": {
       "title": "Paste a URL",
@@ -32,7 +38,8 @@
         "unsupported": "{name} isn't a supported image. Use JPEG, PNG or WebP.",
         "heic": "{name} is HEIC. Convert it to JPEG or PNG before uploading.",
         "uploadFailed": "Upload failed — the server rejected the photos. Try again with fewer or smaller files."
-      }
+      },
+      "count": "{count, plural, =0 {No photos yet} one {# photo} other {# photos}}"
     },
     "text": {
       "title": "Paste text",
@@ -52,7 +59,9 @@
       "hint": "Type it out yourself",
       "text": "Opens the editor with an empty recipe.",
       "open": "Open the editor",
-      "comingSoon": "The recipe editor arrives with the next milestone."
+      "comingSoon": "The recipe editor arrives with the next milestone.",
+      "namePlaceholder": "Recipe name (optional)",
+      "footnote": "You'll save it whenever you're ready"
     }
   },
   "translate": {

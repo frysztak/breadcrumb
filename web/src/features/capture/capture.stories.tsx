@@ -3,8 +3,9 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { TooltipProvider } from "@/shared/components/ui/tooltip";
 import { CaptureScreen, type CaptureCapabilities } from "./capture-screen";
 
-// Add recipe screen states (breadcrumb-2dn.10): empty form, with-preview,
-// vision-disabled, submitting. The screen is presentational — stories feed
+// Add recipe screen states (redesign variant 1b): one card, four lanes
+// behind a switcher. Stories open each lane plus the vision-disabled and
+// submitting states. The screen is presentational — stories feed
 // capabilities and callbacks directly, no tRPC/query providers needed.
 const CAPS: CaptureCapabilities = {
   hasVision: true,
@@ -45,9 +46,24 @@ export const EmptyForm: Story = {
   },
 };
 
+export const TextLane: Story = {
+  args: {
+    ...EmptyForm.args,
+    initialLane: "text",
+  },
+};
+
+export const BlankLane: Story = {
+  args: {
+    ...EmptyForm.args,
+    initialLane: "blank",
+  },
+};
+
 export const VisionDisabled: Story = {
   args: {
     ...EmptyForm.args,
+    initialLane: "photo",
     capabilities: { ...CAPS, hasVision: false },
   },
 };
@@ -55,6 +71,7 @@ export const VisionDisabled: Story = {
 export const WithPreview: Story = {
   args: {
     ...EmptyForm.args,
+    initialLane: "photo",
     initialPhotos: [
       photoFile("page-1.jpg", "image/jpeg"),
       photoFile("page-2.jpg", "image/jpeg"),

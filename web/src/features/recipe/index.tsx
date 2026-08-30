@@ -181,7 +181,7 @@ export function RecipeEditPage({ recipeId }: { recipeId: string }) {
 }
 
 /** Blank editor reached from Capture's "Start blank" lane. */
-export function RecipeCreatePage() {
+export function RecipeCreatePage({ initialTitle }: { initialTitle?: string }) {
   const { i18n } = useTranslation();
   const router = useRouter();
   const unitsQuery = useQuery(
@@ -198,6 +198,7 @@ export function RecipeCreatePage() {
     <RecipeEditor
       key="new"
       initialRecipe={null}
+      initialTitle={initialTitle}
       initialLanguage={i18n.language}
       units={unitsQuery.data ?? []}
       onSave={async (draft) => {

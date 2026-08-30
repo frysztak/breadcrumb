@@ -166,7 +166,12 @@ export function CapturePage() {
             throw new Error(inlineSubmitError(err));
           }
         }}
-        onOpenEditor={() => void router.navigate({ to: "/recipes/new" })}
+        onOpenEditor={(title) =>
+          void router.navigate({
+            to: "/recipes/new",
+            search: title === "" ? {} : { title },
+          })
+        }
       />
     </>
   );
