@@ -74,6 +74,8 @@
     "instagramLoginRequired": "Instagram wymaga prawidłowego pliku cookie logowania dla tego wideo. Poproś administratora instancji o odświeżenie INSTAGRAM_COOKIES_FILE.",
     "instagramCookieUnreadable": "Nie można odczytać skonfigurowanego pliku cookie Instagrama.",
     "instagramNoVideo": "Ten post na Instagramie nie zawiera wideo, które można pobrać.",
+    "youtubeLoginRequired": "YouTube wymaga prawidłowego pliku cookie logowania dla tego wideo.",
+    "youtubeNoVideo": "Ten adres YouTube nie zawiera wideo, które można pobrać.",
     "videoTooLarge": "Wideo jest zbyt duże do zaimportowania (maksymalnie {maxMb} MB).",
     "videoTooLong": "Wideo jest zbyt długie do zaimportowania (maksymalnie {maxMinutes} min).",
     "videoToolsUnavailable": "Import wideo wymaga yt-dlp, ffmpeg i ffprobe na serwerze.",

@@ -9,6 +9,7 @@ import {
   instagramDownloadOptions,
   mapYtDlpError,
   MAX_INSTAGRAM_DURATION_SECONDS,
+  youtubeDownloadOptions,
 } from "../../../src/domain/import/instagram-video.js";
 
 describe("Instagram yt-dlp safety options", () => {
@@ -39,6 +40,20 @@ describe("Instagram yt-dlp safety options", () => {
     expect(
       instagramDownloadOptions("/work", "/work/instagram-cookies.txt").cookies,
     ).toBe("/work/instagram-cookies.txt");
+  });
+
+  it("uses the same bounded options for YouTube without Instagram cookies", () => {
+    expect(youtubeDownloadOptions("/work")).toMatchObject({
+      noPlaylist: true,
+      playlistItems: "1",
+      maxFilesize: "250M",
+      matchFilter: `!is_live & duration <=? ${MAX_INSTAGRAM_DURATION_SECONDS}`,
+      format: "bestvideo*+bestaudio/best",
+      mergeOutputFormat: "mp4",
+      writeInfoJson: true,
+      writeThumbnail: true,
+    });
+    expect(youtubeDownloadOptions("/work").cookies).toBeUndefined();
   });
 
   it("copies a read-only cookie secret independently for concurrent jobs", async () => {
@@ -95,6 +110,19 @@ describe("Instagram yt-dlp error mapping", () => {
     expect(mapYtDlpError(new Error("HTTP Error 404"), "")).toMatchObject({
       name: "PermanentError",
       userMessage: { key: "inbox:error.instagramNoVideo" },
+    });
+  });
+
+  it("maps YouTube access errors to the YouTube message", () => {
+    expect(
+      mapYtDlpError(
+        new Error("Sign in to confirm you're not a bot"),
+        "",
+        "youtube",
+      ),
+    ).toMatchObject({
+      name: "PermanentError",
+      userMessage: { key: "inbox:error.youtubeLoginRequired" },
     });
   });
 

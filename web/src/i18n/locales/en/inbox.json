@@ -74,6 +74,8 @@
     "instagramLoginRequired": "Instagram requires a valid login cookie for this video. Ask your instance admin to refresh INSTAGRAM_COOKIES_FILE.",
     "instagramCookieUnreadable": "The configured Instagram cookie file cannot be read.",
     "instagramNoVideo": "This Instagram post does not contain a downloadable video.",
+    "youtubeLoginRequired": "YouTube requires a valid logged-in cookie for this video.",
+    "youtubeNoVideo": "This YouTube URL does not contain a downloadable video.",
     "videoTooLarge": "The video is too large to import (maximum {maxMb} MB).",
     "videoTooLong": "The video is too long to import (maximum {maxMinutes} minutes).",
     "videoToolsUnavailable": "Video import needs yt-dlp, ffmpeg, and ffprobe on the server.",

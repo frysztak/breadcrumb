@@ -30,6 +30,15 @@ describe("normaliseUrl", () => {
     );
   });
 
+  it("canonicalises equivalent YouTube video links", () => {
+    expect(
+      normaliseUrl("https://m.youtube.com/shorts/dQw4w9WgXcQ?si=tracking#t=10"),
+    ).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(
+      normaliseUrl("https://youtu.be/dQw4w9WgXcQ?list=playlist&t=10"),
+    ).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  });
+
   it("keeps path case, protocol, port, and root slash significant", () => {
     expect(normaliseUrl("https://example.com/Recipe")).toBe(
       "https://example.com/Recipe",

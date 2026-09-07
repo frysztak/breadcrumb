@@ -48,7 +48,7 @@ afterAll(() => {
   rmSync(fixtureRoot, { recursive: true, force: true });
 });
 
-async function videoJob() {
+async function videoJob(inputRef = "https://www.instagram.com/reel/RECIPE_1/") {
   const user = await makeUser(db, {
     email: `video-${crypto.randomUUID()}@example.com`,
   });
@@ -57,7 +57,7 @@ async function videoJob() {
     .values({
       createdByUserId: user.id,
       inputKind: "video",
-      inputRef: "https://www.instagram.com/reel/RECIPE_1/",
+      inputRef,
       status: "running",
       step: "video_fetch",
       attempts: 1,
@@ -67,7 +67,7 @@ async function videoJob() {
   return job!;
 }
 
-describe("Instagram video pipeline branch", () => {
+describe("social video pipeline branch", () => {
   it("persists source media before transcription, then merges caption and speech", async () => {
     const job = await videoJob();
     const videoPath = path.join(fixtureRoot, `${job.id}.mp4`);
@@ -197,6 +197,47 @@ describe("Instagram video pipeline branch", () => {
       model: "fixture-transcription",
       promptTokens: 20,
       completionTokens: 12,
+    });
+  });
+
+  it("infers YouTube provenance for a legacy downloader result", async () => {
+    const job = await videoJob("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    const videoPath = path.join(fixtureRoot, `${job.id}-youtube.mp4`);
+    await writeFile(videoPath, Buffer.from("fixture mp4 source"));
+
+    await videoFetchImport(job.id, {
+      store,
+      downloader: async (url, consume) => {
+        expect(url).toBe(job.inputRef);
+        return consume({
+          videoPath,
+          audioPath: null,
+          thumbnailPath: null,
+          // Older downloader seams did not carry platform in metadata. The
+          // job URL still lets persistence assign the correct provenance.
+          metadata: {
+            id: "dQw4w9WgXcQ",
+            title: "Recipe video",
+            caption: "Ingredients: 2 eggs.",
+            durationSeconds: 30,
+            webpageUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            uploader: "Recipe Cook",
+            uploaderId: "channel",
+            channel: "Recipe Cook",
+            hasAudio: false,
+          },
+        });
+      },
+    });
+
+    const [source] = await db
+      .select()
+      .from(schema.sources)
+      .where(eq(schema.sources.importJobId, job.id));
+    expect(source).toMatchObject({
+      kind: "video",
+      structuredData: expect.objectContaining({ platform: "youtube" }),
+      readerText: "YouTube description:\nIngredients: 2 eggs.",
     });
   });
 

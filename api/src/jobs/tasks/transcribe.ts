@@ -7,7 +7,7 @@ import {
 import { config } from "../../config.js";
 import { db } from "../../db/client.js";
 import { blobDerivatives, blobs, sources } from "../../db/schema/index.js";
-import { MAX_INSTAGRAM_AUDIO_BYTES } from "../../domain/import/instagram-video.js";
+import { MAX_VIDEO_AUDIO_BYTES } from "../../domain/import/instagram-video.js";
 import {
   parseVideoSourceMetadata,
   videoReaderText,
@@ -91,10 +91,14 @@ export async function transcribeVideoImport(
     });
   }
 
-  const readerText = videoReaderText(metadata.caption, transcript);
+  const readerText = videoReaderText(
+    metadata.caption,
+    transcript,
+    metadata.platform,
+  );
   if (readerText === null) {
     throw new PermanentError(
-      "the Instagram caption and audio contain no recognisable recipe text",
+      "the video description/caption and audio contain no recognisable recipe text",
       { key: IMPORT_ERROR_KEYS.pageNoRecipe },
     );
   }
@@ -133,7 +137,7 @@ async function readAudio(
   for await (const chunk of stream) {
     const bytes = Buffer.from(chunk);
     size += bytes.length;
-    if (size > MAX_INSTAGRAM_AUDIO_BYTES) {
+    if (size > MAX_VIDEO_AUDIO_BYTES) {
       throw new PermanentError("video transcription audio is too large", {
         key: IMPORT_ERROR_KEYS.videoTooLong,
         params: { maxMinutes: 30 },

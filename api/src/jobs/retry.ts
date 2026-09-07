@@ -117,6 +117,8 @@ export const IMPORT_ERROR_KEYS = {
   instagramLoginRequired: "inbox:error.instagramLoginRequired",
   instagramCookieUnreadable: "inbox:error.instagramCookieUnreadable",
   instagramNoVideo: "inbox:error.instagramNoVideo",
+  youtubeLoginRequired: "inbox:error.youtubeLoginRequired",
+  youtubeNoVideo: "inbox:error.youtubeNoVideo",
   videoTooLarge: "inbox:error.videoTooLarge",
   videoTooLong: "inbox:error.videoTooLong",
   videoToolsUnavailable: "inbox:error.videoToolsUnavailable",
@@ -188,6 +190,10 @@ const IMPORT_ERROR_TEXT: Record<
     "The configured Instagram cookie file cannot be read.",
   [IMPORT_ERROR_KEYS.instagramNoVideo]:
     "This Instagram post does not contain a downloadable video.",
+  [IMPORT_ERROR_KEYS.youtubeLoginRequired]:
+    "YouTube requires a valid logged-in cookie for this video.",
+  [IMPORT_ERROR_KEYS.youtubeNoVideo]:
+    "This YouTube URL does not contain a downloadable video.",
   [IMPORT_ERROR_KEYS.videoTooLarge]:
     "The video is too large to import (maximum {maxMb} MB).",
   [IMPORT_ERROR_KEYS.videoTooLong]:

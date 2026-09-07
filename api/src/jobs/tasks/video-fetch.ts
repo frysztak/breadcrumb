@@ -12,12 +12,16 @@ import {
   audioFileStream,
   videoFileStream,
   withDownloadedInstagramVideo,
-  type ConsumeInstagramDownload,
-  type DownloadedInstagramVideo,
+  withDownloadedYoutubeVideo,
+  type ConsumeVideoDownload,
+  type DownloadedVideo,
+  type VideoPlatform,
 } from "../../domain/import/instagram-video.js";
 import { videoReaderText } from "../../domain/import/video-text.js";
 import { chain } from "../../domain/jobs/state.js";
 import { fileTypeFromPath } from "../../file-type.js";
+import { isInstagramMediaUrl } from "../../domain/import/instagram.js";
+import { youtubeVideoUrl } from "../../domain/import/youtube.js";
 import { logger } from "../../logger.js";
 import type { BlobStore } from "../../storage/blob-store.js";
 import { blobStore as defaultBlobStore } from "../../storage/index.js";
@@ -47,13 +51,13 @@ export async function videoFetchImport(
     store?: BlobStore;
     downloader?: <T>(
       url: string,
-      consume: ConsumeInstagramDownload<T>,
+      consume: ConsumeVideoDownload<T>,
     ) => Promise<T>;
   } = {},
 ): Promise<void> {
   const job = await loadImportJob(jobId);
   if (job.inputKind !== "video" || job.inputRef === null) {
-    throw new PermanentError("video fetch requires an Instagram URL job");
+    throw new PermanentError("video fetch requires a supported video URL job");
   }
 
   // The source + next enqueue commit together below. This guard makes a
@@ -72,19 +76,41 @@ export async function videoFetchImport(
   }
 
   const store = opts.store ?? (await defaultBlobStore);
-  const downloader = opts.downloader ?? withDownloadedInstagramVideo;
+  const downloader =
+    opts.downloader ??
+    (async <T>(url: string, consume: ConsumeVideoDownload<T>) => {
+      const platform = videoPlatformForUrl(url);
+      if (platform === null) {
+        throw new PermanentError("this is not a supported video URL");
+      }
+      return platform === "instagram"
+        ? withDownloadedInstagramVideo(url, consume)
+        : withDownloadedYoutubeVideo(url, consume);
+    });
   await downloader(job.inputRef, async (download) => {
     await persistDownloadedVideo(store, job, download);
   });
 }
 
+function videoPlatformForUrl(url: string): VideoPlatform | null {
+  if (isInstagramMediaUrl(url)) return "instagram";
+  if (youtubeVideoUrl(url) !== null) return "youtube";
+  return null;
+}
+
 async function persistDownloadedVideo(
   store: BlobStore,
   job: Awaited<ReturnType<typeof loadImportJob>>,
-  download: DownloadedInstagramVideo,
+  download: DownloadedVideo,
 ): Promise<void> {
   // Blob I/O stays outside the transaction. The rows are content-addressed;
   // if persistence rolls back, a retry reuses rather than duplicates bytes.
+  // Legacy downloader seams omitted platform; infer it from the captured URL
+  // so their metadata still persists correctly.
+  const platform =
+    download.metadata.platform ??
+    videoPlatformForUrl(job.inputRef ?? "") ??
+    "instagram";
   const video = await store.put(videoFileStream(download), "video/mp4");
   const audioStream = audioFileStream(download);
   const audio =
@@ -112,13 +138,13 @@ async function persistDownloadedVideo(
       }
     } catch (err) {
       // A poster is presentation, not recipe evidence. Keep the downloaded
-      // video/caption/audio useful when Instagram's thumbnail is malformed.
+      // video/caption/audio useful when a platform's thumbnail is malformed.
       logger.warn({ err, jobId: job.id }, "video poster skipped");
     }
   }
 
   const metadata = {
-    platform: "instagram" as const,
+    platform,
     id: download.metadata.id,
     title: download.metadata.title,
     caption: download.metadata.caption,
@@ -137,7 +163,7 @@ async function persistDownloadedVideo(
         importJobId: job.id,
         url: download.metadata.webpageUrl,
         blobId: video.id,
-        readerText: videoReaderText(download.metadata.caption, null),
+        readerText: videoReaderText(download.metadata.caption, null, platform),
         structuredData: metadata,
         contentSha256: video.sha256,
       })

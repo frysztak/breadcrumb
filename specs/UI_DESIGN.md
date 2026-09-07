@@ -62,12 +62,12 @@ banner only; no offline mode in Phase 1).
 Single action, several inputs. Modal or dedicated screen — either work.
 
 - **Paste URL** → queue web import, or the video branch for a recognised
-  Instagram Reel/post URL.
+  Instagram Reel/post or YouTube video URL.
 - **Upload / drop image** (also camera capture on mobile) → queue OCR import.
 - **Start blank** → open recipe editor (§5) with empty recipe. Manual entry
   is Foundation CRUD, not capture, but belong behind same button — users don't distinguish.
 - **Translate to «instance primary language»** checkbox (default on, sticky
-  per user). Applies to URL (including Instagram video) and image paths — when
+  per user). Applies to URL (including social video) and image paths — when
   on, pipeline runs an LLM translate step before ingredient matching (§3).
   Start-blank ignore it;
   user types in whatever language they like.

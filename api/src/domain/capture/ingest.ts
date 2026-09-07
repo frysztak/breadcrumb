@@ -5,6 +5,7 @@ import { importJobBlobs, importJobs, sources } from "../../db/schema/index.js";
 import { AppError } from "../../errors.js";
 import { enqueue, importJobKey } from "../../jobs/index.js";
 import { isInstagramMediaUrl } from "../import/instagram.js";
+import { isYouTubeVideoUrl } from "../import/youtube.js";
 import { normaliseUrl } from "../import/normalise-url.js";
 import { advance, taskNameForStep, type PipelineStep } from "../jobs/state.js";
 import { notify } from "../notifications/index.js";
@@ -107,6 +108,8 @@ export interface UrlCaptureJobResult {
 
 /**
  * The URL ingest write with the cheap dedupe lookup (breadcrumb-2dn.18).
+ * Recognised Instagram and YouTube video URLs use the social-video branch;
+ * every other HTTP(S) URL uses the web fetch branch.
  *
  * Before any fetch/extraction/model work is scheduled, the normalised URL
  * is looked up against sources.normalised_url (the same key the final
@@ -130,9 +133,10 @@ export async function createUrlCaptureJob(
   tx: DbTx,
   input: CreateUrlCaptureJobInput,
 ): Promise<UrlCaptureJobResult> {
-  const isInstagramVideo = isInstagramMediaUrl(input.url);
-  const inputKind = isInstagramVideo ? "video" : "url";
-  const firstStep: PipelineStep = isInstagramVideo ? "video_fetch" : "fetch";
+  const isVideoUrl =
+    isInstagramMediaUrl(input.url) || isYouTubeVideoUrl(input.url);
+  const inputKind = isVideoUrl ? "video" : "url";
+  const firstStep: PipelineStep = isVideoUrl ? "video_fetch" : "fetch";
   const normalised = normaliseUrl(input.url);
   const existing =
     normalised === null

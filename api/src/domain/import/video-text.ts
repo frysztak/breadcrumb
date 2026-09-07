@@ -1,5 +1,7 @@
+export type VideoPlatform = "instagram" | "youtube";
+
 export interface VideoSourceMetadata {
-  platform: "instagram";
+  platform: VideoPlatform;
   id: string;
   title: string | null;
   caption: string | null;
@@ -16,14 +18,14 @@ export function parseVideoSourceMetadata(
   if (typeof value !== "object" || value === null) return null;
   const candidate = value as Partial<VideoSourceMetadata>;
   if (
-    candidate.platform !== "instagram" ||
+    (candidate.platform !== "instagram" && candidate.platform !== "youtube") ||
     typeof candidate.id !== "string" ||
     typeof candidate.hasAudio !== "boolean"
   ) {
     return null;
   }
   return {
-    platform: "instagram",
+    platform: candidate.platform,
     id: candidate.id,
     title: nullableString(candidate.title),
     caption: nullableString(candidate.caption),
@@ -43,12 +45,15 @@ export function parseVideoSourceMetadata(
 export function videoReaderText(
   caption: string | null,
   transcript: string | null,
+  platform: VideoPlatform = "instagram",
 ): string | null {
   const sections: string[] = [];
   const cleanCaption = clean(caption);
   const cleanTranscript = clean(transcript);
   if (cleanCaption !== null) {
-    sections.push(`Instagram caption:\n${cleanCaption}`);
+    const captionLabel =
+      platform === "youtube" ? "YouTube description" : "Instagram caption";
+    sections.push(`${captionLabel}:\n${cleanCaption}`);
   }
   if (cleanTranscript !== null) {
     sections.push(`Spoken audio transcript:\n${cleanTranscript}`);

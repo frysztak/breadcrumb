@@ -1,8 +1,9 @@
 # Breadcrumb
 
 Recipe capture and cooking, for a small group of people sharing one kitchen
-instance. Capture from a URL, Instagram video, photos or pasted text; the
-import pipeline transcribes, structures and reviews it into the shared library.
+instance. Capture from a URL, Instagram or YouTube video, photos or pasted text;
+the import pipeline transcribes, structures and reviews it into the shared
+library.
 
 Design and technical decisions live in [`specs/`](specs/):
 
@@ -121,12 +122,12 @@ Generate a suitable client secret and its Authelia digest with:
 docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
 ```
 
-## Instagram video import
+## Social-video import
 
-Instagram Reel/post URLs use `yt-dlp` to retain the original MP4 and poster,
-`ffmpeg` to extract bounded audio, and an OpenAI-compatible speech-to-text
-endpoint. The caption and transcript are labelled separately and then join the
-normal recipe pipeline at its structure step.
+Instagram Reel/post and YouTube video URLs use `yt-dlp` to retain the original
+MP4 and poster, `ffmpeg` to extract bounded audio, and an OpenAI-compatible
+speech-to-text endpoint. The description/caption and transcript are labelled
+separately and then join the normal recipe pipeline at its structure step.
 
 Configure:
 
@@ -134,7 +135,7 @@ Configure:
 TRANSCRIPTION_BASE_URL=https://api.openai.com/v1 # defaults to BREADCRUMB_LLM_BASE_URL
 TRANSCRIPTION_API_KEY=...                        # defaults to the main LLM key on the same endpoint
 MODEL_TRANSCRIPTION=whisper-1
-# Optional for login-gated/rate-limited posts:
+# Optional for login-gated/rate-limited Instagram posts:
 INSTAGRAM_COOKIES_FILE=/run/secrets/instagram-cookies.txt
 ```
 

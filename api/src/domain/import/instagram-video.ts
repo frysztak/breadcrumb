@@ -24,11 +24,18 @@ import {
   TransientError,
 } from "../../jobs/retry.js";
 import { instagramMediaUrl } from "./instagram.js";
+import { youtubeVideoUrl } from "./youtube.js";
 
-export const MAX_INSTAGRAM_VIDEO_BYTES = 250 * 1024 * 1024;
-export const MAX_INSTAGRAM_AUDIO_BYTES = 24 * 1024 * 1024;
-export const MAX_INSTAGRAM_DURATION_SECONDS = 30 * 60;
-export const INSTAGRAM_DOWNLOAD_TIMEOUT_MS = 3 * 60_000;
+export const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+export const MAX_VIDEO_AUDIO_BYTES = 24 * 1024 * 1024;
+export const MAX_VIDEO_DURATION_SECONDS = 30 * 60;
+export const VIDEO_DOWNLOAD_TIMEOUT_MS = 3 * 60_000;
+// Keep the Instagram names as aliases for existing callers and persisted-job
+// tests; the limits apply equally to every URL handled by this pipeline.
+export const MAX_INSTAGRAM_VIDEO_BYTES = MAX_VIDEO_BYTES;
+export const MAX_INSTAGRAM_AUDIO_BYTES = MAX_VIDEO_AUDIO_BYTES;
+export const MAX_INSTAGRAM_DURATION_SECONDS = MAX_VIDEO_DURATION_SECONDS;
+export const INSTAGRAM_DOWNLOAD_TIMEOUT_MS = VIDEO_DOWNLOAD_TIMEOUT_MS;
 const MEDIA_TOOL_TIMEOUT_MS = 2 * 60_000;
 
 const infoSchema = z.object({
@@ -43,7 +50,11 @@ const infoSchema = z.object({
   channel: z.string().nullable().optional(),
 });
 
-export interface InstagramVideoMetadata {
+export type VideoPlatform = "instagram" | "youtube";
+
+export interface VideoMetadata {
+  /** Custom downloader seams may omit it; the built-in downloader sets it. */
+  platform?: VideoPlatform;
   id: string;
   title: string | null;
   caption: string | null;
@@ -55,19 +66,19 @@ export interface InstagramVideoMetadata {
   hasAudio: boolean;
 }
 
-export interface DownloadedInstagramVideo {
+export type InstagramVideoMetadata = VideoMetadata;
+export type DownloadedVideo = {
   videoPath: string;
   audioPath: string | null;
   thumbnailPath: string | null;
-  metadata: InstagramVideoMetadata;
-}
-
-export type ConsumeInstagramDownload<T> = (
-  download: DownloadedInstagramVideo,
-) => Promise<T>;
+  metadata: VideoMetadata;
+};
+export type DownloadedInstagramVideo = DownloadedVideo;
+export type ConsumeVideoDownload<T> = (download: DownloadedVideo) => Promise<T>;
+export type ConsumeInstagramDownload<T> = ConsumeVideoDownload<T>;
 
 /** Options are exported so the safety perimeter is unit-testable. */
-export function instagramDownloadOptions(
+export function videoDownloadOptions(
   workDir: string,
   cookieFile?: string,
 ): ArgsOptions {
@@ -84,8 +95,8 @@ export function instagramDownloadOptions(
     retries: 3,
     fragmentRetries: 3,
     maxFilesize: "250M",
-    matchFilter: `!is_live & duration <=? ${MAX_INSTAGRAM_DURATION_SECONDS}`,
-    // Prefer the best video plus a separate audio stream when Instagram
+    matchFilter: `!is_live & duration <=? ${MAX_VIDEO_DURATION_SECONDS}`,
+    // Prefer the best video plus a separate audio stream when the platform
     // exposes one; fall back to its combined/direct format (or video-only for
     // genuinely silent posts). ffmpeg merges without re-encoding.
     format: "bestvideo*+bestaudio/best",
@@ -103,8 +114,21 @@ export function instagramDownloadOptions(
   };
 }
 
+/** Backwards-compatible name for the Instagram branch's yt-dlp options. */
+export function instagramDownloadOptions(
+  workDir: string,
+  cookieFile?: string,
+): ArgsOptions {
+  return videoDownloadOptions(workDir, cookieFile);
+}
+
+/** The YouTube branch uses the same bounded yt-dlp options without cookies. */
+export function youtubeDownloadOptions(workDir: string): ArgsOptions {
+  return videoDownloadOptions(workDir);
+}
+
 /**
- * Downloads one Instagram media item, extracts a compact mono MP3, and exposes
+ * Downloads one social video item, extracts a compact mono MP3, and exposes
  * the temporary files only for the duration of `consume`. The callback must
  * persist anything it needs; the directory is removed in `finally` on success,
  * failure, and timeout.
@@ -113,29 +137,48 @@ export async function withDownloadedInstagramVideo<T>(
   rawUrl: string,
   consume: ConsumeInstagramDownload<T>,
 ): Promise<T> {
-  const media = instagramMediaUrl(rawUrl);
-  if (media === null) {
-    throw new PermanentError("this is not a supported Instagram media URL", {
-      key: IMPORT_ERROR_KEYS.instagramNoVideo,
+  return withDownloadedVideo(rawUrl, "instagram", consume);
+}
+
+export async function withDownloadedYoutubeVideo<T>(
+  rawUrl: string,
+  consume: ConsumeVideoDownload<T>,
+): Promise<T> {
+  return withDownloadedVideo(rawUrl, "youtube", consume);
+}
+
+/** Shared yt-dlp/ffmpeg implementation for recognised social-video URLs. */
+export async function withDownloadedVideo<T>(
+  rawUrl: string,
+  platform: VideoPlatform,
+  consume: ConsumeVideoDownload<T>,
+): Promise<T> {
+  const canonicalUrl = canonicalVideoUrl(rawUrl, platform);
+  const label = videoPlatformLabel(platform);
+  if (canonicalUrl === null) {
+    throw new PermanentError(unsupportedVideoMessage(platform), {
+      key: noVideoErrorKey(platform),
     });
   }
 
-  const workDir = await mkdtemp(path.join(tmpdir(), "breadcrumb-instagram-"));
+  const workDir = await mkdtemp(path.join(tmpdir(), `breadcrumb-${platform}-`));
   try {
     const [ytDlpPath, ffmpegPath, ffprobePath, cookieFile] = await Promise.all([
       resolveExecutable(config.YT_DLP_PATH),
       resolveExecutable(config.FFMPEG_PATH),
       resolveExecutable(config.FFPROBE_PATH),
-      copyInstagramCookieSecret(workDir, config.INSTAGRAM_COOKIES_FILE),
+      platform === "instagram"
+        ? copyInstagramCookieSecret(workDir, config.INSTAGRAM_COOKIES_FILE)
+        : undefined,
     ]);
     const ytdlp = new YtDlp({
       binaryPath: ytDlpPath,
       ffmpegPath,
     });
     const command = ytdlp
-      .download(media.canonicalUrl)
+      .download(canonicalUrl)
       .setOutputTemplate(path.join(workDir, "source.%(ext)s"))
-      .options(instagramDownloadOptions(workDir, cookieFile));
+      .options(videoDownloadOptions(workDir, cookieFile));
 
     let stderr = "";
     let timedOut = false;
@@ -145,8 +188,8 @@ export async function withDownloadedInstagramVideo<T>(
     });
     command.on("progress", (progress) => {
       if (
-        (progress.downloaded ?? 0) > MAX_INSTAGRAM_VIDEO_BYTES ||
-        (progress.total ?? 0) > MAX_INSTAGRAM_VIDEO_BYTES
+        (progress.downloaded ?? 0) > MAX_VIDEO_BYTES ||
+        (progress.total ?? 0) > MAX_VIDEO_BYTES
       ) {
         tooLarge = true;
         command.kill("SIGKILL");
@@ -155,23 +198,23 @@ export async function withDownloadedInstagramVideo<T>(
     const timeout = setTimeout(() => {
       timedOut = true;
       command.kill("SIGKILL");
-    }, INSTAGRAM_DOWNLOAD_TIMEOUT_MS);
+    }, VIDEO_DOWNLOAD_TIMEOUT_MS);
 
     try {
       await command.run();
     } catch (err) {
       if (tooLarge) {
-        throw new PermanentError("the Instagram video is too large", {
+        throw new PermanentError(`the ${label} video is too large`, {
           key: IMPORT_ERROR_KEYS.videoTooLarge,
-          params: { maxMb: MAX_INSTAGRAM_VIDEO_BYTES / 1024 / 1024 },
+          params: { maxMb: MAX_VIDEO_BYTES / 1024 / 1024 },
         });
       }
       if (timedOut) {
         throw new TransientError(
-          `Instagram download timed out after ${INSTAGRAM_DOWNLOAD_TIMEOUT_MS}ms`,
+          `${label} download timed out after ${VIDEO_DOWNLOAD_TIMEOUT_MS}ms`,
         );
       }
-      throw mapYtDlpError(err, stderr);
+      throw mapYtDlpError(err, stderr, platform);
     } finally {
       clearTimeout(timeout);
     }
@@ -180,26 +223,26 @@ export async function withDownloadedInstagramVideo<T>(
     const videoPath = path.join(workDir, "source.mp4");
     if (!files.includes("source.mp4")) {
       throw new PermanentError(
-        "Instagram did not provide a downloadable video",
+        `${label} did not provide a downloadable video`,
         {
-          key: IMPORT_ERROR_KEYS.instagramNoVideo,
+          key: noVideoErrorKey(platform),
         },
       );
     }
-    await validateVideoFile(videoPath);
+    await validateVideoFile(videoPath, platform);
 
-    const rawInfo = await readInfoFile(workDir, files);
+    const rawInfo = await readInfoFile(workDir, files, platform);
     const probedDuration = await probeDuration(ffprobePath, videoPath);
     const durationSeconds = probedDuration ?? rawInfo.duration ?? null;
     if (
       durationSeconds !== null &&
-      durationSeconds > MAX_INSTAGRAM_DURATION_SECONDS
+      durationSeconds > MAX_VIDEO_DURATION_SECONDS
     ) {
       throw new PermanentError(
-        `video is longer than ${MAX_INSTAGRAM_DURATION_SECONDS} seconds`,
+        `video is longer than ${MAX_VIDEO_DURATION_SECONDS} seconds`,
         {
           key: IMPORT_ERROR_KEYS.videoTooLong,
-          params: { maxMinutes: MAX_INSTAGRAM_DURATION_SECONDS / 60 },
+          params: { maxMinutes: MAX_VIDEO_DURATION_SECONDS / 60 },
         },
       );
     }
@@ -213,12 +256,12 @@ export async function withDownloadedInstagramVideo<T>(
       audioPath,
       thumbnailPath,
       metadata: {
+        platform,
         id: rawInfo.id,
         title: rawInfo.title ?? null,
         caption: cleanText(rawInfo.description),
         durationSeconds,
-        webpageUrl:
-          rawInfo.webpage_url ?? rawInfo.original_url ?? media.canonicalUrl,
+        webpageUrl: rawInfo.webpage_url ?? rawInfo.original_url ?? canonicalUrl,
         uploader: rawInfo.uploader ?? null,
         uploaderId: rawInfo.uploader_id ?? null,
         channel: rawInfo.channel ?? null,
@@ -230,9 +273,35 @@ export async function withDownloadedInstagramVideo<T>(
   }
 }
 
+function canonicalVideoUrl(
+  rawUrl: string,
+  platform: VideoPlatform,
+): string | null {
+  if (platform === "instagram")
+    return instagramMediaUrl(rawUrl)?.canonicalUrl ?? null;
+  return youtubeVideoUrl(rawUrl)?.canonicalUrl ?? null;
+}
+
+function videoPlatformLabel(platform: VideoPlatform): string {
+  return platform === "instagram" ? "Instagram" : "YouTube";
+}
+
+function unsupportedVideoMessage(platform: VideoPlatform): string {
+  return platform === "instagram"
+    ? "this is not a supported Instagram media URL"
+    : "this is not a supported YouTube video URL";
+}
+
+function noVideoErrorKey(platform: VideoPlatform): string {
+  return platform === "instagram"
+    ? IMPORT_ERROR_KEYS.instagramNoVideo
+    : IMPORT_ERROR_KEYS.youtubeNoVideo;
+}
+
 async function readInfoFile(
   workDir: string,
   files: string[],
+  platform: VideoPlatform,
 ): Promise<z.infer<typeof infoSchema>> {
   const filename = files.find((name) => name.endsWith(".info.json"));
   if (filename === undefined) {
@@ -248,29 +317,32 @@ async function readInfoFile(
   }
   const parsed = infoSchema.safeParse(json);
   if (!parsed.success) {
-    throw new TransientError("yt-dlp returned malformed Instagram metadata");
+    throw new TransientError(
+      `yt-dlp returned malformed ${videoPlatformLabel(platform)} metadata`,
+    );
   }
   return parsed.data;
 }
 
-async function validateVideoFile(videoPath: string): Promise<void> {
+async function validateVideoFile(
+  videoPath: string,
+  platform: VideoPlatform,
+): Promise<void> {
   const [metadata, detected] = await Promise.all([
     stat(videoPath),
     fileTypeFromPath(videoPath),
   ]);
-  if (metadata.size > MAX_INSTAGRAM_VIDEO_BYTES) {
-    throw new PermanentError(
-      `video exceeds ${MAX_INSTAGRAM_VIDEO_BYTES} bytes`,
-      {
-        key: IMPORT_ERROR_KEYS.videoTooLarge,
-        params: { maxMb: MAX_INSTAGRAM_VIDEO_BYTES / 1024 / 1024 },
-      },
-    );
+  if (metadata.size > MAX_VIDEO_BYTES) {
+    throw new PermanentError(`video exceeds ${MAX_VIDEO_BYTES} bytes`, {
+      key: IMPORT_ERROR_KEYS.videoTooLarge,
+      params: { maxMb: MAX_VIDEO_BYTES / 1024 / 1024 },
+    });
   }
   if (detected?.mime !== "video/mp4") {
-    throw new PermanentError("Instagram returned an unreadable video", {
-      key: IMPORT_ERROR_KEYS.instagramNoVideo,
-    });
+    throw new PermanentError(
+      `${videoPlatformLabel(platform)} returned an unreadable video`,
+      { key: noVideoErrorKey(platform) },
+    );
   }
 }
 
@@ -333,12 +405,12 @@ async function extractAudio(
   try {
     const metadata = await stat(audioPath);
     if (metadata.size === 0) return null;
-    if (metadata.size > MAX_INSTAGRAM_AUDIO_BYTES) {
+    if (metadata.size > MAX_VIDEO_AUDIO_BYTES) {
       throw new PermanentError(
-        `transcription audio exceeds ${MAX_INSTAGRAM_AUDIO_BYTES} bytes`,
+        `transcription audio exceeds ${MAX_VIDEO_AUDIO_BYTES} bytes`,
         {
           key: IMPORT_ERROR_KEYS.videoTooLong,
-          params: { maxMinutes: MAX_INSTAGRAM_DURATION_SECONDS / 60 },
+          params: { maxMinutes: MAX_VIDEO_DURATION_SECONDS / 60 },
         },
       );
     }
@@ -411,37 +483,45 @@ async function resolveExecutable(configured: string): Promise<string> {
   );
 }
 
-export function mapYtDlpError(err: unknown, stderr: string): Error {
+export function mapYtDlpError(
+  err: unknown,
+  stderr: string,
+  platform: VideoPlatform = "instagram",
+): Error {
   const detail = `${err instanceof Error ? err.message : String(err)}\n${stderr}`;
+  const label = videoPlatformLabel(platform);
   if (
-    /login|logged[- ]in|registered users|cookies?.*(?:invalid|no longer valid)|private (?:post|video)|rate[- ]limit.*anonymously|HTTP Error (?:401|403)/i.test(
+    /login|logged[- ]in|registered users|cookies?.*(?:invalid|no longer valid)|private (?:post|video)|members-only|sign in to confirm|confirm you(?:'|’)re not a bot|rate[- ]limit.*anonymously|HTTP Error (?:401|403)/i.test(
       detail,
     )
   ) {
     return new PermanentError(
-      "Instagram requires a valid logged-in cookie for this video",
-      { key: IMPORT_ERROR_KEYS.instagramLoginRequired },
+      `${label} requires a valid logged-in cookie for this video`,
+      { key: loginErrorKey(platform) },
     );
   }
   if (
-    /there is no video|no video formats|unsupported URL|empty media response|HTTP Error 404/i.test(
+    /there is no video|no video formats|unsupported URL|empty media response|video unavailable|HTTP Error 404/i.test(
       detail,
     )
   ) {
-    return new PermanentError("the Instagram post does not contain a video", {
-      key: IMPORT_ERROR_KEYS.instagramNoVideo,
-    });
+    return new PermanentError(
+      platform === "instagram"
+        ? "the Instagram post does not contain a video"
+        : "YouTube did not provide a downloadable video",
+      { key: noVideoErrorKey(platform) },
+    );
   }
   if (/larger than max-filesize|maximum file size|exceeds.*250/i.test(detail)) {
-    return new PermanentError("the Instagram video is too large", {
+    return new PermanentError(`the ${label} video is too large`, {
       key: IMPORT_ERROR_KEYS.videoTooLarge,
-      params: { maxMb: MAX_INSTAGRAM_VIDEO_BYTES / 1024 / 1024 },
+      params: { maxMb: MAX_VIDEO_BYTES / 1024 / 1024 },
     });
   }
   if (/does not pass filter.*duration|longer than/i.test(detail)) {
-    return new PermanentError("the Instagram video is too long", {
+    return new PermanentError(`the ${label} video is too long`, {
       key: IMPORT_ERROR_KEYS.videoTooLong,
-      params: { maxMinutes: MAX_INSTAGRAM_DURATION_SECONDS / 60 },
+      params: { maxMinutes: MAX_VIDEO_DURATION_SECONDS / 60 },
     });
   }
   if (
@@ -449,11 +529,17 @@ export function mapYtDlpError(err: unknown, stderr: string): Error {
       detail,
     )
   ) {
-    return new TransientError("temporary problem downloading Instagram video");
+    return new TransientError(`temporary problem downloading ${label} video`);
   }
-  // Instagram changes its private API frequently. An unknown extractor error
-  // is safer to retry than to turn into a permanent user decision.
-  return new TransientError("Instagram video download failed");
+  // Extractors change frequently. An unknown error is safer to retry than to
+  // turn into a permanent user decision.
+  return new TransientError(`${label} video download failed`);
+}
+
+function loginErrorKey(platform: VideoPlatform): string {
+  return platform === "instagram"
+    ? IMPORT_ERROR_KEYS.instagramLoginRequired
+    : IMPORT_ERROR_KEYS.youtubeLoginRequired;
 }
 
 async function runProcess(

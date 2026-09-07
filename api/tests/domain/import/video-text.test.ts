@@ -27,6 +27,15 @@ describe("video source text", () => {
     );
     expect(videoReaderText(" ", null)).toBeNull();
   });
+
+  it("labels a YouTube description for the structure model", () => {
+    expect(
+      videoReaderText("Ingredients: 2 eggs", "Whisk them.", "youtube"),
+    ).toBe(
+      "YouTube description:\nIngredients: 2 eggs\n\n" +
+        "Spoken audio transcript:\nWhisk them.",
+    );
+  });
 });
 
 describe("parseVideoSourceMetadata", () => {
@@ -45,6 +54,17 @@ describe("parseVideoSourceMetadata", () => {
       caption: "Recipe",
       hasAudio: true,
     });
+  });
+
+  it("accepts persisted YouTube metadata", () => {
+    expect(
+      parseVideoSourceMetadata({
+        platform: "youtube",
+        id: "dQw4w9WgXcQ",
+        description: "ignored",
+        hasAudio: false,
+      }),
+    ).toMatchObject({ platform: "youtube", id: "dQw4w9WgXcQ" });
   });
 
   it("rejects unrelated structured data", () => {

@@ -11,7 +11,7 @@ FROM mwader/static-ffmpeg:9.0.1@sha256:54e55b0cb8f672870fc38ceb2e6c411855cb3b39c
 FROM oven/bun:1.4.0 AS build
 WORKDIR /app
 
-# Instagram video extraction changes frequently, so ship a known yt-dlp
+# Social-video extraction changes frequently, so ship a known yt-dlp
 # standalone release rather than Debian's often-stale package or
 # ytdlp-nodejs's unpinned postinstall downloader. Checksums are from the
 # release's SHA2-256SUMS file.

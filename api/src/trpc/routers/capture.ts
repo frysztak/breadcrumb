@@ -20,7 +20,8 @@ import { protectedProcedure, t } from "../init.js";
  * chain() and jobs.retry rely on):
  *
  *   fromUrl    -> step fetch    (the fetch task fetches + extracts), OR
- *                 no task at all: an already-imported URL (2dn.18) is
+ *                 step video_fetch for a recognised Instagram/YouTube URL,
+ *                 OR no task at all: an already-imported URL (2dn.18) is
  *                 closed as duplicate at ingest — the normalised-URL lookup
  *                 returns the existing recipe and the pipeline never runs.
  *   fromText   -> step structure (text input skips fetch entirely)

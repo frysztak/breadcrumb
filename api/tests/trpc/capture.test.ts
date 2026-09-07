@@ -152,6 +152,25 @@ describe("capture.fromUrl", () => {
     expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(0);
   });
 
+  it("routes a YouTube video URL to the video pipeline", async () => {
+    const { importJobId } = await caller.capture.fromUrl({
+      url: "https://youtu.be/dQw4w9WgXcQ?si=share-token",
+    });
+
+    expect(await readJob(importJobId)).toMatchObject({
+      createdByUserId: user.id,
+      inputKind: "video",
+      inputRef: "https://youtu.be/dQw4w9WgXcQ?si=share-token",
+      status: "queued",
+      step: "video_fetch",
+      attempts: 0,
+    });
+    expect(await enqueuedForJob(db, "imports.video_fetch", importJobId)).toBe(
+      1,
+    );
+    expect(await enqueuedForJob(db, "imports.fetch", importJobId)).toBe(0);
+  });
+
   it("carries an explicit translate=false on the job row", async () => {
     const { importJobId } = await caller.capture.fromUrl({
       url: "https://example.com/recipes/no-translate",
@@ -235,6 +254,28 @@ describe("capture.fromUrl ingest-time dedupe (2dn.18)", () => {
 
     const result = await caller.capture.fromUrl({
       url: "https://instagram.com/chef/reels/ABC_123/?igsh=tracking",
+    });
+
+    expect(result.duplicateRecipeId).toBe(existing.id);
+    expect(await readJob(result.importJobId)).toMatchObject({
+      inputKind: "video",
+      status: "duplicate",
+      step: null,
+      recipeId: existing.id,
+    });
+    expect(
+      await enqueuedForJob(db, "imports.video_fetch", result.importJobId),
+    ).toBe(0);
+  });
+
+  it("dedupes equivalent YouTube URL variants before downloading", async () => {
+    const existing = await libraryCopy(
+      user.id,
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    );
+
+    const result = await caller.capture.fromUrl({
+      url: "https://youtu.be/dQw4w9WgXcQ?si=tracking&t=30",
     });
 
     expect(result.duplicateRecipeId).toBe(existing.id);

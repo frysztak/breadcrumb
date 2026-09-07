@@ -15,8 +15,8 @@ export function structureSystemPrompt(input: StructureInput = "page"): string {
         ]
       : input === "video"
         ? [
-            "- The input contains two labelled, potentially overlapping sources: an Instagram caption and a spoken-audio transcript. Combine complementary details from both into one recipe and do not duplicate repeated ingredients or steps.",
-            "- Captions may contain hashtags, handles, engagement prompts, music credits, ads, and unrelated story text. Audio transcripts may contain filler, transcription errors, and off-topic speech. Keep that social noise out of every recipe field.",
+            "- The input contains two labelled, potentially overlapping sources: an Instagram caption and a spoken-audio transcript, or a YouTube description and a spoken-audio transcript. Combine complementary details from both into one recipe and do not duplicate repeated ingredients or steps.",
+            "- Social-video descriptions/captions may contain hashtags, handles, engagement prompts, music credits, ads, and unrelated story text. Audio transcripts may contain filler, transcription errors, and off-topic speech. Keep that social noise out of every recipe field.",
             "- Prefer an explicitly stated quantity, temperature, or time over a vague version, but do not invent or visually infer anything absent from both caption and transcript.",
             "- Preserve recipe instructions in their stated order. A social video may omit quantities or steps; leave those details absent for human review instead of completing the recipe from general cooking knowledge.",
           ]

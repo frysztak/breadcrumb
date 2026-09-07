@@ -1,4 +1,5 @@
 import { instagramMediaUrl } from "./instagram.js";
+import { youtubeVideoUrl } from "./youtube.js";
 
 /** Tracking keys that do not identify a source recipe. Lowercase before use. */
 const TRACKING_PARAMS = new Set([
@@ -22,10 +23,13 @@ const TRACKING_PARAMS = new Set([
  */
 export function normaliseUrl(raw: string): string | null {
   // Instagram permits the same media URL with a username prefix, singular or
-  // plural `reel(s)`, and share-tracking query values. Canonicalise that shape
-  // before the generic URL rules so ingest-time dedupe catches all variants.
+  // plural `reel(s)`, and share-tracking query values. YouTube likewise has
+  // watch, Shorts, embed, live, and short-link forms. Canonicalise both before
+  // the generic URL rules so ingest-time dedupe catches all variants.
   const instagram = instagramMediaUrl(raw);
   if (instagram !== null) return instagram.canonicalUrl;
+  const youtube = youtubeVideoUrl(raw);
+  if (youtube !== null) return youtube.canonicalUrl;
 
   let url: URL;
   try {
