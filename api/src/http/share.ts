@@ -23,7 +23,9 @@ import type { BlobStore } from "../storage/blob-store.js";
  *
  * The manifest params arrive as multipart parts: text fields `title`,
  * `text`, `url`, and file parts `files` (image/*). Priority mirrors the
- * capture screen: files > url > text.
+ * capture screen: files > url > text. Some Android sources (notably
+ * Instagram) deliver a shared link in `text`; exact HTTP(S) text is promoted
+ * to a URL before the text fallback is considered.
  *
  *   files        → createUploadJob (the exact core POST /api/upload uses)
  *   url          → createUrlCaptureJob (ingest-time dedupe, 2dn.18)
@@ -203,16 +205,23 @@ export async function shareRoutes(
     }
 
     // ---- url --------------------------------------------------------
+    // Some Android share sources (notably Instagram) send a link in the
+    // `text` field rather than the manifest's `url` field. Promote an exact
+    // HTTP(S) text value to a URL, while keeping actual recipe text on the
+    // structure path below.
     const rawUrl = fields["url"]?.trim() ?? "";
-    if (rawUrl !== "") {
-      if (!isHttpUrl(rawUrl)) {
+    const rawText = fields["text"]?.trim() ?? "";
+    const sharedUrl =
+      rawUrl !== "" ? rawUrl : isHttpUrl(rawText) ? rawText : "";
+    if (sharedUrl !== "") {
+      if (!isHttpUrl(sharedUrl)) {
         return redirectToAck(reply, respondJson, { error: "unsupported" });
       }
       const createUrlJob = options.createUrlJob ?? createUrlCaptureJob;
       const { importJobId } = await db.transaction(async (tx) =>
         createUrlJob(tx, {
           userId: user.id,
-          url: rawUrl,
+          url: sharedUrl,
           translate,
         }),
       );
@@ -220,7 +229,6 @@ export async function shareRoutes(
     }
 
     // ---- text (fall back to title for page-share "text" gaps) -------
-    const rawText = fields["text"]?.trim() ?? "";
     const rawTitle = fields["title"]?.trim() ?? "";
     const text = rawText !== "" ? rawText : rawTitle;
     if (text !== "") {
@@ -248,6 +256,7 @@ export async function shareRoutes(
 /** Rejects anything the fetch step would refuse to request (the fromUrl
  * perimeter check: only http/https — no file://, data:, ftp:// …). */
 function isHttpUrl(url: string): boolean {
+  if (/\s/.test(url)) return false;
   try {
     const protocol = new URL(url).protocol;
     return protocol === "http:" || protocol === "https:";

@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
 import { RecipeDetail } from "./recipe-detail";
@@ -147,6 +147,47 @@ describe("recipe detail", () => {
     );
 
     expect(screen.getByText("Dodano dzisiaj przez Ciebie")).toBeInTheDocument();
+  });
+
+  it("reacquires the wake lock when the recipe becomes visible again", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({ release: vi.fn(() => Promise.resolve()) }),
+    );
+    const previousWakeLock = (navigator as Navigator & { wakeLock?: unknown })
+      .wakeLock;
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: { request },
+    });
+
+    try {
+      const user = userEvent.setup();
+      render(
+        <RecipeDetail
+          recipe={recipe()}
+          units={[]}
+          canDelete={false}
+          onEdit={() => {}}
+          onArchive={async () => {}}
+          onDelete={async () => {}}
+        />,
+      );
+
+      await user.click(screen.getByRole("switch"));
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    } finally {
+      if (previousWakeLock === undefined) {
+        Reflect.deleteProperty(navigator, "wakeLock");
+      } else {
+        Object.defineProperty(navigator, "wakeLock", {
+          configurable: true,
+          value: previousWakeLock,
+        });
+      }
+    }
   });
 
   it("keeps the desktop recipe hero at 220px", () => {

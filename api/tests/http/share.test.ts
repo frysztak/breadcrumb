@@ -211,6 +211,24 @@ describe("POST /share (2dn.15)", () => {
     expect(job.inputRef).toBe("https://example.com/recipe");
   });
 
+  it("treats a URL delivered through the text field as a URL job", async () => {
+    const instagramUrl = "https://www.instagram.com/reel/ABC123/";
+    const res = await share(
+      shareBody({ fields: { text: instagramUrl, title: "A reel" } }),
+      { cookieHeader: await authedHeader() },
+    );
+    expect(res.statusCode).toBe(303);
+    const importJobId = new URL(
+      res.headers.location!,
+      "http://test",
+    ).searchParams.get("jobId")!;
+    const job = await jobById(importJobId);
+    expect(job.inputKind).toBe("video");
+    expect(job.step).toBe("video_fetch");
+    expect(job.inputRef).toBe(instagramUrl);
+    expect(job.readerText).toBeNull();
+  });
+
   it("sharing text creates a structure job", async () => {
     const res = await share(
       shareBody({ fields: { text: "2 eggs, flour, milk" } }),

@@ -800,31 +800,44 @@ function WakeLockToggle() {
   React.useEffect(() => {
     if (!enabled || !supported) return;
     let disposed = false;
+    let requestInFlight: Promise<void> | null = null;
     const request = async () => {
-      try {
-        const wakeLock = (
-          navigator as Navigator & {
-            wakeLock?: {
-              request: (type: "screen") => Promise<{
-                release: () => Promise<void>;
-              }>;
-            };
+      if (disposed || requestInFlight !== null) return;
+      requestInFlight = (async () => {
+        try {
+          const wakeLock = (
+            navigator as Navigator & {
+              wakeLock?: {
+                request: (type: "screen") => Promise<{
+                  release: () => Promise<void>;
+                }>;
+              };
+            }
+          ).wakeLock;
+          const lock = await wakeLock?.request("screen");
+          if (lock === undefined) return;
+          if (disposed) {
+            await lock.release();
+          } else {
+            sentinel.current = lock;
           }
-        ).wakeLock;
-        const lock = await wakeLock?.request("screen");
-        if (lock === undefined) return;
-        if (disposed) {
-          await lock.release();
-        } else {
-          sentinel.current = lock;
+        } catch {
+          // Unsupported/denied wake locks never interrupt cooking.
+        } finally {
+          requestInFlight = null;
         }
-      } catch {
-        // Unsupported/denied wake locks never interrupt cooking.
-      }
+      })();
+      await requestInFlight;
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void request();
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
     void request();
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       const lock = sentinel.current;
       sentinel.current = null;
       if (lock !== null) void lock.release();
