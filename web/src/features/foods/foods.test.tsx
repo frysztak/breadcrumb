@@ -228,7 +228,9 @@ describe("FoodsPage", () => {
     const menu = screen.getByRole("button", { name: /Actions for Tomato/ });
     await userEvent.click(menu);
     await waitFor(() =>
-      expect(screen.getByText("Details")).toBeInTheDocument(),
+      expect(
+        screen.getByRole("menuitem", { name: "Details" }),
+      ).toBeInTheDocument(),
     );
     expect(screen.queryByText(/Merge into/)).not.toBeInTheDocument();
   });
@@ -370,9 +372,11 @@ describe("FoodsPage", () => {
       screen.getByRole("button", { name: /Actions for Tomato/ }),
     );
     await waitFor(() =>
-      expect(screen.getByText("Details")).toBeInTheDocument(),
+      expect(
+        screen.getByRole("menuitem", { name: "Details" }),
+      ).toBeInTheDocument(),
     );
-    await userEvent.click(screen.getByText("Details"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Details" }));
 
     // foods.byId resolves the merged-away id to the winner; the usage list
     // must follow the RESOLVED id, not the stale requested one (raz.26
