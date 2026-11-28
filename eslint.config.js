@@ -57,5 +57,8 @@ export default tseslint.config(
       ],
     },
   },
+  // Formatting is bun fmt's job (bunfig.toml [fmt]); this turns off the
+  // stylistic ESLint rules that would fight any formatter. The package name
+  // is historical — it does not need Prettier installed.
   prettier,
 );

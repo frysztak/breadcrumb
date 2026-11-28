@@ -1,0 +1,21 @@
+[fmt]
+printWidth = 80
+semi = true
+singleQuote = false
+trailingComma = "all"
+# .gitignore is honored too; these are tracked files that must keep their
+# hand-written or generated layout.
+ignorePatterns = [
+  ".agents/",
+  ".beads/",
+  # drizzle-kit output: reformatting it churns on every db:generate.
+  "api/src/db/migrations/",
+  ".claude/",
+  ".venv/",
+  "specs/",
+  "pnpm-lock.yaml",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "web/src/styles/ds/",
+  "web/src/routeTree.gen.ts",
+]
