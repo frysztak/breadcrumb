@@ -2,6 +2,7 @@ import * as React from "react";
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   Camera,
   CheckCircle2,
@@ -622,10 +623,7 @@ function normaliseStatus(status: string): InboxStatus {
  * The tally covers the pages currently loaded, which is the whole inbox
  * until the list is long enough to paginate.
  */
-export function summaryLine(
-  jobs: InboxJob[],
-  t: (key: string, options?: Record<string, unknown>) => string,
-): string {
+export function summaryLine(jobs: InboxJob[], t: TFunction): string {
   const count = (status: InboxStatus) =>
     jobs.filter((job) => normaliseStatus(job.status) === status).length;
   const needsReview = count("needs_review");

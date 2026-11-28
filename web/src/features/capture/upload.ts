@@ -11,6 +11,8 @@
 export const MAX_PHOTOS = 4;
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024; // matches ALLOWED_MIME size cap
 
+import type { TFunction } from "i18next";
+
 import { postMultipart } from "@/shared/lib/multipart";
 
 /** Mirrors api/src/domain/capture/upload.ts ALLOWED_MIME (image side). */
@@ -25,10 +27,7 @@ export interface UploadResponse {
 }
 
 /** Client-side inline validation — the server re-checks everything. */
-export function photoError(
-  file: File,
-  t: (key: string, opts?: Record<string, unknown>) => string,
-): string | null {
+export function photoError(file: File, t: TFunction): string | null {
   if (file.size > MAX_PHOTO_BYTES) {
     return t("capture:lanes.photo.errors.oversized", { name: file.name });
   }
