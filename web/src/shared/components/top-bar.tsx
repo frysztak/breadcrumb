@@ -27,7 +27,19 @@ import { SidebarTrigger } from "@/shared/components/ui/sidebar";
  * labels are i18next keys resolved at render (raz.25). */
 export function TopBar() {
   const { t } = useTranslation();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The pathname comes from the committed leaf match, the same object the
+  // title below is read from. location.pathname flips as soon as navigation
+  // starts while `matches` keep the previous leaf until its loader resolves,
+  // and resolvedLocation commits in a separate store update. Either one,
+  // mixed with match data, briefly built a recipe trail with no title and
+  // flashed the generic fallback ("Recipe"). Index routes carry a trailing
+  // slash ("/recipes/<id>/"), so strip it to match PATH_CRUMBS keys.
+  const pathname = useRouterState({
+    select: (s) => {
+      const path = s.matches.at(-1)?.pathname ?? s.location.pathname;
+      return path.length > 1 ? path.replace(/\/$/, "") : path;
+    },
+  });
   // Detail titles come from the active route loader, so the top bar reads
   // committed match data instead of waiting for a leaf effect to notify it.
   const pageCrumb = useRouterState({
@@ -72,14 +84,19 @@ export function TopBar() {
           Hidden on desktop where the 248px rail is always visible. */}
       <SidebarTrigger className="md:hidden" />
       <Breadcrumb className="min-w-0">
-        <BreadcrumbList>
+        {/* Mobile shows the current page title only: the full trail wraps
+            to three lines in the 56px bar, and the drawer already covers
+            upward navigation. Desktop keeps the whole trail. */}
+        <BreadcrumbList className="flex-nowrap md:flex-wrap">
           {trail.map((crumb, index) => {
             const last = index === trail.length - 1;
             return (
               <React.Fragment key={`${crumb.label}-${index}`}>
-                <BreadcrumbItem className="min-w-0">
+                <BreadcrumbItem
+                  className={last ? "min-w-0" : "hidden min-w-0 md:inline-flex"}
+                >
                   {last ? (
-                    <BreadcrumbPage className="truncate">
+                    <BreadcrumbPage className="truncate text-sm md:text-xs">
                       {crumb.label}
                     </BreadcrumbPage>
                   ) : crumb.to === undefined || crumb.to === pathname ? (
@@ -92,7 +109,9 @@ export function TopBar() {
                     </BreadcrumbLink>
                   )}
                 </BreadcrumbItem>
-                {last ? null : <BreadcrumbSeparator />}
+                {last ? null : (
+                  <BreadcrumbSeparator className="hidden md:flex" />
+                )}
               </React.Fragment>
             );
           })}

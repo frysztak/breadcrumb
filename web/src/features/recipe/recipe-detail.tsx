@@ -37,6 +37,7 @@ import {
   DialogTitle,
 } from "@/shared/components/ui/dialog";
 import { PageActions } from "@/shared/components/page-actions";
+import { useIsMobile } from "@/shared/hooks/use-mobile";
 import { useRelativeDate } from "@/shared/lib/relative-time";
 import { Switch } from "@/shared/components/ui/switch";
 import { Tag, tagColor } from "@/shared/components/ui/tag";
@@ -67,6 +68,7 @@ export function RecipeDetail({
   onDelete: () => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
+  const isMobile = useIsMobile();
   // The method is a cursor, not a checklist: the DS StepList takes a single
   // `active` index and derives everything before it as done (screen 5a:
   // active 1, done [0]). Clicking a step moves the cursor there.
@@ -144,9 +146,16 @@ export function RecipeDetail({
       {/* crumbsDetail (5a) is Library / All recipes / <recipe title>: the
           third level is this record, so the top bar can only get it here. */}
       <PageActions>
-        <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
-          <Pencil data-icon="inline-start" />
-          {t("recipe:detail.edit")}
+        {/* Icon-only below md so the top-bar title keeps its room. */}
+        <Button
+          type="button"
+          variant="ghost"
+          size={isMobile ? "icon-sm" : "sm"}
+          onClick={onEdit}
+          aria-label={isMobile ? t("recipe:detail.edit") : undefined}
+        >
+          {isMobile ? <Pencil /> : <Pencil data-icon="inline-start" />}
+          {isMobile ? null : t("recipe:detail.edit")}
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger
