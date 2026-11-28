@@ -2,7 +2,7 @@
 
 # Multi-arch static FFmpeg/ffprobe binaries. The manifest digest pins both the
 # amd64 and arm64 variants while BuildKit selects the target architecture.
-FROM mwader/static-ffmpeg:9.0.1@sha256:54e55b0cb8f672870fc38ceb2e6c411855cb3b39c505f5f3b2505ee01ed5f2b7 AS static_ffmpeg
+FROM mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 AS static_ffmpeg
 
 # --- build ------------------------------------------------------------------
 # Bundle each entrypoint into a self-contained executable with `bun build
