@@ -50,9 +50,13 @@ services:
       OIDC_PROVIDER_NAME:
     ports:
       - "3000:3000"
+    # BLOB_FS_ROOT is set by the image; persist it across image updates.
+    volumes:
+      - blobs:/var/lib/breadcrumb/blobs
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
   pgdata:
+  blobs:

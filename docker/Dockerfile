@@ -73,7 +73,18 @@ ENV WEB_DIST=/usr/local/share/breadcrumb/web
 RUN DEBIAN_FRONTEND=noninteractive apt-get update \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
-  && useradd --create-home app
+  && useradd --create-home app \
+  && mkdir -p /var/lib/breadcrumb/blobs \
+  && chown -R app:app /var/lib/breadcrumb
+# Uploaded photos, page images and thumbnails (BLOB_BACKEND=fs, the default).
+# The config default ./data/blobs resolves against the cwd (/), which the
+# unprivileged app user cannot create, so pin an app-owned absolute path.
+# VOLUME keeps blobs out of the container layer: they must survive image
+# updates, or every blobs row would point at a missing file. A fresh named
+# volume mounted here inherits the app ownership; a bind mount must be
+# writable by the app user's uid (`docker run --rm IMAGE id -u`).
+ENV BLOB_FS_ROOT=/var/lib/breadcrumb/blobs
+VOLUME /var/lib/breadcrumb/blobs
 COPY --from=static_ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=static_ffmpeg /ffprobe /usr/local/bin/ffprobe
 COPY --from=build /out/breadcrumb-api /usr/local/bin/breadcrumb-api
