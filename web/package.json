@@ -49,7 +49,7 @@
     "@icons-pack/react-simple-icons": "^13.15.1",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-router": "^1.170.23",
-    "@tanstack/react-table": "^8",
+    "@tanstack/react-table": "^9",
     "@tanstack/react-virtual": "^3.14.9",
     "@trpc/client": "^11.18.0",
     "@trpc/tanstack-react-query": "^11.18.0",
