@@ -11,7 +11,6 @@ import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../../src/db/schema/index.js";
 
-
 // breadcrumb-raz.19 acceptance, embeddings side: batching (64/request),
 // usage rows per batch, budgets cover embeddings, and null-when-unset is
 // covered in gateway.test.ts (this file runs with EMBEDDING_MODEL SET so the

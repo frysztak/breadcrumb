@@ -137,14 +137,8 @@ describe("recipes.saveReview", () => {
 
 describe("candidate suggestions (2dn.22)", () => {
   it("byId resolves persisted candidate ids to display names, in order", async () => {
-    await seedFood(
-      "00000000-0000-4000-8000-000000000101",
-      "cream cheese",
-    );
-    await seedFood(
-      "00000000-0000-4000-8000-000000000102",
-      "cottage cheese",
-    );
+    await seedFood("00000000-0000-4000-8000-000000000101", "cream cheese");
+    await seedFood("00000000-0000-4000-8000-000000000102", "cottage cheese");
     const recipe = await caller.recipes.create(
       document({
         ingredients: [
@@ -172,7 +166,10 @@ describe("candidate suggestions (2dn.22)", () => {
     expect(loaded.ingredientLines[0]).toMatchObject({
       matchState: "unmatched",
       candidateFoods: [
-        { id: "00000000-0000-4000-8000-000000000101", displayName: "cream cheese" },
+        {
+          id: "00000000-0000-4000-8000-000000000101",
+          displayName: "cream cheese",
+        },
         {
           id: "00000000-0000-4000-8000-000000000102",
           displayName: "cottage cheese",
@@ -188,10 +185,7 @@ describe("candidate suggestions (2dn.22)", () => {
   });
 
   it("saveReview round-trips candidate ids so a draft save keeps the chips", async () => {
-    await seedFood(
-      "00000000-0000-4000-8000-000000000201",
-      "cream cheese",
-    );
+    await seedFood("00000000-0000-4000-8000-000000000201", "cream cheese");
     const recipe = await caller.recipes.create(
       document({
         ingredients: [
@@ -199,9 +193,7 @@ describe("candidate suggestions (2dn.22)", () => {
             position: 0,
             rawText: "cheese",
             matchState: "unmatched",
-            candidateFoodIds: [
-              "00000000-0000-4000-8000-000000000201",
-            ],
+            candidateFoodIds: ["00000000-0000-4000-8000-000000000201"],
           },
         ],
       }),
@@ -218,9 +210,7 @@ describe("candidate suggestions (2dn.22)", () => {
             position: 0,
             rawText: "cheese",
             matchState: "unmatched",
-            candidateFoodIds: [
-              "00000000-0000-4000-8000-000000000201",
-            ],
+            candidateFoodIds: ["00000000-0000-4000-8000-000000000201"],
             candidateFoodNames: ["cream cheese"],
           },
         ],
@@ -230,7 +220,10 @@ describe("candidate suggestions (2dn.22)", () => {
     expect(result.recipe.ingredientLines[0]).toMatchObject({
       matchState: "unmatched",
       candidateFoods: [
-        { id: "00000000-0000-4000-8000-000000000201", displayName: "cream cheese" },
+        {
+          id: "00000000-0000-4000-8000-000000000201",
+          displayName: "cream cheese",
+        },
       ],
       candidateFoodNames: ["cream cheese"],
     });
@@ -244,9 +237,7 @@ describe("candidate suggestions (2dn.22)", () => {
             position: 0,
             rawText: "cheese",
             matchState: "unmatched",
-            candidateFoodIds: [
-              "00000000-0000-4000-8000-000000000301",
-            ],
+            candidateFoodIds: ["00000000-0000-4000-8000-000000000301"],
           },
         ],
       }),

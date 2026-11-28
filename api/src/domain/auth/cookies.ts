@@ -16,10 +16,7 @@ const baseOptions = {
   secure: SECURE,
 };
 
-export function setSessionCookie(
-  res: FastifyReply,
-  token: string,
-): void {
+export function setSessionCookie(res: FastifyReply, token: string): void {
   res.setCookie(config.SESSION_COOKIE_NAME, token, {
     ...baseOptions,
     maxAge: MAX_AGE_SECONDS,

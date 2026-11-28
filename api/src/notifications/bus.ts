@@ -104,10 +104,7 @@ const subscribers = new Map<string, Set<Subscriber>>();
  * own handler — it never deletes a map entry that belongs to a different
  * Set (review finding).
  */
-export function subscribe(
-  userId: string,
-  handler: Subscriber,
-): () => void {
+export function subscribe(userId: string, handler: Subscriber): () => void {
   let set = subscribers.get(userId);
   if (set === undefined) {
     set = new Set();
@@ -252,7 +249,10 @@ export async function publish(
       },
       "notification payload exceeds NOTIFY cap; event sent without payload (row keeps it)",
     );
-    wire = wireSchema.parse({ userId, event: { ...event, payload: undefined } });
+    wire = wireSchema.parse({
+      userId,
+      event: { ...event, payload: undefined },
+    });
     json = JSON.stringify(wire);
   }
 
@@ -264,7 +264,9 @@ export async function publish(
     throw new Error("event payload exceeds NOTIFY payload cap");
   }
 
-  await executor.execute(sql`SELECT pg_notify(${EVENT_CHANNEL}, ${json}::text)`);
+  await executor.execute(
+    sql`SELECT pg_notify(${EVENT_CHANNEL}, ${json}::text)`,
+  );
 }
 
 export interface EventBridge {

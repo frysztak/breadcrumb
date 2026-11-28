@@ -39,7 +39,8 @@ export const useInstallPromptStore = create<InstallPromptState>((set, get) => ({
   deferredPrompt: null,
   canInstall: false,
   installed: false,
-  setDeferredPrompt: (event) => set({ deferredPrompt: event, canInstall: true }),
+  setDeferredPrompt: (event) =>
+    set({ deferredPrompt: event, canInstall: true }),
   markInstalled: () => set({ installed: true, canInstall: false }),
   promptInstall: async () => {
     const { deferredPrompt } = get();

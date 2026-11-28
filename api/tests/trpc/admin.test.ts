@@ -38,7 +38,10 @@ beforeAll(async () => {
   const factories = await import("../harness/factories.js");
   ({ makeUser, makeSession } = factories);
 
-  admin = await makeUser(db, { email: "root-admin@example.com", role: "admin" });
+  admin = await makeUser(db, {
+    email: "root-admin@example.com",
+    role: "admin",
+  });
   caller = callAs(await makeUser(db, { email: "plain-user@example.com" }), db);
   adminCaller = callAs(admin, db);
 }, 180_000);
@@ -55,10 +58,17 @@ describe("authorisation", () => {
         password: "a-very-long-password",
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(caller.admin.users.disable({ id: admin.id })).rejects.toMatchObject({
+    await expect(
+      caller.admin.users.disable({ id: admin.id }),
+    ).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
-    await expect(caller.admin.users.resetPassword({ id: admin.id, newPassword: "a-very-long-password" })).rejects.toMatchObject({
+    await expect(
+      caller.admin.users.resetPassword({
+        id: admin.id,
+        newPassword: "a-very-long-password",
+      }),
+    ).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
   });
@@ -146,12 +156,15 @@ describe("admin.users.create", () => {
     });
 
     // The stored hash verifies against the password (raz.9 hasher).
-    const { verifyPassword } = await import("../../src/domain/auth/passwords.js");
+    const { verifyPassword } =
+      await import("../../src/domain/auth/passwords.js");
     const [row] = await db
       .select({ passwordHash: schema.users.passwordHash })
       .from(schema.users)
       .where(eq(schema.users.email, "newbie@example.com"));
-    expect(await verifyPassword(row!.passwordHash!, "a-very-long-password")).toBe(true);
+    expect(
+      await verifyPassword(row!.passwordHash!, "a-very-long-password"),
+    ).toBe(true);
   });
 
   it("rejects an existing email with CONFLICT", async () => {
@@ -190,7 +203,10 @@ describe("admin.users.update", () => {
       id: target.id,
       displayName: "Only This",
     });
-    expect(updated).toMatchObject({ displayName: "Only This", uiLanguage: "pl" });
+    expect(updated).toMatchObject({
+      displayName: "Only This",
+      uiLanguage: "pl",
+    });
   });
 
   it("throws NOT_FOUND for an unknown user", async () => {
@@ -235,7 +251,9 @@ describe("admin.users.disable / enable", () => {
 
   it("throws NOT_FOUND for an unknown user", async () => {
     await expect(
-      adminCaller.admin.users.disable({ id: "00000000-0000-4000-8000-000000000000" }),
+      adminCaller.admin.users.disable({
+        id: "00000000-0000-4000-8000-000000000000",
+      }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
@@ -262,8 +280,11 @@ describe("admin.users.resetPassword", () => {
       .where(eq(schema.users.id, target.id));
     expect(row!.passwordHash).not.toBe(oldHash);
 
-    const { verifyPassword } = await import("../../src/domain/auth/passwords.js");
-    expect(await verifyPassword(row!.passwordHash!, "brand-new-password")).toBe(true);
+    const { verifyPassword } =
+      await import("../../src/domain/auth/passwords.js");
+    expect(await verifyPassword(row!.passwordHash!, "brand-new-password")).toBe(
+      true,
+    );
 
     const [session] = await db
       .select()

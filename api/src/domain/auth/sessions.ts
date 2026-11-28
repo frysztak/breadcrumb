@@ -113,9 +113,7 @@ export async function resolveSession(
 
 /** Revokes a session by its plaintext token (hashes before deleting). */
 export async function revokeSession(token: string): Promise<void> {
-  await db
-    .delete(sessions)
-    .where(eq(sessions.tokenHash, sha256Hex(token)));
+  await db.delete(sessions).where(eq(sessions.tokenHash, sha256Hex(token)));
 }
 
 /** Revokes a session by its stored SHA-256 hex (what ctx.session holds). */
@@ -134,10 +132,7 @@ export async function revokeAllForUser(
   const where =
     keepTokenHash === undefined
       ? eq(sessions.userId, userId)
-      : and(
-          eq(sessions.userId, userId),
-          ne(sessions.tokenHash, keepTokenHash),
-        );
+      : and(eq(sessions.userId, userId), ne(sessions.tokenHash, keepTokenHash));
   await db.delete(sessions).where(where);
 }
 

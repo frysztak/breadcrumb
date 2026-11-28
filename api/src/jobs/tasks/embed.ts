@@ -66,8 +66,10 @@ export async function embedImport(
   }
 
   const input = await embeddingInput(job.recipeId);
-  const embedInput = opts.embedInput ?? ((texts: string[]) =>
-    embed(texts, { userId: job.createdByUserId, jobId: job.id }));
+  const embedInput =
+    opts.embedInput ??
+    ((texts: string[]) =>
+      embed(texts, { userId: job.createdByUserId, jobId: job.id }));
   const vectors = await embedInput([input]);
   if (vectors === null) {
     // No EMBEDDING_MODEL is a supported capability mode, not an error.
@@ -78,7 +80,9 @@ export async function embedImport(
   } else {
     const vector = vectors[0];
     if (vector === undefined || vector.length !== 1_024) {
-      throw new PermanentError("the embedding service returned an invalid vector");
+      throw new PermanentError(
+        "the embedding service returned an invalid vector",
+      );
     }
     await db
       .update(recipes)
@@ -108,7 +112,9 @@ export async function embedImport(
           foodVectors.length !== createdFoods.length ||
           foodVectors.some((vector) => vector.length !== 1_024)
         ) {
-          throw new PermanentError("the embedding service returned an invalid vector");
+          throw new PermanentError(
+            "the embedding service returned an invalid vector",
+          );
         }
         await db.transaction(async (tx) => {
           for (const [index, food] of createdFoods.entries()) {

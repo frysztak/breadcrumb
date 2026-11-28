@@ -146,9 +146,7 @@ export const foodRedirects = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [
-    index("food_redirects_merged_into_idx").on(table.mergedInto),
-  ],
+  (table) => [index("food_redirects_merged_into_idx").on(table.mergedInto)],
 );
 
 // CLOSED SET, config rows. Replaces pint. Seeded by a separate task

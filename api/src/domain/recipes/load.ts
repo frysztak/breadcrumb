@@ -204,16 +204,14 @@ export async function loadRecipe(
         : null,
     tags: tagRows,
     steps: stepRows,
-    ingredientLines: lineRows.map(
-      ({ candidateFoodIds: ids, ...line }) => ({
-        ...line,
-        candidateFoods: (ids ?? []).flatMap((id) => {
-          const displayName = candidateNames.get(id);
-          return displayName === undefined ? [] : [{ id, displayName }];
-        }),
-        candidateFoodNames: line.candidateFoodNames ?? [],
+    ingredientLines: lineRows.map(({ candidateFoodIds: ids, ...line }) => ({
+      ...line,
+      candidateFoods: (ids ?? []).flatMap((id) => {
+        const displayName = candidateNames.get(id);
+        return displayName === undefined ? [] : [{ id, displayName }];
       }),
-    ),
+      candidateFoodNames: line.candidateFoodNames ?? [],
+    })),
     images: imageRows.map((img) => ({
       id: img.id,
       blobId: img.blobId,

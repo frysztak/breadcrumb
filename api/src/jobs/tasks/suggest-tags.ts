@@ -70,16 +70,14 @@ export const MAX_EXISTING_TAG_CONTEXT = 200;
 /** word_similarity floor: a tag whose name fits a window of the title
  * ("bigos" for "Bigos z kapustą") joins the prompt context even when its
  * usage count would not. */
-export const TITLE_TAG_SIMILARITY = 0.3;/** Bounded steps summary — enough preparation context for tags like
+export const TITLE_TAG_SIMILARITY = 0.3; /** Bounded steps summary — enough preparation context for tags like
  * "quick", never an unbounded recipe document. */
 export const STEPS_SUMMARY_MAX_CHARS = 2_000;
 /** The first N parsed food strings carry the recipe's substance. */
 export const MAX_INGREDIENT_CONTEXT = 40;
 
 export const suggestedTagsSchema = z.object({
-  tags: z
-    .array(z.string().min(1).max(MAX_TAG_CHARS))
-    .max(MAX_SUGGESTED_TAGS),
+  tags: z.array(z.string().min(1).max(MAX_TAG_CHARS)).max(MAX_SUGGESTED_TAGS),
 });
 export type SuggestedTags = z.infer<typeof suggestedTagsSchema>;
 
@@ -237,9 +235,10 @@ export async function suggestTagsFromContent(
 /** Capability failures skip the step (logged, import continues untagged);
  * anything else propagates to the retry policy. */
 function isSkippableTagFailure(err: unknown): boolean {
-  return err instanceof AppError &&
-    (err.appCode === "MODEL_NOT_CONFIGURED" ||
-      err.appCode === "VALIDATION");
+  return (
+    err instanceof AppError &&
+    (err.appCode === "MODEL_NOT_CONFIGURED" || err.appCode === "VALIDATION")
+  );
 }
 
 /** Exported for focused database-backed tests; production enters via the task. */
@@ -332,10 +331,7 @@ export async function suggestTags(
       .select({ count: count(recipeTags.tagId) })
       .from(recipeTags)
       .where(eq(recipeTags.recipeId, recipe.id));
-    const remaining = Math.max(
-      0,
-      MAX_SUGGESTED_TAGS - (existing?.count ?? 0),
-    );
+    const remaining = Math.max(0, MAX_SUGGESTED_TAGS - (existing?.count ?? 0));
     const resolved =
       remaining > 0 ? await resolveTags(tx, names.slice(0, remaining)) : [];
     let inserted = 0;
@@ -344,9 +340,7 @@ export async function suggestTags(
       // is the truth even when the model re-suggests an attached tag.
       const rows = await tx
         .insert(recipeTags)
-        .values(
-          resolved.map((tag) => ({ recipeId: recipe.id, tagId: tag.id })),
-        )
+        .values(resolved.map((tag) => ({ recipeId: recipe.id, tagId: tag.id })))
         // The model may suggest a tag already on the draft — attach, don't
         // duplicate.
         .onConflictDoNothing()

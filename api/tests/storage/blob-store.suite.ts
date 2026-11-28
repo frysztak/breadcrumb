@@ -67,7 +67,10 @@ export function describeBlobStore(
 
     it("put accepts a readable stream as well as a buffer", async () => {
       const buf = randomBytes(4096);
-      const tmp = path.join(mkdtempSync(path.join(tmpdir(), "blob-src-")), "in.bin");
+      const tmp = path.join(
+        mkdtempSync(path.join(tmpdir(), "blob-src-")),
+        "in.bin",
+      );
       writeFileSync(tmp, buf);
 
       const result = await store.put(createReadStream(tmp), "video/mp4");
@@ -117,13 +120,20 @@ export function describeBlobStore(
       const buf = randomBytes(4096);
       const result = await store.put(buf, "image/png");
 
-      const stream = await store.get(result.backendKey, { start: 100, end: 199 });
+      const stream = await store.get(result.backendKey, {
+        start: 100,
+        end: 199,
+      });
       const bytes = await collect(stream!);
       expect(bytes.equals(buf.subarray(100, 200))).toBe(true);
     });
 
     it("get returns null for a missing backend key", async () => {
-      expect(await store.get("ff/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")).toBeNull();
+      expect(
+        await store.get(
+          "ff/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        ),
+      ).toBeNull();
     });
 
     it("head reports size and mime for a stored blob", async () => {
@@ -137,7 +147,11 @@ export function describeBlobStore(
     });
 
     it("head returns null for a missing backend key", async () => {
-      expect(await store.head("aa/bb/aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899")).toBeNull();
+      expect(
+        await store.head(
+          "aa/bb/aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899",
+        ),
+      ).toBeNull();
     });
 
     it("delete removes the object so get returns null", async () => {
@@ -149,7 +163,9 @@ export function describeBlobStore(
 
     it("delete of a missing key does not throw", async () => {
       await expect(
-        store.delete("00/11/00112233445566778899aabbccddeeff00112233445566778899aabbccdd"),
+        store.delete(
+          "00/11/00112233445566778899aabbccddeeff00112233445566778899aabbccdd",
+        ),
       ).resolves.toBeUndefined();
     });
   });

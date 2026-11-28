@@ -76,9 +76,14 @@ export async function createCaptureJob(
     throw new AppError("INTERNAL", "failed to create import job");
   }
   if (input.step !== null) {
-    await enqueue(tx, taskNameForStep(input.step), { importJobId: row.id }, {
-      jobKey: importJobKey(row.id),
-    });
+    await enqueue(
+      tx,
+      taskNameForStep(input.step),
+      { importJobId: row.id },
+      {
+        jobKey: importJobKey(row.id),
+      },
+    );
   }
   if (input.blobs !== undefined && input.blobs.length > 0) {
     await tx.insert(importJobBlobs).values(

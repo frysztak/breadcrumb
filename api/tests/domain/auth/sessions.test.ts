@@ -229,6 +229,8 @@ describe("sessions (raz.9)", () => {
       .where(
         sql`${schema.sessions.tokenHash} IN (${sessions.sha256Hex(expiredToken)}, ${sessions.sha256Hex(validToken)})`,
       );
-    expect(left.map((r) => r.tokenHash)).toEqual([sessions.sha256Hex(validToken)]);
+    expect(left.map((r) => r.tokenHash)).toEqual([
+      sessions.sha256Hex(validToken),
+    ]);
   });
 });

@@ -49,7 +49,8 @@ export async function createApiToken(
     .insert(apiTokens)
     .values({ userId, tokenHash, name, scope: "capture" })
     .returning();
-  if (row === undefined) throw new Error("createApiToken: insert returned no row");
+  if (row === undefined)
+    throw new Error("createApiToken: insert returned no row");
   return { token, row };
 }
 

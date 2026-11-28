@@ -34,10 +34,7 @@ export async function createAdminUser(
   const emailNorm = email.trim().toLowerCase();
   if (emailNorm === "") throw new AppError("VALIDATION", "email is required");
   if (password.length < 10) {
-    throw new AppError(
-      "VALIDATION",
-      "password must be at least 10 characters",
-    );
+    throw new AppError("VALIDATION", "password must be at least 10 characters");
   }
 
   const [existing] = await db
@@ -59,7 +56,8 @@ export async function createAdminUser(
       role: "admin",
     })
     .returning();
-  if (row === undefined) throw new Error("createAdminUser: insert returned no row");
+  if (row === undefined)
+    throw new Error("createAdminUser: insert returned no row");
   return row;
 }
 

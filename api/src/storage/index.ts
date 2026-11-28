@@ -1,13 +1,15 @@
 import { config } from "../config.js";
 import { db, type Db } from "../db/client.js";
 import { createFsStore } from "./fs-store.js";
-import {
-  createS3Store,
-  type S3StoreOptions,
-} from "./s3-store.js";
+import { createS3Store, type S3StoreOptions } from "./s3-store.js";
 import type { BlobStore } from "./blob-store.js";
 
-export type { BlobStore, PutResult, BlobRange, BlobHead } from "./blob-store.js";
+export type {
+  BlobStore,
+  PutResult,
+  BlobRange,
+  BlobHead,
+} from "./blob-store.js";
 
 /**
  * Blob store factory (raz.11 #4): reads config, returns the configured

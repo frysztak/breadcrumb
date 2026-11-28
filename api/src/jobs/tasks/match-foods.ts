@@ -176,7 +176,12 @@ export async function matchFoods(
         provider: opts.provider,
       },
     );
-    for (const { key, result, candidateFoodIds, candidateFoodNames } of results) {
+    for (const {
+      key,
+      result,
+      candidateFoodIds,
+      candidateFoodNames,
+    } of results) {
       await tx
         .update(ingredientLines)
         .set({

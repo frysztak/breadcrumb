@@ -86,7 +86,8 @@ export class FailClosedProvider implements AiProvider {
  * promptTokens/completionTokens/maxTokens and corrupts the fixture's number
  * columns with strings (review finding).
  */
-const REDACT_KEYS = /^(api_?key|secret|authorization|access_?token|refresh_?token)$/i;
+const REDACT_KEYS =
+  /^(api_?key|secret|authorization|access_?token|refresh_?token)$/i;
 
 function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact);

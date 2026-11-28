@@ -54,7 +54,12 @@ async function user() {
 async function recipe(ownerId: string, title = "Bigos") {
   const [row] = await db
     .insert(schema.recipes)
-    .values({ title, language: "pl", state: "draft", importedByUserId: ownerId })
+    .values({
+      title,
+      language: "pl",
+      state: "draft",
+      importedByUserId: ownerId,
+    })
     .returning();
   return row!;
 }
@@ -94,9 +99,7 @@ async function seedUsage(tagId: string, count: number) {
       .insert(schema.recipes)
       .values({ title: `usage-${crypto.randomUUID()}` })
       .returning();
-    await db
-      .insert(schema.recipeTags)
-      .values({ recipeId: other!.id, tagId });
+    await db.insert(schema.recipeTags).values({ recipeId: other!.id, tagId });
   }
 }
 
@@ -354,9 +357,7 @@ describe("imports.suggest_tags", () => {
     const orphaned = await db
       .select()
       .from(schema.tags)
-      .where(
-        inArray(schema.tags.name, ["3", "4", "5", "6", "7", "8"]),
-      );
+      .where(inArray(schema.tags.name, ["3", "4", "5", "6", "7", "8"]));
     expect(orphaned).toHaveLength(0);
   });
 

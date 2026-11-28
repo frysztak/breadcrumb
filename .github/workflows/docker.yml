@@ -5,20 +5,20 @@ on:
     branches:
       - main
     tags:
-      - 'v*'
+      - "v*"
     # Note: paths filter only applies to branch pushes, not tags
     # (per GitHub Actions docs, paths is not evaluated for tag pushes)
     paths:
-      - 'api/**'
-      - 'web/**'
-      - 'extension/package.json'
-      - 'scripts/**'
-      - 'package.json'
-      - 'bun.lock'
-      - 'tsconfig.base.json'
-      - 'docker/Dockerfile'
-      - '.dockerignore'
-      - '.github/workflows/docker.yml'
+      - "api/**"
+      - "web/**"
+      - "extension/package.json"
+      - "scripts/**"
+      - "package.json"
+      - "bun.lock"
+      - "tsconfig.base.json"
+      - "docker/Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/docker.yml"
   workflow_dispatch:
 
 env:

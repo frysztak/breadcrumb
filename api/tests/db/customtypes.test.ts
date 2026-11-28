@@ -8,9 +8,13 @@ import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
-import { cosineDistance, halfvec, tsMatch, tsvector } from "../../src/db/types.js";
+import {
+  cosineDistance,
+  halfvec,
+  tsMatch,
+  tsvector,
+} from "../../src/db/types.js";
 import * as schema from "../../src/db/schema/index.js";
-
 
 /**
  * T15.3 proof: the full-text + vector stack against the pinned vchord-postgres
@@ -77,26 +81,23 @@ let container: StartedPostgreSqlContainer;
 let db: NodePgDatabase<typeof schema>;
 let pool: Pool;
 
-beforeAll(
-  async () => {
-    container = await new PostgreSqlContainer(
-      "tensorchord/vchord-postgres:pg18-v1.1.1",
-    ).start();
+beforeAll(async () => {
+  container = await new PostgreSqlContainer(
+    "tensorchord/vchord-postgres:pg18-v1.1.1",
+  ).start();
 
-    process.env.DATABASE_URL = container.getConnectionUri();
-    ({ db, pool } = await import("../../src/db/client.js"));
+  process.env.DATABASE_URL = container.getConnectionUri();
+  ({ db, pool } = await import("../../src/db/client.js"));
 
-    await migrate(db, {
-      migrationsFolder: fileURLToPath(
-        new URL("../../src/db/migrations", import.meta.url),
-      ),
-    });
+  await migrate(db, {
+    migrationsFolder: fileURLToPath(
+      new URL("../../src/db/migrations", import.meta.url),
+    ),
+  });
 
-    await db.execute(sql.raw(CREATE_PROOF_TABLE_SQL));
-    await db.execute(sql.raw(CREATE_PROOF_INDEX_SQL));
-  },
-  180_000,
-);
+  await db.execute(sql.raw(CREATE_PROOF_TABLE_SQL));
+  await db.execute(sql.raw(CREATE_PROOF_INDEX_SQL));
+}, 180_000);
 
 afterAll(async () => {
   await db.execute(sql`DROP TABLE IF EXISTS ${proofCustomTypes}`);
@@ -149,9 +150,7 @@ describe("custom column types on vchord-postgres (T15.3)", () => {
   });
 
   it("matches accent-insensitively through @@ (immutable_unaccent)", async () => {
-    await db
-      .insert(proofCustomTypes)
-      .values({ title: "Łazanki z kapustą" });
+    await db.insert(proofCustomTypes).values({ title: "Łazanki z kapustą" });
 
     const hits = await db
       .select({ title: proofCustomTypes.title })
@@ -181,11 +180,7 @@ describe("custom column types on vchord-postgres (T15.3)", () => {
       .from(proofCustomTypes)
       .where(sql`${proofCustomTypes.embedding as unknown as SQL} IS NOT NULL`)
       .orderBy(cosineDistance(proofCustomTypes.embedding, nearest));
-    expect(rows.map((r) => r.title)).toEqual([
-      "nearest",
-      "middle",
-      "farthest",
-    ]);
+    expect(rows.map((r) => r.title)).toEqual(["nearest", "middle", "farthest"]);
   });
 
   it("uses the vchordrq index for <=> ordering (EXPLAIN)", async () => {

@@ -44,9 +44,7 @@ export async function runMigrations(): Promise<void> {
   // need the lock AND the migrate statements on one session.
   const lockClient = await pool.connect();
   try {
-    await lockClient.query("SELECT pg_advisory_lock($1)", [
-      MIGRATION_LOCK_ID,
-    ]);
+    await lockClient.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK_ID]);
     await migrate(drizzle(lockClient), { migrationsFolder });
     await graphileWorkerMigrate({ pgPool: pool });
   } finally {

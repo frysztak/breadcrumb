@@ -34,15 +34,15 @@ import * as schema from "../../src/db/schema/index.js";
 const IMAGE = "tensorchord/vchord-postgres:pg18-v1.1.1";
 
 let container: StartedPostgreSqlContainer;
-let db: typeof import("../../src/db/client.js")["db"];
+let db: (typeof import("../../src/db/client.js"))["db"];
 let pool: Pool;
 /** Second pool — a job-runner-like connection publishing events. */
-let workerDb: typeof import("../../src/db/client.js")["db"];
+let workerDb: (typeof import("../../src/db/client.js"))["db"];
 let workerPool: Pool;
 let bus: typeof import("../../src/notifications/bus.js");
-let notify: typeof import("../../src/domain/notifications/index.js")["notify"];
-let callAs: typeof import("../harness/caller.js")["callAs"];
-let makeUser: typeof import("../harness/factories.js")["makeUser"];
+let notify: (typeof import("../../src/domain/notifications/index.js"))["notify"];
+let callAs: (typeof import("../harness/caller.js"))["callAs"];
+let makeUser: (typeof import("../harness/factories.js"))["makeUser"];
 let bridge: Awaited<ReturnType<typeof bus.startListenBridge>>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -109,12 +109,14 @@ describe("event bus (raz.14)", () => {
     });
 
     try {
-      await bus.publish(workerDb, user.id, jobStatus("job-1", "running", "fetch"));
-      await waitFor("job_status event", async () => received.length === 1);
-
-      expect(received[0].event).toEqual(
+      await bus.publish(
+        workerDb,
+        user.id,
         jobStatus("job-1", "running", "fetch"),
       );
+      await waitFor("job_status event", async () => received.length === 1);
+
+      expect(received[0].event).toEqual(jobStatus("job-1", "running", "fetch"));
       // Non-heartbeat events carry a replay seq.
       expect(received[0].seq).toBe(1);
     } finally {
@@ -182,10 +184,15 @@ describe("event bus (raz.14)", () => {
     // Delivery is async (pg_notify -> bridge), so wait until all three are
     // buffered before connecting.
     await bus.publish(workerDb, user.id, jobStatus("job-1", "queued"));
-    await bus.publish(workerDb, user.id, jobStatus("job-1", "running", "ingest"));
+    await bus.publish(
+      workerDb,
+      user.id,
+      jobStatus("job-1", "running", "ingest"),
+    );
     await bus.publish(workerDb, user.id, jobStatus("job-1", "needs_review"));
-    await waitFor("all three events buffered", async () =>
-      bus.getReplay(user.id, 0).length === 3,
+    await waitFor(
+      "all three events buffered",
+      async () => bus.getReplay(user.id, 0).length === 3,
     );
 
     // Reconnect having seen seq 1: expect exactly 2 and 3, in order.
@@ -208,7 +215,11 @@ describe("event bus (raz.14)", () => {
       });
 
       // Live phase: a new event arrives immediately after replay.
-      await bus.publish(workerDb, user.id, jobStatus("job-1", "done", "dedupe"));
+      await bus.publish(
+        workerDb,
+        user.id,
+        jobStatus("job-1", "done", "dedupe"),
+      );
       const third = await iterator.next();
       expect(third.value).toMatchObject({
         type: "job_status",
@@ -265,8 +276,12 @@ describe("event bus (raz.14)", () => {
     const caller = callAs(user, db);
     const ids: string[] = [];
     await db.transaction(async (tx) => {
-      ids.push((await notify(tx, user.id, "import_done", { jobId: "job-a" })).id);
-      ids.push((await notify(tx, user.id, "import_done", { jobId: "job-b" })).id);
+      ids.push(
+        (await notify(tx, user.id, "import_done", { jobId: "job-a" })).id,
+      );
+      ids.push(
+        (await notify(tx, user.id, "import_done", { jobId: "job-b" })).id,
+      );
     });
 
     const p1 = await caller.notifications.list({ limit: 1 });
@@ -294,7 +309,10 @@ describe("event bus (raz.14)", () => {
     });
 
     try {
-      const big = { jobId: "job-x", blobs: new Array(2_000).fill("x".repeat(20)) };
+      const big = {
+        jobId: "job-x",
+        blobs: new Array(2_000).fill("x".repeat(20)),
+      };
       let row!: schema.Notification;
       await db.transaction(async (tx) => {
         row = await notify(tx, user.id, "import_duplicate", big);

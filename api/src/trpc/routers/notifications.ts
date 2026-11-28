@@ -17,7 +17,8 @@ function encodeCursor(createdAtText: string, id: string): string {
   return `${createdAtText}_${id}`;
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function decodeCursor(cursor: string): { createdAtText: string; id: string } {
   const [ts, id, ...rest] = cursor.split("_");
@@ -80,16 +81,14 @@ export const notificationsRouter = t.router({
       const page = hasMore ? rows.slice(0, input.limit) : rows;
       const last = page[page.length - 1];
       return {
-        items: page.map(
-          ({ id, userId, kind, payload, readAt, createdAt }) => ({
-            id,
-            userId,
-            kind,
-            payload,
-            readAt,
-            createdAt,
-          }),
-        ),
+        items: page.map(({ id, userId, kind, payload, readAt, createdAt }) => ({
+          id,
+          userId,
+          kind,
+          payload,
+          readAt,
+          createdAt,
+        })),
         nextCursor:
           hasMore && last !== undefined
             ? encodeCursor(last.createdAtText, last.id)

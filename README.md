@@ -22,13 +22,13 @@ links, text and photos from any app.
 
 ### Installing
 
-- **Android / desktop Chrome, Edge**: Settings → "Install & share" → *Install
-  Breadcrumb* — or the browser menu (⋮ → *Install app* / *Add to Home
-  screen*).
+- **Android / desktop Chrome, Edge**: Settings → "Install & share" → _Install
+  Breadcrumb_ — or the browser menu (⋮ → _Install app_ / _Add to Home
+  screen_).
 - **Desktop Safari/Firefox**: no install button; the share target is
   Chromium-and-Android-only in practice (see below). Use the app in the
   browser or the browser extension.
-- **iOS Safari**: *Share → Add to Home Screen* installs a home-screen icon,
+- **iOS Safari**: _Share → Add to Home Screen_ installs a home-screen icon,
   but it is **not** an installable PWA and the share target does **not**
   work (see below).
 
@@ -41,7 +41,7 @@ Up to 4 photos per share; the translate-at-import default applies.
 
 ⚠ **iOS limitation — a platform hole, not a workaround.** iOS Safari does
 **not implement Web Share Target**; Breadcrumb cannot appear in the iOS
-share sheet. On iOS the capture path is *open the app → add recipe → photo*,
+share sheet. On iOS the capture path is _open the app → add recipe → photo_,
 or the browser extension. This is documented here and in the app's Settings
 screen so it is not rediscovered in testing.
 

@@ -265,7 +265,10 @@ export async function retryFailedJob(
 
     // failed -> queued: step stays on the failed step (advance keeps it when
     // not given), last_error is cleared for the re-run.
-    const updated = await advance(tx, job.id, { status: "queued", error: null });
+    const updated = await advance(tx, job.id, {
+      status: "queued",
+      error: null,
+    });
     // A retried job comes back to the inbox: dismiss is a hide flag that
     // must not survive re-activation (otherwise the re-run would stay
     // invisible in list() forever). No-op when it was never dismissed.
@@ -275,9 +278,14 @@ export async function retryFailedJob(
       .where(eq(importJobs.id, job.id));
     // Same key the original capture enqueued under: a retry racing a still-
     // pending task dedupes instead of scheduling a duplicate.
-    await enqueue(tx, taskNameForStep(failedStep), { importJobId: job.id }, {
-      jobKey: importJobKey(job.id),
-    });
+    await enqueue(
+      tx,
+      taskNameForStep(failedStep),
+      { importJobId: job.id },
+      {
+        jobKey: importJobKey(job.id),
+      },
+    );
     return updated;
   });
 }

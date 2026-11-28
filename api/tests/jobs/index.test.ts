@@ -274,7 +274,11 @@ describe("jobs/ interface over graphile-worker (breadcrumb-raz.12)", () => {
   it("does not retry PermanentError and marks the import_job failed with a mapped message", async () => {
     const [user] = await db
       .insert(schema.users)
-      .values({ email: "perm@example.com", passwordHash: "h", displayName: "P" })
+      .values({
+        email: "perm@example.com",
+        passwordHash: "h",
+        displayName: "P",
+      })
       .returning({ id: schema.users.id });
     const [importJob] = await db
       .insert(schema.importJobs)
@@ -371,9 +375,8 @@ describe("jobs/ interface over graphile-worker (breadcrumb-raz.12)", () => {
   }, 30_000);
 
   it("releases locks older than 15 minutes and leaves fresh locks alone (6x0)", async () => {
-    const { releaseStaleJobLocks } = await import(
-      "../../src/jobs/stale-locks.js"
-    );
+    const { releaseStaleJobLocks } =
+      await import("../../src/jobs/stale-locks.js");
     const now = new Date();
     // Two synthetic jobs via the library's own add_job (which registers the
     // task row too), then lock them as if two workers picked them up: one 20

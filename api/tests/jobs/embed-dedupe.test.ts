@@ -9,7 +9,7 @@ import { ReplayClient, type FixtureEntry } from "../helpers/ai-fixtures.js";
 useRollback();
 
 let db: Db;
-let makeUser: typeof import("../harness/factories.js")["makeUser"];
+let makeUser: (typeof import("../harness/factories.js"))["makeUser"];
 let embedImport: (typeof import("../../src/jobs/tasks/embed.js"))["embedImport"];
 let embeddingInput: (typeof import("../../src/jobs/tasks/embed.js"))["embeddingInput"];
 let dedupeImport: (typeof import("../../src/jobs/tasks/dedupe.js"))["dedupeImport"];
@@ -34,7 +34,12 @@ async function user() {
 async function recipe(ownerId: string, title = "Bigos") {
   const [row] = await db
     .insert(schema.recipes)
-    .values({ title, language: "pl", state: "draft", importedByUserId: ownerId })
+    .values({
+      title,
+      language: "pl",
+      state: "draft",
+      importedByUserId: ownerId,
+    })
     .returning();
   return row!;
 }
@@ -64,9 +69,11 @@ beforeAll(async () => {
   ({ db } = await useTestDb({ env: { EMBEDDING_MODEL: "fixture-embed" } }));
   await installGraphileWorkerSchema();
   ({ makeUser } = await import("../harness/factories.js"));
-  ({ embedImport, embeddingInput } = await import("../../src/jobs/tasks/embed.js"));
+  ({ embedImport, embeddingInput } =
+    await import("../../src/jobs/tasks/embed.js"));
   ({ dedupeImport } = await import("../../src/jobs/tasks/dedupe.js"));
-  ({ _setProviderForTests: setProvider } = await import("../../src/ai/client.js"));
+  ({ _setProviderForTests: setProvider } =
+    await import("../../src/ai/client.js"));
 }, 180_000);
 
 describe("imports.embed", () => {
@@ -84,7 +91,10 @@ describe("imports.embed", () => {
 
     const [savedRecipe, savedJob] = await Promise.all([
       db.select().from(schema.recipes).where(eq(schema.recipes.id, draft.id)),
-      db.select().from(schema.importJobs).where(eq(schema.importJobs.id, job.id)),
+      db
+        .select()
+        .from(schema.importJobs)
+        .where(eq(schema.importJobs.id, job.id)),
     ]);
     expect(savedRecipe[0]!.embedding).toBeNull();
     expect(savedJob[0]).toMatchObject({ step: "dedupe", status: "running" });
@@ -96,7 +106,11 @@ describe("imports.embed", () => {
     const draft = await recipe(owner.id);
     const [food] = await db
       .insert(schema.foods)
-      .values({ canonicalKey: "kapusta", language: "pl", displayName: "kapusta" })
+      .values({
+        canonicalKey: "kapusta",
+        language: "pl",
+        displayName: "kapusta",
+      })
       .returning();
     await db.insert(schema.ingredientLines).values({
       recipeId: draft.id,
@@ -111,14 +125,19 @@ describe("imports.embed", () => {
       text: "Duś powoli.",
     });
     const job = await importJob(owner.id, draft.id);
-    setProvider(new ReplayClient([embedFixture([vector(1)]), embedFixture([vector(2)])]));
+    setProvider(
+      new ReplayClient([embedFixture([vector(1)]), embedFixture([vector(2)])]),
+    );
 
     await embedImport(job.id);
 
     const [savedRecipe, savedFood, savedJob] = await Promise.all([
       db.select().from(schema.recipes).where(eq(schema.recipes.id, draft.id)),
       db.select().from(schema.foods).where(eq(schema.foods.id, food!.id)),
-      db.select().from(schema.importJobs).where(eq(schema.importJobs.id, job.id)),
+      db
+        .select()
+        .from(schema.importJobs)
+        .where(eq(schema.importJobs.id, job.id)),
     ]);
     expect(savedRecipe[0]!.embedding).toMatch(/^\[1,0,/);
     expect(savedFood[0]!.embedding).toMatch(/^\[2,0,/);
@@ -139,7 +158,10 @@ describe("imports.embed", () => {
   it("uses the documented title/tag/food/notes/steps composition", async () => {
     const owner = await user();
     const draft = await recipe(owner.id, "Kapusta");
-    await db.update(schema.recipes).set({ notes: "Comfort food" }).where(eq(schema.recipes.id, draft.id));
+    await db
+      .update(schema.recipes)
+      .set({ notes: "Comfort food" })
+      .where(eq(schema.recipes.id, draft.id));
     const [tag] = await db
       .insert(schema.tags)
       .values({ name: "obiad", normalisedName: "obiad" })
@@ -148,7 +170,9 @@ describe("imports.embed", () => {
       .insert(schema.foods)
       .values({ canonicalKey: "cebula", language: "pl", displayName: "cebula" })
       .returning();
-    await db.insert(schema.recipeTags).values({ recipeId: draft.id, tagId: tag!.id });
+    await db
+      .insert(schema.recipeTags)
+      .values({ recipeId: draft.id, tagId: tag!.id });
     await db.insert(schema.ingredientLines).values({
       recipeId: draft.id,
       position: 0,
@@ -156,7 +180,9 @@ describe("imports.embed", () => {
       foodId: food!.id,
       matchState: "matched",
     });
-    await db.insert(schema.steps).values({ recipeId: draft.id, position: 0, text: "Podsmaż." });
+    await db
+      .insert(schema.steps)
+      .values({ recipeId: draft.id, position: 0, text: "Podsmaż." });
 
     await expect(embeddingInput(draft.id)).resolves.toBe(
       "Title: Kapusta\nTags: obiad\nFoods: cebula\nSummary: Comfort food\nPodsmaż.",
@@ -182,13 +208,19 @@ describe("imports.dedupe", () => {
     await dedupeImport(job!.id);
 
     const [savedJob, notifications] = await Promise.all([
-      db.select().from(schema.importJobs).where(eq(schema.importJobs.id, job!.id)),
+      db
+        .select()
+        .from(schema.importJobs)
+        .where(eq(schema.importJobs.id, job!.id)),
       db
         .select()
         .from(schema.notifications)
         .where(eq(schema.notifications.userId, owner.id)),
     ]);
-    expect(savedJob[0]).toMatchObject({ status: "needs_review", recipeId: null });
+    expect(savedJob[0]).toMatchObject({
+      status: "needs_review",
+      recipeId: null,
+    });
     expect(notifications).toHaveLength(1);
     expect(notifications[0]).toMatchObject({
       kind: "import_done",
@@ -210,11 +242,23 @@ describe("imports.dedupe", () => {
     await dedupeImport(job.id);
 
     const [savedJob, source, notifications] = await Promise.all([
-      db.select().from(schema.importJobs).where(eq(schema.importJobs.id, job.id)),
-      db.select().from(schema.sources).where(eq(schema.sources.importJobId, job.id)),
-      db.select().from(schema.notifications).where(eq(schema.notifications.userId, owner.id)),
+      db
+        .select()
+        .from(schema.importJobs)
+        .where(eq(schema.importJobs.id, job.id)),
+      db
+        .select()
+        .from(schema.sources)
+        .where(eq(schema.sources.importJobId, job.id)),
+      db
+        .select()
+        .from(schema.notifications)
+        .where(eq(schema.notifications.userId, owner.id)),
     ]);
-    expect(savedJob[0]).toMatchObject({ status: "needs_review", recipeId: draft.id });
+    expect(savedJob[0]).toMatchObject({
+      status: "needs_review",
+      recipeId: draft.id,
+    });
     expect(source[0]!.normalisedUrl).toBe("https://example.com/Bigos");
     expect(notifications).toHaveLength(1);
     expect(notifications[0]!.kind).toBe("import_done");
@@ -223,7 +267,9 @@ describe("imports.dedupe", () => {
   it("deletes the second draft, points its job at the existing library copy, and notifies import_duplicate", async () => {
     const owner = await user();
     const original = await recipe(owner.id, "Original");
-    const originalJob = await importJob(owner.id, original.id, { step: "dedupe" });
+    const originalJob = await importJob(owner.id, original.id, {
+      step: "dedupe",
+    });
     await db.insert(schema.sources).values({
       kind: "web",
       importJobId: originalJob.id,
@@ -232,7 +278,9 @@ describe("imports.dedupe", () => {
       normalisedUrl: "https://example.com/Bigos",
     });
     const duplicate = await recipe(owner.id, "Duplicate draft");
-    const duplicateJob = await importJob(owner.id, duplicate.id, { step: "dedupe" });
+    const duplicateJob = await importJob(owner.id, duplicate.id, {
+      step: "dedupe",
+    });
     await db.insert(schema.sources).values({
       kind: "web",
       importJobId: duplicateJob.id,
@@ -243,15 +291,24 @@ describe("imports.dedupe", () => {
     await dedupeImport(duplicateJob.id);
 
     const [savedJob, deletedDraft, notifications] = await Promise.all([
-      db.select().from(schema.importJobs).where(eq(schema.importJobs.id, duplicateJob.id)),
-      db.select().from(schema.recipes).where(eq(schema.recipes.id, duplicate.id)),
+      db
+        .select()
+        .from(schema.importJobs)
+        .where(eq(schema.importJobs.id, duplicateJob.id)),
+      db
+        .select()
+        .from(schema.recipes)
+        .where(eq(schema.recipes.id, duplicate.id)),
       db
         .select()
         .from(schema.notifications)
         .where(eq(schema.notifications.userId, owner.id))
         .orderBy(asc(schema.notifications.createdAt)),
     ]);
-    expect(savedJob[0]).toMatchObject({ status: "duplicate", recipeId: original.id });
+    expect(savedJob[0]).toMatchObject({
+      status: "duplicate",
+      recipeId: original.id,
+    });
     expect(deletedDraft).toHaveLength(0);
     expect(notifications).toHaveLength(1);
     expect(notifications[0]).toMatchObject({

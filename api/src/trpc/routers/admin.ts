@@ -220,7 +220,8 @@ export const adminRouter = t.router({
           })
           .where(eq(users.id, input.id))
           .returning();
-        if (row === undefined) throw new AppError("NOT_FOUND", "user not found");
+        if (row === undefined)
+          throw new AppError("NOT_FOUND", "user not found");
         return toAdminUser(row);
       }),
 
@@ -243,7 +244,8 @@ export const adminRouter = t.router({
         // everywhere (acceptance). API tokens stop authenticating on the
         // per-request disabledAt check (identity.ts) — no rows to sweep.
         await revokeAllForUser(user.id);
-        if (row === undefined) throw new AppError("NOT_FOUND", "user not found");
+        if (row === undefined)
+          throw new AppError("NOT_FOUND", "user not found");
         return toAdminUser(row);
       }),
 
@@ -256,7 +258,8 @@ export const adminRouter = t.router({
           .set({ disabledAt: null })
           .where(eq(users.id, user.id))
           .returning();
-        if (row === undefined) throw new AppError("NOT_FOUND", "user not found");
+        if (row === undefined)
+          throw new AppError("NOT_FOUND", "user not found");
         return toAdminUser(row);
       }),
 
@@ -278,7 +281,8 @@ export const adminRouter = t.router({
         // Revoke all sessions: a reset password signs the user out
         // everywhere (the old password is dead; so are its cookies).
         await revokeAllForUser(user.id);
-        if (row === undefined) throw new AppError("NOT_FOUND", "user not found");
+        if (row === undefined)
+          throw new AppError("NOT_FOUND", "user not found");
         return toAdminUser(row);
       }),
   }),

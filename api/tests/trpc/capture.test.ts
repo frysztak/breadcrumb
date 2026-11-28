@@ -105,7 +105,10 @@ beforeAll(async () => {
   ({ createCaptureJob } = await import("../../src/domain/capture/ingest.js"));
   user = await makeUser(db, { email: "capture-user@example.com" });
   otherUser = await makeUser(db, { email: "capture-other@example.com" });
-  admin = await makeUser(db, { email: "capture-admin@example.com", role: "admin" });
+  admin = await makeUser(db, {
+    email: "capture-admin@example.com",
+    role: "admin",
+  });
   caller = callAs(user, db);
   adminCaller = callAs(admin, db);
 }, 180_000);
@@ -199,10 +202,9 @@ describe("capture.fromUrl", () => {
       "data:text/html,<h1>hi</h1>",
       "javascript:alert(1)",
     ]) {
-      await expect(
-        caller.capture.fromUrl({ url }),
-        url,
-      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(caller.capture.fromUrl({ url }), url).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
     }
   });
 });
@@ -349,9 +351,9 @@ describe("capture.fromText", () => {
   });
 
   it("rejects empty and oversized text", async () => {
-    await expect(caller.capture.fromText({ text: "   " })).rejects.toMatchObject(
-      { code: "BAD_REQUEST" },
-    );
+    await expect(
+      caller.capture.fromText({ text: "   " }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(
       caller.capture.fromText({ text: "x".repeat(200_001) }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -408,26 +410,32 @@ describe("capture.cancel", () => {
   });
 
   it("rejects cancelling a job that is not queued", async () => {
-    for (const status of ["running", "needs_review", "done", "failed"] as const) {
+    for (const status of [
+      "running",
+      "needs_review",
+      "done",
+      "failed",
+    ] as const) {
       const job = await insertJob(user.id, { status });
-      await expect(caller.capture.cancel({ id: job.id }), status).rejects.toMatchObject(
-        { code: "CONFLICT" },
-      );
+      await expect(
+        caller.capture.cancel({ id: job.id }),
+        status,
+      ).rejects.toMatchObject({ code: "CONFLICT" });
     }
   });
 
   it("cannot cancel another user's job (NOT_FOUND, no existence leak)", async () => {
     const foreign = await insertJob(otherUser.id);
-    await expect(caller.capture.cancel({ id: foreign.id })).rejects.toMatchObject(
-      { code: "NOT_FOUND" },
-    );
+    await expect(
+      caller.capture.cancel({ id: foreign.id }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("admins can cancel any user's queued job", async () => {
     const foreign = await insertJob(otherUser.id, { step: "fetch" });
-    await expect(adminCaller.capture.cancel({ id: foreign.id })).resolves.toEqual(
-      { ok: true },
-    );
+    await expect(
+      adminCaller.capture.cancel({ id: foreign.id }),
+    ).resolves.toEqual({ ok: true });
     expect((await readJob(foreign.id)).status).toBe("failed");
   });
 });

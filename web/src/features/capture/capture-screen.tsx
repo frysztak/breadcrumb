@@ -291,9 +291,7 @@ export function CaptureScreen({
       >
         {/* The switcher: four lanes, one strip. Active reads as the DS's soft
             amber chip (--primary-soft), not shadcn's raised white pill. */}
-        <TabsList
-          className="grid h-auto w-full grid-cols-2 gap-0.5 rounded-none border-b border-(--border-subtle) bg-(--surface-inset) p-1.5 group-data-horizontal/tabs:h-auto sm:grid-cols-4"
-        >
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-0.5 rounded-none border-b border-(--border-subtle) bg-(--surface-inset) p-1.5 group-data-horizontal/tabs:h-auto sm:grid-cols-4">
           <LaneTab value="url" icon={<Link2 />} label={t("capture:tabs.url")} />
           <LaneTab
             value="text"

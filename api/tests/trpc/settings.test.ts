@@ -16,9 +16,7 @@ import { useRollback, useTestDb } from "../harness/db.js";
 useRollback();
 
 let db: Awaited<ReturnType<typeof useTestDb>>["db"];
-let caller: ReturnType<
-  (typeof import("../harness/caller.js"))["callAs"]
->;
+let caller: ReturnType<(typeof import("../harness/caller.js"))["callAs"]>;
 
 beforeAll(async () => {
   ({ db } = await useTestDb());
