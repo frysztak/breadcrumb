@@ -65,6 +65,20 @@ function mockLayout() {
       return 0;
     },
   });
+  // virtual-core >= 3.19 sizes the scroll viewport from clientWidth/
+  // clientHeight (rows are still measured with offsetHeight above).
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-scroll-container") ? 1120 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-scroll-container") ? 720 : 0;
+    },
+  });
 }
 
 function renderGrid(props: Partial<Parameters<typeof LibraryGrid>[0]> = {}) {
@@ -98,6 +112,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth");
   Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight");
+  Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+  Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
 });
 
 describe("chunkCards / columnsForWidth", () => {

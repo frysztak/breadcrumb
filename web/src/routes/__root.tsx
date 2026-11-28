@@ -48,7 +48,11 @@ function RootErrorComponent({ error, reset }: ErrorComponentProps) {
       <Card className="max-w-sm">
         <CardHeader>
           <CardTitle>Couldn&apos;t load the app</CardTitle>
-          <CardDescription>{error.message}</CardDescription>
+          {/* Router types boundary errors as unknown: anything can be
+              thrown, not just Error instances. */}
+          <CardDescription>
+            {error instanceof Error ? error.message : String(error)}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <Button onClick={() => reset()}>Try again</Button>
