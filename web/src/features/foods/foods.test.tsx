@@ -215,6 +215,18 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("FoodsPage", () => {
+  it("keeps the rem column widths below the default 20 minSize", async () => {
+    renderPage();
+    await screen.findByText("Tomato");
+
+    // 7rem would clamp to TanStack's default minSize (20) if column sizing
+    // or the defaultColumn override stopped applying.
+    // Inline style, not computed: jsdom resolves rem to px.
+    expect(
+      screen.getByRole("columnheader", { name: "Language" }).style.width,
+    ).toBe("7rem");
+  });
+
   it("shows no merge surface for a non-admin user", async () => {
     renderPage();
     await screen.findByText("Tomato");

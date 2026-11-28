@@ -1,9 +1,11 @@
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import {
+  columnSizingFeature,
   flexRender,
-  getCoreRowModel,
-  useReactTable,
+  rowSelectionFeature,
+  tableFeatures,
+  useTable,
   type ColumnDef,
   type OnChangeFn,
   type RowSelectionState,
@@ -122,6 +124,12 @@ const COL_WIDTHS = {
  * count, has-nutrition indicator. Aliases NEVER render in the name column —
  * they are match targets, not names (the detail drawer shows them).
  */
+// TanStack Table v9 registers features explicitly and needs them stable
+// across renders (module scope). Selection drives the admin merge pair;
+// sizing serves the rem-based COL_WIDTHS. No row models beyond core: the
+// list is server-filtered and server-paged.
+const features = tableFeatures({ rowSelectionFeature, columnSizingFeature });
+
 export function FoodsTable(props: FoodsTableProps) {
   const { t } = useTranslation();
   const {
@@ -135,8 +143,8 @@ export function FoodsTable(props: FoodsTableProps) {
     renameTargetId,
   } = props;
 
-  const columns = React.useMemo<ColumnDef<FoodRow>[]>(() => {
-    const cols: ColumnDef<FoodRow>[] = [];
+  const columns = React.useMemo<ColumnDef<typeof features, FoodRow>[]>(() => {
+    const cols: ColumnDef<typeof features, FoodRow>[] = [];
     if (isAdmin) {
       cols.push({
         id: "select",
@@ -250,14 +258,14 @@ export function FoodsTable(props: FoodsTableProps) {
     t,
   ]);
 
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data: props.rows,
     columns,
     state: { rowSelection: props.selection },
     onRowSelectionChange: props.onSelectionChange,
     enableRowSelection: props.isAdmin,
     getRowId: (row) => row.id,
-    getCoreRowModel: getCoreRowModel(),
     // Column sizes are rem-based; TanStack's default minSize is 20 (px),
     // which would clamp every one of our sub-20rem widths to 20rem.
     defaultColumn: { minSize: 0 },
@@ -311,7 +319,7 @@ export function FoodsTable(props: FoodsTableProps) {
                   props.onPickMergeTarget(row.original.id);
                 }}
               >
-                {row.getVisibleCells().map((cell) => (
+                {row.getAllCells().map((cell) => (
                   <TableCell key={cell.id}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
