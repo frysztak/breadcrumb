@@ -9,6 +9,7 @@ import {
   Pencil,
   Printer,
   Trash2,
+  X,
 } from "lucide-react";
 
 import type { UnitOption } from "@/features/recipe/ingredient-row-editor";
@@ -32,6 +33,7 @@ import {
 } from "@/shared/components/ui/dropdown-menu";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -481,9 +483,12 @@ function RecipeGalleryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* Fullscreen lightbox: the photo gets the whole viewport on black, so
+          the default centred card (and its ghost X, which vanished against
+          the photo) is overridden wholesale. */}
       <DialogContent
-        className="max-w-5xl border-(--border-strong) bg-(--background-sunken) p-3 sm:p-5"
-        closeLabel={t("recipe:detail.closeGallery")}
+        className="inset-0 top-0 left-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none bg-black p-0 shadow-none ring-0 sm:max-w-none"
+        showCloseButton={false}
       >
         <DialogTitle className="sr-only">
           {t("recipe:detail.galleryTitle")}
@@ -491,25 +496,25 @@ function RecipeGalleryDialog({
         <DialogDescription className="sr-only">
           {t("recipe:detail.galleryDescription", { title })}
         </DialogDescription>
-        <div className="flex flex-col gap-4">
-          <div className="flex min-h-0 items-center justify-center rounded-lg bg-black/20 p-2">
-            <img
-              src={image.url}
-              alt={title}
-              className="max-h-[65dvh] w-full object-contain"
-            />
-          </div>
-          {images.length > 1 ? (
-            <div className="flex justify-center gap-2 overflow-x-auto pb-1">
+        <div className="flex min-h-0 flex-1 items-center justify-center p-2 sm:p-6">
+          <img
+            src={image.url}
+            alt={title}
+            className="max-h-full max-w-full object-contain"
+          />
+        </div>
+        {images.length > 1 ? (
+          <div className="shrink-0 overflow-x-auto px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="mx-auto flex w-max gap-2">
               {images.map((galleryImage, index) => (
                 <Button
                   key={galleryImage.id}
                   type="button"
                   variant="ghost"
-                  className={`h-16 w-24 shrink-0 cursor-pointer overflow-hidden rounded-lg border-2 p-0 ${
+                  className={`h-14 w-20 shrink-0 cursor-pointer overflow-hidden rounded-lg border-2 p-0 sm:h-16 sm:w-24 ${
                     galleryImage.id === image.id
                       ? "border-primary"
-                      : "border-(--border-strong)"
+                      : "border-transparent opacity-60 hover:opacity-100"
                   }`}
                   aria-label={t("recipe:detail.galleryImage", {
                     count: index + 1,
@@ -525,8 +530,20 @@ function RecipeGalleryDialog({
                 </Button>
               ))}
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
+        <DialogClose
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] size-11 rounded-full bg-black/60 text-white ring-1 ring-white/25 backdrop-blur-sm hover:bg-black/80 hover:text-white"
+            />
+          }
+          aria-label={t("recipe:detail.closeGallery")}
+        >
+          <X className="size-5" />
+        </DialogClose>
       </DialogContent>
     </Dialog>
   );
