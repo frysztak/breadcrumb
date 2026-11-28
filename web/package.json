@@ -55,7 +55,7 @@
     "@trpc/tanstack-react-query": "^11.31.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "i18next": "^26.3.6",
+    "i18next": "^27.2.9",
     "i18next-icu": "^2.7.1",
     "intl-messageformat": "^11.2.13",
     "lucide-react": "^1.80.0",
