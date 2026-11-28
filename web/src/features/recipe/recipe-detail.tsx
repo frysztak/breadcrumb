@@ -565,19 +565,30 @@ function IngredientList({
   }
 
   const renderLine = (line: RecipeRecord["ingredientLines"][number]) => {
-    const food = line.foodName ?? line.rawText;
+    // quantityRaw is non-null only when the parser could not trust its
+    // quantity/unit, and then it holds the WHOLE original line. Render that
+    // line as body text with an empty quantity gutter: forcing it into the
+    // mono quantity column ran a full sentence through a flex-none run and
+    // pushed the list into a horizontal scrollbar. Structured quantities
+    // still win when present: the editor does not clear quantityRaw, so a
+    // hand-entered amount must not be hidden behind the stale import line.
+    const fallback =
+      line.quantityMin === null && line.quantityMax === null
+        ? line.quantityRaw
+        : null;
+    const food = fallback ?? line.foodName ?? line.rawText;
     const unit =
       line.unit === null ? null : (unitNames.get(line.unit) ?? line.unit);
     // The DS renders quantity and unit as ONE column ("200 g", "2 tbsp"),
     // not two — .bc-ing__qty is a single 66px-wide mono run. An absent
     // quantity renders as empty rather than an em dash so the column reads
     // as a blank gutter, the way the mockup's "black pepper" line does.
-    const amount = [
-      quantity(line.quantityMin, line.quantityMax, line.quantityRaw),
-      unit,
-    ]
-      .filter((part) => part !== null && part !== "" && part !== "—")
-      .join(" ");
+    const amount =
+      fallback === null
+        ? [quantity(line.quantityMin, line.quantityMax), unit]
+            .filter((part) => part !== null)
+            .join(" ")
+        : "";
     return (
       <li
         key={line.id}
@@ -588,7 +599,7 @@ function IngredientList({
         </span>
         <span className="min-w-0 flex-1 text-sm leading-md break-words text-(--text-body)">
           {food}
-          {line.prepNote ? (
+          {line.prepNote && fallback === null ? (
             <span className="text-(--text-subtle)">{` — ${line.prepNote}`}</span>
           ) : null}
           {line.matchState !== "matched" ? (
@@ -891,15 +902,9 @@ function SectionHeading({
   );
 }
 
-function quantity(
-  min: string | null,
-  max: string | null,
-  raw: string | null,
-): string {
+function quantity(min: string | null, max: string | null): string | null {
   if (min !== null && max !== null && min !== max) return `${min}–${max}`;
-  if (min !== null) return min;
-  if (max !== null) return max;
-  return raw ?? "—";
+  return min ?? max;
 }
 
 function sourceHost(url: string): string {

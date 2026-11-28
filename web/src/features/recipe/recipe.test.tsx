@@ -95,6 +95,49 @@ describe("recipe detail", () => {
     ).toHaveAttribute("href", "https://example.com/soup");
   });
 
+  it("renders an unparsed quantity line as body text, not in the quantity column", () => {
+    const base = recipe().ingredientLines[0]!;
+    const rawLine = "a handful of walnuts or almonds, chopped";
+    const { container } = render(
+      <RecipeDetail
+        recipe={recipe({
+          ingredientLines: [
+            {
+              ...base,
+              quantityRaw: rawLine,
+              foodName: "walnuts",
+              prepNote: "chopped",
+            },
+            {
+              ...base,
+              id: "00000000-0000-0000-0000-000000000007",
+              position: 1,
+              // The editor never clears quantityRaw, so a structured
+              // quantity entered later must still win over the stale line.
+              quantityMin: "2",
+              quantityRaw: "2 – 3 cm ginger",
+              foodName: "ginger",
+            },
+          ],
+        })}
+        units={[]}
+        canDelete={false}
+        onEdit={() => {}}
+        onArchive={async () => {}}
+        onDelete={async () => {}}
+      />,
+    );
+
+    const quantities = [...container.querySelectorAll(".type-numeric")].map(
+      (node) => node.textContent,
+    );
+    expect(quantities).not.toContain(rawLine);
+    expect(screen.getAllByText(rawLine)).not.toHaveLength(0);
+    expect(screen.queryAllByText("walnuts")).toHaveLength(0);
+    expect(quantities).toContain("2");
+    expect(screen.getAllByText("ginger")).not.toHaveLength(0);
+  });
+
   it("plays a stored Instagram source and keeps its original link", () => {
     render(
       <RecipeDetail
