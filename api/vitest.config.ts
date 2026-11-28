@@ -17,7 +17,9 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "html"],
-      include: ["src/**"],
+      // Source files only: coverage-v8 5 parses everything include matches,
+      // and the .sql migrations under src/db/migrations are not JS.
+      include: ["src/**/*.ts"],
       enabled: true,
     },
     // Pre-creates the shared testcontainers Ryuk reaper (tests/global-setup.ts)

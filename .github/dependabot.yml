@@ -8,6 +8,13 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     groups:
+      # vitest and its plugins (@vitest/coverage-v8, …) must share one exact
+      # version; bumped alone, a plugin breaks the runner (see #10). Listed
+      # first so it wins over bun-minor-patch, and covers majors too.
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
       bun-minor-patch:
         update-types:
           - "minor"
