@@ -20,7 +20,7 @@
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.7.1",
     "@types/chrome": "^0.3.8",
-    "typescript": "^5.5.0",
+    "typescript": "^7.0.2",
     "vite": "^8.3.8"
   }
 }

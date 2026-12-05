@@ -22,7 +22,7 @@
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-i18next": "^6.1.5",
     "eslint-plugin-react-hooks": "7.1.1",
-    "typescript": "^5.5.0",
+    "typescript": "^7.0.2",
     "typescript-eslint": "^8.74.0"
   },
   "overrides": {
