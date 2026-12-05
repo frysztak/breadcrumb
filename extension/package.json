@@ -14,13 +14,13 @@
     "@breadcrumb/api": "*",
     "@fontsource-variable/figtree": "^5.3.0",
     "@fontsource-variable/newsreader": "^5.3.0",
-    "@trpc/client": "^11.31.3",
-    "lucide": "^1.80.0"
+    "@trpc/client": "^11.35.2",
+    "lucide": "^1.86.0"
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.7.1",
-    "@types/chrome": "^0.3.8",
+    "@types/chrome": "^0.3.9",
     "typescript": "^5.5.0",
-    "vite": "^8.3.8"
+    "vite": "^8.4.1"
   }
 }
