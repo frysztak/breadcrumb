@@ -8,7 +8,7 @@ FROM mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d3795
 # Bundle each entrypoint into a self-contained executable with `bun build
 # --compile` (bun's single-executable mode). The binaries embed the Bun
 # runtime, so the runtime stage needs no node_modules and no build step.
-FROM oven/bun:1.4.5 AS build
+FROM oven/bun:1.5.0 AS build
 WORKDIR /app
 
 # Social-video extraction changes frequently, so ship a known yt-dlp
